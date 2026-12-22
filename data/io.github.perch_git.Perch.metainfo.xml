@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.perch_git.Perch</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Perch</name>
+  <summary>See every change before you commit it</summary>
+  <developer id="io.github.perch_git">
+    <name>The Perch contributors</name>
+  </developer>
+  <description>
+    <p>Perch is a simple git app for people who know GitHub Desktop and moved to Linux. You see what changed, tick what you want, and commit it.</p>
+    <p>Its Review mode is for changes made by a coding agent, or by anyone else:</p>
+    <ul>
+      <li>Save a checkpoint before the agent starts, without touching your branch or files</li>
+      <li>Watch the changes arrive and mark what you have read</li>
+      <li>Get plain warnings about deleted tests, possible secrets, new dependencies and more</li>
+      <li>Put one file or everything back</li>
+    </ul>
+    <p>Perch uses the git program on your computer. It has no accounts, no telemetry and no AI. It is not made by or connected with GitHub.</p>
+  </description>
+  <launchable type="desktop-id">io.github.perch_git.Perch.desktop</launchable>
+    <categories>
+    <category>Development</category>
+    <category>RevisionControl</category>
+  </categories>
+  <icon type="stock">io.github.perch_git.Perch</icon>
+  <url type="homepage">https://github.com/perch-git/perch</url>
+  <url type="bugtracker">https://github.com/perch-git/perch/issues</url>
+  <url type="vcs-browser">https://github.com/perch-git/perch</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/review.png</image>
+      <caption>Review mode warns about a deleted test</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/changes.png</image>
+      <caption>Commit whole files or single lines</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <branding>
+    <color type="primary" scheme_preference="light">#9fd3cc</color>
+    <color type="primary" scheme_preference="dark">#0f5f57</color>
+  </branding>
+  <requires>
+    <display_length compare="ge">480</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <provides>
+    <binary>perch</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0~alpha" date="2026-12-24" type="development">
+      <description>
+        <p>First public test version.</p>
+      </description>
+    </release>
+  </releases>
+</component>

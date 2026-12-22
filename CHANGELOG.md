@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.1.0-alpha (2026-12-24)
+
+First public test version.
+
+- Open, clone and create repos. Drop a folder on the window to open it.
+- See what changed with syntax colours, in one column or side by side. Pictures too.
+- Commit all files, some files, blocks or single lines. Amend, undo the last commit, discard with a way back.
+- Fetch, pull, push and publish, with progress, cancel, and errors in plain words.
+- Create, rename, delete, merge and switch branches. Bring your changes along or leave them behind.
+- Review mode: checkpoints, live changes, reviewed marks, warnings, restore.
+- History with search, revert, cherry-pick and tags.
+- Settle merge conflicts.
+- Pull requests through GitHub's `gh` tool.

@@ -1,0 +1,17 @@
+name: An idea
+description: Something that Perch should do or do better
+labels: [idea]
+body:
+  - type: textarea
+    attributes:
+      label: What are you trying to do?
+      description: The situation helps more than the solution.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How do you do it now?
+      description: In another app, on the command line, or not at all.
+  - type: markdown
+    attributes:
+      value: Perch chooses simple over powerful. docs/scope.md lists what it leaves out on purpose.

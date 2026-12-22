@@ -1,0 +1,31 @@
+name: Something is broken
+description: Perch did the wrong thing, froze, or looked odd
+labels: [bug]
+body:
+  - type: checkboxes
+    attributes:
+      label: Did you lose files or commits?
+      options:
+        - label: Yes. (Look at "Checkpoints and recovery" in the menu first. These reports come before all others.)
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How can someone else make it happen?
+      placeholder: |
+        1. Open a repo that has...
+        2. Click on...
+  - type: textarea
+    attributes:
+      label: The exact message
+      description: Errors have a line "The exact message" with a button to copy it. Take out names and links that you do not want to share.
+      render: text
+  - type: input
+    attributes:
+      label: Versions
+      description: "Output of: perch --version && git --version, and your Linux distribution"
+    validations:
+      required: true
