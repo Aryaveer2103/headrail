@@ -34,6 +34,10 @@ impl Cancel {
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
+    /// True for copies of the same `Cancel`.
+    pub fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
     pub fn check(&self) -> Result<()> {
         if self.is_cancelled() {
             Err(Error::cancelled())

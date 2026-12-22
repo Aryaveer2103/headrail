@@ -196,6 +196,12 @@ fn explain(command: &str, raw: &str) -> (Kind, String) {
             "The server has no repo or branch with that name, or you do not have access to it.",
         ),
         (
+            // Only for a folder on this computer. git puts the path between.
+            &["' does not exist"],
+            Kind::RemoteNotFound,
+            "There is no repo at this address. Check it for typing mistakes.",
+        ),
+        (
             &["stale info"],
             Kind::PushRejected,
             "Someone else has pushed since you last fetched, so nothing was overwritten. Fetch and look at their commits first.",

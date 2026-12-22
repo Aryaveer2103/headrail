@@ -16,9 +16,12 @@ pub mod history;
 pub mod object;
 pub mod path;
 pub mod repo;
+pub mod review;
 pub mod snapshot;
 pub mod status;
 pub mod sync;
+pub mod warnings;
+pub mod watch;
 
 pub use error::{Error, Kind, Result};
 pub use git::{Cancel, Git};

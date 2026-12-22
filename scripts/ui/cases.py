@@ -1,0 +1,206 @@
+"""What a person does with Perch, step by step, and what must be true after."""
+
+import pathlib, subprocess, time
+
+import demo
+from drive import Desk
+
+
+def row(d, name):
+    return d.wait(lambda: next(iter(d.all(name, "list item")), None), name)
+
+
+def tick(d, name):
+    x, y, w, h = d.spot(name, "Label", exact=True)
+    d.x.click(34, y + h)
+    time.sleep(0.25)
+
+
+def commit(d, text):
+    d.do("commit-message")
+    d.type(text)
+    d.key("ctrl+enter")
+
+
+def test_open_first_repo_and_see_a_diff():
+    with Desk() as d:
+        d.start()
+        d.see("Open a folder")
+        d.see("Clone from a link")
+        d.app.terminate()
+        d.app.wait()
+        r = demo.shop(d)
+        demo.edit(r)
+        d.start(r, wait="style.css")
+        d.see("Added line 3, in the commit:   color: #1c2330;")
+        d.click("cart.ts")
+        d.see("Removes everything")
+        # The next start opens the same repo without being told.
+        d.app.terminate()
+        d.app.wait()
+        d.start(wait="style.css")
+
+
+def test_commit_some_files_and_lines():
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.edit(r)
+        d.start(r, wait="style.css")
+        before = {p: (r / p).read_bytes() for p in ("public/style.css", "src/cart.ts", "src/coupon.ts")}
+        tick(d, "coupon.ts")
+        tick(d, "cart.ts")
+        d.see("Commit 1 file to main")
+        # Leave the two padding lines out by clicking their ticks.
+        for text in ("  padding: 12px;", "  padding: 16px;"):
+            d.click(text, "Row", dx=8)
+        d.see("Added line 7, not in the commit")
+        commit(d, "Round the corners")
+        d.see("Committed just now: Round the corners")
+        assert d.git("show", "HEAD:public/style.css", cwd=r) == "body {\n  font-family: system-ui;\n  color: #1c2330;\n}\n\n.cart {\n  padding: 12px;\n  border-radius: 8px;\n}\n"
+        assert d.git("show", "--name-only", "--format=", "HEAD", cwd=r).split() == ["public/style.css"]
+        assert before == {p: (r / p).read_bytes() for p in before}, "working files must not change"
+        # Undo brings the message and the changes back.
+        d.press("Undo")
+        d.see("The commit was taken back")
+        assert d.text_of("Summary of the commit") == "Round the corners"
+        assert "border-radius" not in d.git("show", "HEAD:public/style.css", cwd=r)
+        assert before == {p: (r / p).read_bytes() for p in before}
+
+
+def test_amend():
+    with Desk() as d:
+        r = demo.shop(d, server=False)
+        d.start(r, wait="No changes")
+        demo.write(r, "a.txt", "1\n")
+        d.see("a.txt")
+        d.click("Change the last commit (amend)", dx=10)
+        d.see("Change the last commit", role="label", exact=True)
+        assert d.text_of("Summary of the commit") == "Explain how to run it"
+        d.do("commit-message")
+        d.key("end")
+        d.type(" and stop it")
+        n = d.git("rev-list", "--count", "HEAD", cwd=r)
+        d.key("ctrl+enter")
+        d.see("The last commit was changed")
+        assert d.git("log", "-1", "--format=%s", cwd=r).strip() == "Explain how to run it and stop it"
+        assert d.git("rev-list", "--count", "HEAD", cwd=r) == n
+
+
+def test_discard_and_undo():
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.edit(r)
+        d.start(r, wait="style.css")
+        css, new = (r / "public/style.css").read_bytes(), (r / "src/coupon.ts").read_bytes()
+        d.press("Discard block")
+        d.press("Discard", exact=True)
+        d.see("Changes discarded")
+        d.gone("style.css", role="list item")
+        assert b"#223" in (r / "public/style.css").read_bytes()
+        d.press("Undo")
+        d.see("Restored 1 file")
+        assert (r / "public/style.css").read_bytes() == css
+        d.do("discard-all")
+        d.see("New files are deleted.")
+        d.shot("discard-dialog")
+        d.press("Discard", exact=True)
+        d.wait(lambda: not (r / "src/coupon.ts").exists(), "the new file to go")
+        d.see("Everything is committed")
+        d.press("Undo")
+        d.see("Restored 3 files")
+        assert (r / "src/coupon.ts").read_bytes() == new and (r / "public/style.css").read_bytes() == css
+
+
+def test_new_edits_show_up_without_a_jump():
+    with Desk() as d:
+        r = demo.shop(d)
+        lines = [f"line {i}" for i in range(400)]
+        demo.write(r, "long.txt", "\n".join(lines) + "\n")
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "long", cwd=r)
+        change = lines[:]
+        for i in range(0, 400, 2):
+            change[i] += " changed"
+        demo.write(r, "long.txt", "\n".join(change) + "\n")
+        d.start(r, wait="long.txt")
+        d.see("line 0 changed")
+        d.x.scroll(800, 500, 60)
+        time.sleep(0.8)
+        rows = lambda: [p for p in d.places() if "DiffRow" in p[0] and p[2] > 130]
+        _, _, y, *_, name = rows()[0]
+        assert "line 0 " not in name, "the list did not scroll"
+        # An agent adds lines above, and a new file.
+        change[3:3] = [f"added {i}" for i in range(7)]
+        demo.write(r, "long.txt", "\n".join(change) + "\n")
+        demo.write(r, "new/deep/file.txt", "hello\n")
+        d.see("file.txt")
+        time.sleep(0.8)
+        now = {p[6]: p[2] for p in rows()}
+        assert abs(now.get(name, -999) - y) <= 2, (name, y, now)
+        # Files inside the new folder are watched as well.
+        demo.write(r, "new/deep/second.txt", "hello\n")
+        d.see("second.txt")
+
+
+def test_create_and_clone():
+    with Desk() as d:
+        shop = demo.shop(d)
+        d.start()
+        d.click("Create a new repo")
+        d.see("Name")
+        d.type("notes")
+        d.press("Create", exact=True)
+        d.see("Current repo: notes")
+        assert (d.dir / "home/notes/.git").is_dir()
+        d.do("clone-repo")
+        d.see("Address")
+        d.type(str(d.dir / "server/tea-shop.git"))
+        d.shot("clone-dialog")
+        d.press("Clone", exact=True)
+        d.see("Current repo: tea-shop")
+        assert (d.dir / "home/tea-shop/src/cart.ts").exists()
+
+
+def test_switch_and_clone_errors():
+    with Desk() as d:
+        a, b = demo.shop(d), demo.shop(d, "notes")
+        d.config(repos=[str(a), str(b)])
+        d.start(a, wait="Current repo: tea-shop")
+        d.do("switch-repo")
+        d.see("Find a repo")
+        d.shot("repo-switcher")
+        d.type("notes")
+        d.key("enter")
+        d.see("Current repo: notes")
+        # A bad address says what is wrong and keeps the form open.
+        d.do("clone-repo")
+        d.type(str(d.dir / "server/missing.git"))
+        d.press("Clone", exact=True)
+        d.see("There is no repo at this address")
+        d.see("What git said")
+        d.shot("clone-error")
+
+
+def test_folders_that_cannot_be_opened():
+    with Desk() as d:
+        p = d.dir / "home/code/plain"
+        p.mkdir()
+        (p / "a.txt").write_text("keep me")
+        d.start(p, wait="This folder is not a repo yet")
+        d.shot("not-a-repo")
+        d.press("Create a repo here")
+        d.see("Your files stay as they are")
+        d.press("Create", exact=True)
+        d.see("a.txt")
+        assert (p / "a.txt").read_text() == "keep me"
+        d.app.terminate()
+        d.app.wait()
+        # A repo that brings its own program is not opened without asking.
+        r = demo.shop(d)
+        d.git("config", "core.fsmonitor", "touch " + str(d.dir / "ran"), cwd=r)
+        d.start(r, wait="This repo wants to run its own programs")
+        d.see("core.fsmonitor")
+        d.shot("trust")
+        d.press("Open it anyway")
+        d.see("Current repo: tea-shop")
+        assert not (d.dir / "ran").exists()

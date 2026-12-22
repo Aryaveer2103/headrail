@@ -366,3 +366,18 @@ fn ignore_checks_take_names_literally() {
         .to_vec();
     assert_eq!(t.repo().ignored(&paths).unwrap(), ["a.log".into()]);
 }
+
+#[test]
+fn ignored_folders_are_not_watched() {
+    let t = TestRepo::with(&[("src/deep/a", "1\n"), (".gitignore", "node_modules\n")]);
+    t.write("node_modules/x/y/z.js", "1\n");
+    t.write("new/b", "1\n");
+    let r = t.repo();
+    let all = r.watch_folders(&Cancel::new()).unwrap();
+    let has = |p: &str| all.contains(&r.root().join(p));
+    assert!(has("src") && has("src/deep") && has("new") && has(".git") && has(".git/refs/heads"));
+    assert!(
+        !all.iter()
+            .any(|p| p.to_string_lossy().contains("node_modules"))
+    );
+}

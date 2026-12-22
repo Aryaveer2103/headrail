@@ -1,0 +1,1286 @@
+//! The main window: which repo is open, what is running, and refreshing.
+
+use crate::changes::{self, Changes};
+use crate::dialogs::{self, Tone, short};
+use crate::picker::{Item, Picker};
+use crate::settings::{Settings, Theme};
+use crate::ui;
+use crate::watcher::{Touched, Watcher};
+use adw::prelude::*;
+use gtk::{gdk, gio, glib};
+use perch_core::git::OnLine;
+use perch_core::history::Commit;
+use perch_core::repo::{Opened, TrustRequest};
+use perch_core::snapshot::{IdCache, Point};
+use perch_core::status::{FileChange, Status};
+use perch_core::{Cancel, Error, Kind, Repo, RepoPath, Result, sync};
+use std::cell::{Cell, OnceCell, Ref, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+/// Cheap extra facts, read together with the status.
+#[derive(Clone, Default)]
+pub struct Facts {
+    pub last: Option<Commit>,
+    pub last_is_pushed: bool,
+    pub can_undo: bool,
+    pub no_identity: bool,
+    pub remote: Option<String>,
+    pub last_fetch: Option<SystemTime>,
+}
+
+/// One open repo. Closing it cancels its work.
+pub struct Session {
+    pub repo: Arc<Repo>,
+    pub cache: Arc<IdCache>,
+    pub status: RefCell<Status>,
+    pub facts: RefCell<Facts>,
+    pub closed: Cancel,
+    watcher: Watcher,
+    refreshing: Cell<bool>,
+    again: Cell<bool>,
+    folders_old: Cell<bool>,
+}
+
+impl Session {
+    pub fn files(&self) -> Ref<'_, [FileChange]> {
+        Ref::map(self.status.borrow(), |s| s.files.as_slice())
+    }
+}
+
+/// A button in the top bar with a small title above a name.
+pub struct TopButton {
+    pub button: gtk::MenuButton,
+    title: gtk::Label,
+    name: gtk::Label,
+}
+
+impl TopButton {
+    fn new(title: &str, icon: &str) -> Self {
+        let (title, name) = (ui::label(title, &["caption"]), ui::label("", &["heading"]));
+        let texts = ui::column(0);
+        texts.set_valign(gtk::Align::Center);
+        texts.set_hexpand(true);
+        texts.append(&title);
+        texts.append(&name);
+        let line = ui::row(10);
+        line.append(&gtk::Image::from_icon_name(icon));
+        line.append(&texts);
+        line.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
+        let button = gtk::MenuButton::builder()
+            .child(&line)
+            .css_classes(["flat", "segment"])
+            .hexpand(true)
+            .build();
+        Self {
+            button,
+            title,
+            name,
+        }
+    }
+
+    fn set(&self, name: &str) {
+        self.name.set_text(name);
+        self.button.set_tooltip_text(Some(name));
+        self.button
+            .update_property(&[gtk::accessible::Property::Label(&format!(
+                "{}: {name}",
+                self.title.text()
+            ))]);
+    }
+}
+
+struct Busy {
+    bar: gtk::Revealer,
+    label: gtk::Label,
+    progress: gtk::ProgressBar,
+    stop: gtk::Button,
+}
+
+pub struct App {
+    pub window: adw::ApplicationWindow,
+    pub settings: RefCell<Settings>,
+    session: RefCell<Option<Rc<Session>>>,
+    toasts: adw::ToastOverlay,
+    last_toast: RefCell<Option<adw::Toast>>,
+    pages: gtk::Stack,
+    problem: adw::StatusPage,
+    problem_buttons: gtk::Box,
+    repo_button: TopButton,
+    pub branch_button: TopButton,
+    repo_picker: Picker,
+    top: gtk::Box,
+    views: gtk::Stack,
+    sides: gtk::Stack,
+    tabs: OnceCell<Vec<(&'static str, gtk::ToggleButton)>>,
+    busy: Busy,
+    working: RefCell<Option<Cancel>>,
+    opening: RefCell<Cancel>,
+    pub changes: Changes,
+}
+
+pub struct Command {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub keys: &'static [&'static str],
+    /// Only makes sense with an open repo.
+    pub repo: bool,
+}
+
+const fn cmd(
+    name: &'static str,
+    title: &'static str,
+    keys: &'static [&'static str],
+    repo: bool,
+) -> Command {
+    Command {
+        name,
+        title,
+        keys,
+        repo,
+    }
+}
+
+/// Everything the user can do. Feeds the shortcuts and the command palette.
+/// Keys follow GitHub Desktop where they exist there.
+pub static COMMANDS: &[Command] = &[
+    cmd("add-repo", "Open a repo folder", &["<Ctrl>o"], false),
+    cmd(
+        "clone-repo",
+        "Clone a repo from a link",
+        &["<Ctrl><Shift>o"],
+        false,
+    ),
+    cmd("new-repo", "Create a new repo", &["<Ctrl>n"], false),
+    cmd("switch-repo", "Switch to another repo", &["<Ctrl>t"], false),
+    cmd(
+        "forget-repo",
+        "Remove this repo from the list",
+        &["<Ctrl>BackSpace"],
+        true,
+    ),
+    cmd("show-changes", "Show changes", &["<Ctrl>1"], true),
+    cmd(
+        "commit-message",
+        "Write a commit message",
+        &["<Ctrl>g"],
+        true,
+    ),
+    cmd("undo-commit", "Undo the last commit", &[], true),
+    cmd(
+        "discard-all",
+        "Discard all changes",
+        &["<Ctrl><Shift>BackSpace"],
+        true,
+    ),
+    cmd("filter", "Filter the list", &["<Ctrl>l", "<Ctrl>f"], true),
+    cmd("refresh", "Look for changes again", &["F5"], true),
+    cmd("quit", "Quit", &["<Ctrl>q"], false),
+];
+
+impl App {
+    pub fn new(gtk_app: &adw::Application, started: Instant) -> Rc<Self> {
+        let file = Settings::file();
+        let settings = Settings::load(&file);
+        let window = adw::ApplicationWindow::builder()
+            .application(gtk_app)
+            .title("Perch")
+            .default_width(settings.width)
+            .default_height(settings.height)
+            .maximized(settings.maximized)
+            .width_request(480)
+            .height_request(400)
+            .build();
+
+        let repo_button = TopButton::new("Current repo", "folder-symbolic");
+        let branch_button = TopButton::new("Current branch", "branch-symbolic");
+        repo_button.set("No repo open");
+        let repo_picker = Picker::new("Find a repo", "Repos");
+        repo_picker.set_empty("No repos here", "Open a folder or clone a link below.");
+        let pop = gtk::Popover::builder()
+            .child(&repo_picker.root)
+            .has_arrow(false)
+            .halign(gtk::Align::Start)
+            .build();
+        for (label, action) in [
+            ("Open a folder\u{2026}", "win.add-repo"),
+            ("Clone from a link\u{2026}", "win.clone-repo"),
+            ("Create a new repo\u{2026}", "win.new-repo"),
+        ] {
+            repo_picker.footer.append(&menu_button(label, action, &pop));
+        }
+        repo_button.button.set_popover(Some(&pop));
+
+        let top = ui::row(0);
+        top.set_hexpand(true);
+        top.append(&repo_button.button);
+        top.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+        top.append(&branch_button.button);
+        // Like a header bar, but the buttons may use all the space.
+        let bar = ui::row(0);
+        bar.add_css_class("top");
+        bar.append(&gtk::WindowControls::new(gtk::PackType::Start));
+        bar.append(&top);
+        let menu = gio::Menu::new();
+        let part = gio::Menu::new();
+        part.append(Some("Discard all changes\u{2026}"), Some("win.discard-all"));
+        part.append(
+            Some("Remove this repo from the list"),
+            Some("win.forget-repo"),
+        );
+        menu.append_section(None, &part);
+        let menu_button = gtk::MenuButton::builder()
+            .icon_name("open-menu-symbolic")
+            .menu_model(&menu)
+            .tooltip_text("Menu")
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .build();
+        let rest = ui::row(4);
+        rest.set_halign(gtk::Align::End);
+        rest.set_margin_start(6);
+        rest.set_margin_end(6);
+        rest.append(&menu_button);
+        rest.append(&gtk::WindowControls::new(gtk::PackType::End));
+        bar.append(&rest);
+        // Keeps the menu at the end when the buttons are hidden.
+        let handle = gtk::WindowHandle::builder().child(&bar).build();
+
+        let changes = Changes::new();
+        let sides = gtk::Stack::new();
+        let views = gtk::Stack::new();
+        sides.add_named(&changes.side, Some("changes"));
+        views.add_named(&changes.pane.root, Some("changes"));
+        let tabs_box = ui::row(4);
+        tabs_box.set_homogeneous(true);
+        tabs_box.add_css_class("side-tabs");
+        let side = ui::column(0);
+        side.add_css_class("side");
+        side.append(&tabs_box);
+        side.append(&sides);
+        sides.set_vexpand(true);
+        side.set_width_request(250);
+        views.add_css_class("main");
+        views.set_width_request(220);
+        let paned = gtk::Paned::builder()
+            .start_child(&side)
+            .end_child(&views)
+            .position(settings.sidebar)
+            .resize_start_child(false)
+            .shrink_start_child(false)
+            .shrink_end_child(false)
+            .build();
+
+        let busy = Busy {
+            label: ui::label("", &[]),
+            progress: gtk::ProgressBar::builder()
+                .valign(gtk::Align::Center)
+                .hexpand(true)
+                .build(),
+            stop: gtk::Button::builder()
+                .label("Cancel")
+                .css_classes(["flat"])
+                .build(),
+            bar: gtk::Revealer::new(),
+        };
+        let line = ui::row(12);
+        line.add_css_class("busy");
+        line.append(&busy.label);
+        line.append(&busy.progress);
+        line.append(&busy.stop);
+        busy.bar.set_child(Some(&line));
+
+        let problem = adw::StatusPage::new();
+        let problem_buttons = ui::row(12);
+        problem_buttons.set_halign(gtk::Align::Center);
+        problem.set_child(Some(&problem_buttons));
+        let pages = gtk::Stack::new();
+        pages.add_named(&welcome(), Some("welcome"));
+        pages.add_named(&problem, Some("problem"));
+        pages.add_named(&paned, Some("repo"));
+        pages.add_named(
+            &gtk::Box::new(gtk::Orientation::Vertical, 0),
+            Some("opening"),
+        );
+
+        let content = adw::ToolbarView::new();
+        content.add_top_bar(&handle);
+        content.add_top_bar(&busy.bar);
+        content.set_content(Some(&pages));
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&content));
+        window.set_content(Some(&toasts));
+
+        let app = Rc::new(Self {
+            window,
+            settings: RefCell::new(settings),
+            session: RefCell::new(None),
+            toasts,
+            last_toast: RefCell::new(None),
+            pages,
+            problem,
+            problem_buttons,
+            repo_button,
+            branch_button,
+            repo_picker,
+            top,
+            views,
+            sides,
+            tabs: OnceCell::new(),
+            busy,
+            working: RefCell::new(None),
+            opening: RefCell::default(),
+            changes,
+        });
+        app.add_tabs(&tabs_box, &[("changes", "Changes")]);
+        app.connect(&paned, &pop, &file);
+        app.connect_changes();
+        let style = adw::StyleManager::default();
+        let w = app.window.clone();
+        let dark = move |s: &adw::StyleManager| {
+            if s.is_dark() {
+                w.add_css_class("dark");
+            } else {
+                w.remove_css_class("dark");
+            }
+        };
+        dark(&style);
+        style.connect_dark_notify(dark);
+        app.apply_look();
+        app.add_actions();
+        app.show_view("changes");
+        if std::env::var_os("PERCH_TIMING").is_some() {
+            app.window.add_tick_callback(move |_, _| {
+                eprintln!(
+                    "perch: first frame after {} ms",
+                    started.elapsed().as_millis()
+                );
+                glib::ControlFlow::Break
+            });
+        }
+        app
+    }
+
+    fn add_tabs(self: &Rc<Self>, to: &gtk::Box, names: &[(&'static str, &str)]) {
+        let mut all: Vec<(&'static str, gtk::ToggleButton)> = Vec::new();
+        for (name, title) in names {
+            let b = gtk::ToggleButton::builder()
+                .label(*title)
+                .css_classes(["flat"])
+                .build();
+            if let Some((_, first)) = all.first() {
+                b.set_group(Some(first));
+            }
+            let name = *name;
+            b.connect_toggled(glib::clone!(
+                #[weak(rename_to = app)]
+                self,
+                move |b| {
+                    if b.is_active() {
+                        app.show_view(name);
+                    }
+                }
+            ));
+            to.append(&b);
+            all.push((name, b));
+        }
+        to.set_visible(all.len() > 1);
+        let _ = self.tabs.set(all);
+    }
+
+    pub fn show_view(self: &Rc<Self>, name: &'static str) {
+        self.sides.set_visible_child_name(name);
+        self.views.set_visible_child_name(name);
+        if let Some((_, b)) = self.tabs.get().and_then(|t| t.iter().find(|t| t.0 == name)) {
+            b.set_active(true);
+        }
+    }
+
+    fn connect(self: &Rc<Self>, paned: &gtk::Paned, pop: &gtk::Popover, file: &Path) {
+        let file = file.to_owned();
+        let p = paned.clone();
+        self.window.connect_close_request(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |w| {
+                if app.is_busy() {
+                    app.toast("Wait until this is done, or cancel it first");
+                    return glib::Propagation::Stop;
+                }
+                {
+                    let mut s = app.settings.borrow_mut();
+                    s.maximized = w.is_maximized();
+                    if !s.maximized {
+                        (s.width, s.height) = (w.width(), w.height());
+                    }
+                    s.sidebar = p.position();
+                }
+                if let Err(e) = app.settings.borrow().save(&file) {
+                    eprintln!("perch: the settings could not be saved: {e}");
+                }
+                if let Some(s) = app.session.take() {
+                    s.closed.cancel();
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+        self.window.connect_is_active_notify(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            move |w| {
+                if w.is_active() {
+                    app.refresh();
+                }
+            }
+        ));
+        pop.connect_show(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            move |_| {
+                app.fill_repo_picker();
+                app.repo_picker.reset();
+            }
+        ));
+        self.repo_picker.connect_chosen(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            #[weak]
+            pop,
+            move |i| {
+                pop.popdown();
+                let p = app.settings.borrow().repos.get(i).cloned();
+                if let Some(p) = p {
+                    app.open(p);
+                }
+            }
+        ));
+        self.busy.stop.connect_clicked(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            move |b| {
+                if let Some(c) = app.working.borrow().as_ref() {
+                    c.cancel();
+                    b.set_sensitive(false);
+                    app.busy.label.set_text("Stopping\u{2026}");
+                }
+            }
+        ));
+        let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        drop.connect_drop(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            #[upgrade_or]
+            false,
+            move |_, v, _, _| {
+                let Some(p) = v
+                    .get::<gdk::FileList>()
+                    .ok()
+                    .and_then(|l| l.files().first().and_then(gio::prelude::FileExt::path))
+                else {
+                    return false;
+                };
+                // Dropping any file of a repo opens that repo.
+                app.open(if p.is_dir() {
+                    p
+                } else {
+                    p.parent().map_or(p.clone(), Path::to_owned)
+                });
+                true
+            }
+        ));
+        let w = self.toasts.clone();
+        drop.connect_enter(move |_, _, _| {
+            w.add_css_class("drop-here");
+            gdk::DragAction::COPY
+        });
+        let w = self.toasts.clone();
+        drop.connect_leave(move |_| w.remove_css_class("drop-here"));
+        self.window.add_controller(drop);
+    }
+
+    pub fn save_settings(&self) {
+        if let Err(e) = self.settings.borrow().save(&Settings::file()) {
+            self.toast(&format!("The settings could not be saved: {e}"));
+        }
+    }
+
+    pub fn apply_look(&self) {
+        let s = self.settings.borrow();
+        adw::StyleManager::default().set_color_scheme(match s.theme {
+            Theme::System => adw::ColorScheme::Default,
+            Theme::Light => adw::ColorScheme::ForceLight,
+            Theme::Dark => adw::ColorScheme::ForceDark,
+        });
+        self.changes.pane.view.set_other_colors(s.other_colors);
+        self.changes.pane.view.set_split(s.side_by_side);
+    }
+
+    fn add_actions(self: &Rc<Self>) {
+        let gtk_app = self.window.application();
+        for c in COMMANDS {
+            if let Some(a) = &gtk_app {
+                a.set_accels_for_action(&format!("win.{}", c.name), c.keys);
+            }
+            self.action(c.name);
+        }
+        for name in ["file-discard", "file-edit", "file-folder", "file-copy-path"] {
+            self.action(name);
+        }
+        #[cfg(debug_assertions)]
+        self.action("test-places");
+        self.update_actions();
+    }
+
+    fn action(self: &Rc<Self>, name: &'static str) {
+        let a = gio::SimpleAction::new(name, None);
+        a.connect_activate(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            move |_, _| app.run(name)
+        ));
+        self.window.add_action(&a);
+    }
+
+    fn update_actions(&self) {
+        let open = self.session.borrow().is_some();
+        for c in COMMANDS.iter().filter(|c| c.repo) {
+            if let Some(a) = self
+                .window
+                .lookup_action(c.name)
+                .and_downcast::<gio::SimpleAction>()
+            {
+                a.set_enabled(open);
+            }
+        }
+        self.branch_button.button.set_visible(open);
+        if let Some(sep) = self.repo_button.button.next_sibling() {
+            sep.set_visible(open);
+        }
+        self.top
+            .set_visible(open || !self.settings.borrow().repos.is_empty());
+    }
+
+    fn run(self: &Rc<Self>, name: &str) {
+        let app = self.clone();
+        match name {
+            "add-repo" => ui::spawn(async move {
+                if let Some(p) = dialogs::pick_folder(&app, "Open a repo folder", None).await {
+                    app.open(p);
+                }
+            }),
+            "clone-repo" => crate::add_repo::clone_dialog(self, ""),
+            "new-repo" => crate::add_repo::create_dialog(self, None),
+            "switch-repo" => self.repo_button.button.popup(),
+            "forget-repo" => ui::spawn(async move { app.forget_repo().await }),
+            "show-changes" => self.show_view("changes"),
+            "commit-message" => {
+                self.show_view("changes");
+                self.changes.summary.grab_focus();
+            }
+            "undo-commit" => ui::spawn(app.undo_commit()),
+            "discard-all" => ui::spawn(app.discard(None)),
+            "filter" => {
+                self.changes.search.grab_focus();
+            }
+            "refresh" => {
+                if let Some(s) = self.session() {
+                    s.folders_old.set(true);
+                }
+                self.refresh();
+            }
+            "file-discard" => ui::spawn(app.discard_file()),
+            "file-edit" | "file-folder" | "file-copy-path" => {
+                if let (Some(p), Some(s)) = (self.changes.target(), self.session()) {
+                    self.file_action(name, &p, &s);
+                }
+            }
+            #[cfg(debug_assertions)]
+            "test-places" => crate::testing::write_places(&self.window),
+            "quit" => self.window.close(),
+            _ => {}
+        }
+    }
+
+    fn file_action(self: &Rc<Self>, name: &str, p: &RepoPath, s: &Session) {
+        let full = p.on_disk(s.repo.root());
+        match name {
+            "file-copy-path" => {
+                self.window.clipboard().set_text(&p.to_string());
+                self.toast("Path copied");
+            }
+            _ => {
+                let l = gtk::FileLauncher::new(Some(&gio::File::for_path(&full)));
+                let folder = name == "file-folder";
+                ui::spawn(glib::clone!(
+                    #[weak(rename_to = app)]
+                    self,
+                    async move {
+                        let r = if folder {
+                            l.open_containing_folder_future(Some(&app.window)).await
+                        } else {
+                            l.launch_future(Some(&app.window)).await
+                        };
+                        if let Err(e) = r
+                            && !e.matches(gtk::DialogError::Dismissed)
+                        {
+                            app.toast("No program is set up to open this");
+                        }
+                    }
+                ));
+            }
+        }
+    }
+
+    pub fn file_menu(self: &Rc<Self>, at: &gtk::Widget, place: gdk::Rectangle) {
+        let m = gio::Menu::new();
+        m.append(Some("Open in your editor"), Some("win.file-edit"));
+        m.append(Some("Show in the file manager"), Some("win.file-folder"));
+        m.append(Some("Copy the path"), Some("win.file-copy-path"));
+        let danger = gio::Menu::new();
+        danger.append(Some("Discard changes\u{2026}"), Some("win.file-discard"));
+        m.append_section(None, &danger);
+        let p = gtk::PopoverMenu::from_model(Some(&m));
+        p.set_parent(at);
+        p.set_pointing_to(Some(&place));
+        p.set_has_arrow(false);
+        p.set_halign(gtk::Align::Start);
+        p.connect_closed(|p| {
+            let p = p.clone();
+            // After the click on an item was handled.
+            glib::idle_add_local_once(move || p.unparent());
+        });
+        p.popup();
+    }
+
+    // ------------------------------------------------------------- messages
+
+    pub fn toast(&self, text: &str) {
+        self.show_toast(
+            adw::Toast::builder()
+                .title(glib::markup_escape_text(text))
+                .timeout(4)
+                .build(),
+        );
+    }
+
+    /// A new message replaces the old one. If they queued up, an "Undo" could
+    /// belong to something older than what the user just did.
+    fn show_toast(&self, t: adw::Toast) {
+        if let Some(old) = self.last_toast.replace(Some(t.clone())) {
+            old.dismiss();
+        }
+        self.toasts.add_toast(t);
+    }
+
+    /// A message with a button that brings everything back.
+    pub fn toast_undo(self: &Rc<Self>, text: &str, point: Point) {
+        let t = adw::Toast::builder()
+            .title(glib::markup_escape_text(text))
+            .button_label("Undo")
+            .timeout(12)
+            .build();
+        t.connect_button_clicked(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            move |_| {
+                let point = point.clone();
+                ui::spawn(async move { app.restore(point, None).await });
+            }
+        ));
+        self.show_toast(t);
+    }
+
+    /// Puts files back to how they were at a checkpoint or recovery point.
+    pub async fn restore(self: Rc<Self>, point: Point, paths: Option<Vec<RepoPath>>) {
+        let r = self
+            .act("Restoring files", move |r, cache, cancel, _| {
+                r.restore(&point, paths.as_deref(), cache, cancel)
+            })
+            .await;
+        match r {
+            Ok(r) if r.skipped.is_empty() => {
+                let n = r.written + r.deleted;
+                if n == 0 {
+                    self.toast("Nothing had to be changed");
+                } else {
+                    self.toast_undo(
+                        &format!("Restored {}", ui::count(n, "file", "files")),
+                        r.recovery,
+                    );
+                }
+            }
+            Ok(r) => {
+                let list: Vec<String> = r
+                    .skipped
+                    .iter()
+                    .map(|(p, why)| format!("{p}: {why}"))
+                    .collect();
+                let e = Error::new(
+                    Kind::Io,
+                    format!(
+                        "{} could not be restored. Everything else was.",
+                        ui::count(list.len(), "file", "files")
+                    ),
+                )
+                .with_details(list.join("\n"));
+                dialogs::show_error(&self, &e).await;
+            }
+            Err(e) => dialogs::show_error(&self, &e).await,
+        }
+    }
+
+    // ----------------------------------------------------------------- repos
+
+    pub fn session(&self) -> Option<Rc<Session>> {
+        self.session.borrow().clone()
+    }
+
+    fn is_current(&self, s: &Rc<Session>) -> bool {
+        self.session
+            .borrow()
+            .as_ref()
+            .is_some_and(|c| Rc::ptr_eq(c, s))
+    }
+
+    fn fill_repo_picker(&self) {
+        let s = self.settings.borrow();
+        let now = self.session().map(|s| s.repo.root().to_owned());
+        self.repo_picker.set_items(
+            s.repos
+                .iter()
+                .map(|p| Item {
+                    title: p.file_name().map_or_else(
+                        || p.display().to_string(),
+                        |n| n.to_string_lossy().into_owned(),
+                    ),
+                    detail: p.parent().map(short).unwrap_or_default(),
+                    icon: "folder-symbolic",
+                    current: Some(p) == now.as_ref(),
+                    note: String::new(),
+                })
+                .collect(),
+        );
+    }
+
+    /// Opens what was open last time, or the welcome page.
+    pub fn start(self: &Rc<Self>, given: Option<PathBuf>) {
+        let last = given.or_else(|| self.settings.borrow().last_repo.clone());
+        match last {
+            Some(p) => self.open(p),
+            None => self.pages.set_visible_child_name("welcome"),
+        }
+    }
+
+    pub fn open(self: &Rc<Self>, path: PathBuf) {
+        if self.is_busy() {
+            self.toast("Wait until this is done, or cancel it first");
+            return;
+        }
+        let path = path.canonicalize().unwrap_or(path);
+        if self.session().is_some_and(|s| s.repo.root() == path) {
+            self.refresh();
+            return;
+        }
+        let cancel = Cancel::new();
+        self.opening.replace(cancel.clone()).cancel();
+        let agreed = self.settings.borrow().trusted.get(&path).cloned();
+        if self.session().is_none() {
+            self.pages.set_visible_child_name("opening");
+        }
+        ui::spawn(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            async move {
+                let (p, a, stop) = (path.clone(), agreed.clone(), cancel.clone());
+                let r = ui::blocking(move || match Repo::open(&p, a.as_deref())? {
+                    Opened::NeedsTrust(t) => Ok(Err(t)),
+                    Opened::Ready(r) => {
+                        let st = r.status(&stop)?;
+                        let facts = changes::facts(&r, &st, &stop)?;
+                        Ok(Ok((r, st, facts)))
+                    }
+                })
+                .await;
+                if cancel.is_cancelled() {
+                    return;
+                }
+                match r {
+                    Ok(Ok((repo, st, facts))) => {
+                        if repo.root() != path {
+                            app.toast(&format!(
+                                "Opened {}, the repo that contains this folder",
+                                repo.name()
+                            ));
+                        }
+                        app.install(repo, st, facts, agreed);
+                    }
+                    Ok(Err(t)) => app.ask_trust(path, t),
+                    Err(e) => app.open_failed(path, e),
+                }
+            }
+        ));
+    }
+
+    fn close_session(&self) {
+        if let Some(old) = self.session.take() {
+            old.closed.cancel();
+        }
+        self.changes.reset();
+    }
+
+    pub fn install(self: &Rc<Self>, repo: Repo, st: Status, facts: Facts, agreed: Option<String>) {
+        self.close_session();
+        let root = repo.root().to_owned();
+        {
+            let mut s = self.settings.borrow_mut();
+            s.remember(&root);
+            if let Some(a) = agreed {
+                s.trusted.insert(root.clone(), a);
+            }
+        }
+        self.save_settings();
+        let (tx, rx) = async_channel::bounded(1);
+        let s = Rc::new(Session {
+            repo: Arc::new(repo),
+            cache: Arc::default(),
+            status: RefCell::new(st),
+            facts: RefCell::new(facts),
+            closed: Cancel::new(),
+            watcher: Watcher::new(tx),
+            refreshing: Cell::new(false),
+            again: Cell::new(false),
+            folders_old: Cell::new(true),
+        });
+        self.session.replace(Some(s.clone()));
+        self.repo_button.set(&s.repo.name());
+        self.repo_button
+            .button
+            .set_tooltip_text(Some(&short(&root)));
+        self.window
+            .set_title(Some(&format!("{} \u{2013} Perch", s.repo.name())));
+        self.update_actions();
+        self.pages.set_visible_child_name("repo");
+        self.show_facts(&s);
+        self.watch(&s, rx);
+        // Starts watching, and catches anything that changed since.
+        self.refresh();
+    }
+
+    fn ask_trust(self: &Rc<Self>, path: PathBuf, t: TrustRequest) {
+        self.close_session();
+        self.window.set_title(Some("Perch"));
+        self.repo_button.set("No repo open");
+        self.update_actions();
+        let list: Vec<String> = t
+            .settings
+            .iter()
+            .map(|s| format!("{} = {}", s.key, s.value))
+            .collect();
+        self.show_problem("dialog-warning-symbolic", "This repo wants to run its own programs", &format!("Its settings can start programs on your computer:\n\n{}\n\nOpen it only if you know where it comes from. Nothing has run yet.", list.join("\n")), &[("Do not open", "suggested-action"), ("Open it anyway", "")], move |app, i| {
+            if i == 1 {
+                app.settings.borrow_mut().trusted.insert(path.clone(), t.fingerprint());
+                app.open(path.clone());
+            } else {
+                app.pages.set_visible_child_name("welcome");
+            }
+        });
+    }
+
+    fn open_failed(self: &Rc<Self>, path: PathBuf, e: Error) {
+        if e.kind == Kind::Cancelled {
+            return;
+        }
+        // Keep the repo that is open, if there is one.
+        if self.session().is_some() {
+            ui::spawn(glib::clone!(
+                #[weak(rename_to = app)]
+                self,
+                async move {
+                    if e.kind == Kind::NotARepo && path.is_dir() {
+                        if dialogs::confirm(&app, "This folder is not a repo yet", &format!("Git does not track anything in {}. You can start a repo there. Your files stay as they are.", short(&path)), "Create a repo here\u{2026}", Tone::Normal).await {
+                        crate::add_repo::create_dialog(&app, Some(path));
+                    }
+                    } else {
+                        dialogs::show_error(&app, &e).await;
+                    }
+                }
+            ));
+            return;
+        }
+        let known = self.settings.borrow().repos.contains(&path);
+        let here = e.kind == Kind::NotARepo && path.is_dir();
+        let title = match e.kind {
+            Kind::GitMissing => "Git is not installed",
+            Kind::NotARepo if here => "This folder is not a repo yet",
+            Kind::NotARepo => "This folder is gone",
+            _ => "This repo could not be opened",
+        };
+        let text = if here {
+            format!("Git does not track anything in {}.", short(&path))
+        } else {
+            format!("{}\n{}", short(&path), e.message)
+        };
+        let mut buttons = vec![];
+        if here {
+            buttons.push(("Create a repo here\u{2026}", "suggested-action"));
+        } else {
+            buttons.push(("Try again", ""));
+        }
+        if known {
+            buttons.push(("Remove from the list", ""));
+        }
+        buttons.push(("Open another folder\u{2026}", ""));
+        let names: Vec<&str> = buttons.iter().map(|b| b.0).collect();
+        let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+        self.show_problem(
+            "dialog-information-symbolic",
+            title,
+            &text,
+            &buttons,
+            move |app, i| match names[i].as_str() {
+                "Try again" => app.open(path.clone()),
+                "Remove from the list" => {
+                    app.settings.borrow_mut().forget(&path);
+                    app.save_settings();
+                    app.update_actions();
+                    app.pages.set_visible_child_name("welcome");
+                }
+                n if n.starts_with("Create") => {
+                    crate::add_repo::create_dialog(app, Some(path.clone()))
+                }
+                _ => app.run("add-repo"),
+            },
+        );
+    }
+
+    fn show_problem(
+        self: &Rc<Self>,
+        icon: &str,
+        title: &str,
+        text: &str,
+        buttons: &[(&str, &str)],
+        then: impl Fn(&Rc<Self>, usize) + 'static,
+    ) {
+        self.problem.set_icon_name(Some(icon));
+        self.problem.set_title(&glib::markup_escape_text(title));
+        self.problem
+            .set_description(Some(&glib::markup_escape_text(text)));
+        while let Some(c) = self.problem_buttons.first_child() {
+            self.problem_buttons.remove(&c);
+        }
+        let then = Rc::new(then);
+        for (i, (label, class)) in buttons.iter().enumerate() {
+            let b = gtk::Button::builder()
+                .label(*label)
+                .css_classes(if class.is_empty() {
+                    vec!["pill"]
+                } else {
+                    vec!["pill", class]
+                })
+                .build();
+            let then = then.clone();
+            b.connect_clicked(glib::clone!(
+                #[weak(rename_to = app)]
+                self,
+                move |_| then(&app, i)
+            ));
+            self.problem_buttons.append(&b);
+        }
+        self.pages.set_visible_child_name("problem");
+    }
+
+    async fn forget_repo(self: Rc<Self>) {
+        let Some(s) = self.session() else { return };
+        if self.is_busy() || !dialogs::confirm(&self, &format!("Remove \u{201c}{}\u{201d} from the list?", s.repo.name()), "Only the entry in Perch goes away. The folder and all its files stay where they are.", "Remove", Tone::Normal).await {
+            return;
+        }
+        self.settings.borrow_mut().forget(s.repo.root());
+        self.close_session();
+        self.window.set_title(Some("Perch"));
+        self.repo_button.set("No repo open");
+        let next = self.settings.borrow().repos.first().cloned();
+        self.save_settings();
+        self.update_actions();
+        match next {
+            Some(p) => self.open(p),
+            None => self.pages.set_visible_child_name("welcome"),
+        }
+    }
+
+    // -------------------------------------------------------------- refreshing
+
+    fn watch(self: &Rc<Self>, s: &Rc<Session>, rx: async_channel::Receiver<Touched>) {
+        let weak = Rc::downgrade(s);
+        ui::spawn(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            async move {
+                while let Ok(t) = rx.recv().await {
+                    let Some(s) = weak.upgrade() else { return };
+                    if !app.is_current(&s) {
+                        return;
+                    }
+                    if t == Touched::Folders {
+                        s.folders_old.set(true);
+                    }
+                    let start = Instant::now();
+                    app.refresh();
+                    drop(s);
+                    // Collect what comes in quick succession. A busy repo gets
+                    // refreshed a few times per second at most.
+                    glib::timeout_future(Duration::from_millis(150)).await;
+                    while weak.upgrade().is_some_and(|s| s.refreshing.get())
+                        && start.elapsed() < Duration::from_secs(20)
+                    {
+                        glib::timeout_future(Duration::from_millis(50)).await;
+                    }
+                    glib::timeout_future(start.elapsed().min(Duration::from_secs(2))).await;
+                }
+            }
+        ));
+        let weak = Rc::downgrade(s);
+        glib::timeout_add_seconds_local(
+            5,
+            glib::clone!(
+                #[weak(rename_to = app)]
+                self,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move || {
+                    let Some(s) = weak.upgrade().filter(|s| app.is_current(s)) else {
+                        return glib::ControlFlow::Break;
+                    };
+                    if s.watcher.is_partial() && app.window.is_active() {
+                        app.refresh();
+                    }
+                    glib::ControlFlow::Continue
+                }
+            ),
+        );
+    }
+
+    /// Reads the state of the repo again. Many calls in a row become one.
+    pub fn refresh(self: &Rc<Self>) {
+        let Some(s) = self.session() else { return };
+        if s.refreshing.get() || self.is_busy() {
+            s.again.set(true);
+            return;
+        }
+        s.refreshing.set(true);
+        s.again.set(false);
+        let folders = s.folders_old.replace(false);
+        ui::spawn(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            async move {
+                let (repo, stop, watcher) = (s.repo.clone(), s.closed.clone(), s.watcher.clone());
+                let r = ui::blocking(move || {
+                    // Watch first and look second, so nothing falls in between.
+                    let more = folders && watcher.set(repo.watch_folders(&stop)?);
+                    let st = repo.status(&stop)?;
+                    let facts = changes::facts(&repo, &st, &stop)?;
+                    Ok((st, facts, more))
+                })
+                .await;
+                s.refreshing.set(false);
+                if !app.is_current(&s) {
+                    return;
+                }
+                match r {
+                    Ok((st, facts, _)) if !app.is_busy() => {
+                        s.status.replace(st);
+                        s.facts.replace(facts);
+                        app.show_facts(&s);
+                    }
+                    Ok(_) => s.again.set(true),
+                    Err(e) if e.kind == Kind::Cancelled => {}
+                    Err(_) if !s.repo.root().is_dir() => {
+                        let p = s.repo.root().to_owned();
+                        app.close_session();
+                        app.update_actions();
+                        app.open_failed(p, Error::new(Kind::NotARepo, "It was moved or deleted."));
+                    }
+                    Err(e) => app.toast(&e.message),
+                }
+                if s.again.get() && !app.is_busy() {
+                    app.refresh();
+                }
+            }
+        ));
+    }
+
+    fn show_facts(self: &Rc<Self>, s: &Rc<Session>) {
+        let name = {
+            let st = s.status.borrow();
+            st.branch().map_or_else(
+                || {
+                    format!(
+                        "No branch ({})",
+                        st.commit.as_deref().map_or("", |c| &c[..7])
+                    )
+                },
+                str::to_owned,
+            )
+        };
+        self.branch_button.set(&name);
+        if let Some((_, b)) = self.tabs.get().and_then(|t| t.first()) {
+            let n = s.files().len();
+            b.set_label(&if n == 0 {
+                "Changes".to_owned()
+            } else {
+                format!("Changes ({n})")
+            });
+        }
+        self.refresh_changes(s);
+    }
+
+    // ----------------------------------------------------------------- actions
+
+    pub fn is_busy(&self) -> bool {
+        self.working.borrow().is_some()
+    }
+
+    /// Runs one action that may change the repo. Only one runs at a time, and
+    /// the view is refreshed afterwards.
+    pub async fn act<T: Send + 'static>(
+        self: &Rc<Self>,
+        title: &str,
+        job: impl FnOnce(&Repo, &IdCache, &Cancel, OnLine<'_>) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let Some(s) = self.session() else {
+            return Err(Error::cancelled());
+        };
+        if self.is_busy() {
+            self.toast("Wait until this is done, or cancel it first");
+            return Err(Error::cancelled());
+        }
+        let cancel = Cancel::new();
+        self.start_work(title, &cancel);
+        let (tx, rx) = async_channel::unbounded::<String>();
+        self.follow(title, rx);
+        let (repo, cache) = (s.repo.clone(), s.cache.clone());
+        let r = ui::blocking(move || {
+            job(&repo, &cache, &cancel, &mut |line| {
+                drop(tx.try_send(line.to_owned()))
+            })
+        })
+        .await;
+        self.end_work();
+        self.refresh();
+        r
+    }
+
+    pub fn start_work(self: &Rc<Self>, title: &str, cancel: &Cancel) {
+        self.working.replace(Some(cancel.clone()));
+        self.busy.label.set_text(&format!("{title}\u{2026}"));
+        self.busy.progress.set_fraction(0.0);
+        self.busy.stop.set_sensitive(true);
+        self.update_commit_button();
+        let c = cancel.clone();
+        // Quick actions finish before this shows up.
+        glib::timeout_add_local_once(
+            Duration::from_millis(300),
+            glib::clone!(
+                #[weak(rename_to = app)]
+                self,
+                move || {
+                    let same = app.working.borrow().as_ref().is_some_and(|w| w.is_same(&c));
+                    app.busy.bar.set_reveal_child(same);
+                }
+            ),
+        );
+    }
+
+    pub fn end_work(self: &Rc<Self>) {
+        self.working.replace(None);
+        self.busy.bar.set_reveal_child(false);
+        self.update_commit_button();
+    }
+
+    /// Shows progress lines from git until the action ends.
+    fn follow(self: &Rc<Self>, title: &str, rx: async_channel::Receiver<String>) {
+        let title = title.to_owned();
+        ui::spawn(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            async move {
+                while let Ok(mut line) = rx.recv().await {
+                    while let Ok(newer) = rx.try_recv() {
+                        line = newer;
+                    }
+                    if let Some((what, part)) = sync::progress(&line) {
+                        app.busy.label.set_text(&format!("{title}: {what}"));
+                        app.busy.progress.set_fraction(part);
+                    }
+                }
+            }
+        ));
+    }
+}
+
+/// A full-width button at the foot of a popover.
+pub fn menu_button(label: &str, action: &str, pop: &gtk::Popover) -> gtk::Button {
+    let b = gtk::Button::builder()
+        .label(label)
+        .action_name(action)
+        .css_classes(["flat"])
+        .build();
+    if let Some(l) = b.child().and_downcast::<gtk::Label>() {
+        l.set_xalign(0.0);
+        l.remove_css_class("text-button");
+    }
+    b.connect_clicked(glib::clone!(
+        #[weak]
+        pop,
+        move |_| pop.popdown()
+    ));
+    b
+}
+
+fn welcome() -> adw::StatusPage {
+    let list = gtk::ListBox::builder()
+        .css_classes(["boxed-list"])
+        .selection_mode(gtk::SelectionMode::None)
+        .build();
+    for (icon, title, text, action) in [
+        (
+            "folder-open-symbolic",
+            "Open a folder",
+            "You already have a project on this computer",
+            "win.add-repo",
+        ),
+        (
+            "folder-download-symbolic",
+            "Clone from a link",
+            "Get a project from GitHub or another server",
+            "win.clone-repo",
+        ),
+        (
+            "list-add-symbolic",
+            "Create a new repo",
+            "Start fresh, or begin tracking a folder",
+            "win.new-repo",
+        ),
+    ] {
+        let r = adw::ActionRow::builder()
+            .title(title)
+            .subtitle(text)
+            .activatable(true)
+            .action_name(action)
+            .build();
+        r.add_prefix(&gtk::Image::from_icon_name(icon));
+        r.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        list.append(&r);
+    }
+    let clamp = adw::Clamp::builder().maximum_size(440).child(&list).build();
+    adw::StatusPage::builder()
+        .icon_name("perch")
+        .title("See every change before you commit it")
+        .description("Pick a project to start. You can also drop its folder here.")
+        .child(&clamp)
+        .build()
+}

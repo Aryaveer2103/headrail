@@ -4,5 +4,6 @@ mod commit;
 mod common;
 mod discard;
 mod reading;
+mod review;
 mod snapshot;
 mod sync;

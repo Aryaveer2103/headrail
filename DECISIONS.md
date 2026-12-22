@@ -20,3 +20,7 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: Deleted branches and dropped stashes are kept under refs/perch-deleted/ so they can come back.
 - 2026-12-23: Recovery points older than 60 days are removed, but the newest 20 always stay. Checkpoints are only deleted by the user.
 - 2026-12-23: Test programs run side by side with scripts/test-core.sh. It fails if no test program was built, because an empty list once looked like success.
+- 2026-12-23: Messages replace each other instead of queueing. Otherwise "Undo" could belong to an older action.
+- 2026-12-23: When a file changes while only some lines are ticked, the ticks move along and new lines stay out, because nobody has seen them yet.
+- 2026-12-23: Click-through tests run in the system temp folder and refuse to start inside any repo.
+- 2026-12-23: The app ID is io.github.perch_git.Perch, a placeholder. scripts/set-id.sh will change it everywhere.
