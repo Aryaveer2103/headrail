@@ -787,3 +787,46 @@ def test_editor_terminal_and_palette():
         d.shot("about")
         d.click("Details")
         d.see("Not made by or connected with GitHub")
+
+
+def test_a_hostile_repo():
+    """Names and content made to break or fool the window."""
+    with Desk() as d:
+        r = demo.shop(d)
+        names = ["<b>bold & co.ts", "two\nlines.ts", "$(touch ran).ts", "--help.ts", "evil\u202egnp.ts", "esc\x1b[31m.ts"]
+        for n in names:
+            (r / n).write_text("export const x = 1;\n")
+        # Code made by a program: long lines, and many of them.
+        (r / "bundle.min.js").write_text("\n".join("var b='%s';" % ("x" * 9000) for _ in range(500)))
+        (r / "normal.js").write_text("\n".join(f"var line{i} = 1; // plain" for i in range(500)))
+        d.start(r, wait="<b>bold & co.ts")
+        d.see("$(touch ran).ts")
+        d.see("--help.ts")
+        # A name cannot hide its real order or break the line.
+        assert not any("\u202e" in str(n.get_name()) or "two\nlines" in str(n.get_name()) for n in d.all())
+
+        def opens(name, text):
+            d.click(name)
+            start = time.time()
+            d.wait(lambda: d.all(text), text, 30)
+            return time.time() - start
+
+        # Compared with a plain file of 500 lines, so a busy computer does not matter.
+        plain, long = opens("normal.js", "line3 = 1"), opens("bundle.min.js", "the rest is not shown")
+        assert long < 4 * plain + 0.2, f"the window stood still for {long:.1f} s, with a plain file {plain:.1f} s"
+        d.click("<b>bold & co.ts")
+        d.see("Added line 1, in the commit: export const x = 1;")
+        commit(d, "Names")
+        d.see("Committed just now: Names")
+        assert d.git("status", "--porcelain", cwd=r) == ""
+        assert not (r / "ran").exists()
+
+        # The folder goes away while it is open.
+        r.rename(r.with_name("moved"))
+        d.do("refresh")
+        d.do("checkpoint")
+        d.do("show-history")
+        time.sleep(1)
+        assert d.app.poll() is None
+        assert not r.exists(), "the folder was made again"
+        d.shot("folder-gone")

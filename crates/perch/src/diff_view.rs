@@ -46,9 +46,16 @@ pub struct Shown {
     /// In a run of changed lines, the line on the other side.
     partner: Vec<u32>,
     digits: usize,
+    /// How much of a line is shown.
+    longest: usize,
 }
 
 impl Shown {
+    /// A line as it is shown.
+    fn text(&self, i: usize) -> String {
+        clipped(self.diff.bytes(i), self.longest)
+    }
+
     fn new(diff: Arc<TextDiff>, name: &str, split: bool) -> Self {
         let mut rows = Vec::with_capacity(diff.lines.len() + diff.hunks.len());
         let mut partner = vec![NONE; diff.lines.len()];
@@ -86,6 +93,7 @@ impl Shown {
             states: diff.hunks.iter().map(|_| OnceCell::new()).collect(),
             partner,
             digits: last.to_string().len().max(2),
+            longest: longest_shown(&diff),
             rows,
             diff,
         }
@@ -104,7 +112,7 @@ impl Shown {
             range
                 .clone()
                 .map(|i| {
-                    let text = clipped(self.diff.bytes(i));
+                    let text = self.text(i);
                     scratch.clear();
                     match self.diff.lines[i].kind {
                         LineKind::Delete => {
@@ -149,11 +157,19 @@ impl Shown {
     }
 }
 
+/// Enough for a paragraph that somebody wrote on one line.
 const LONGEST: usize = 4000;
 
-/// The start of a line as text. Control characters become visible.
-fn clipped(b: &[u8]) -> String {
-    let mut end = b.len().min(LONGEST);
+/// With many long lines it is code made by a program. The list prepares 200
+/// lines at a time, so 4000 letters in each would stop the window for seconds.
+fn longest_shown(d: &TextDiff) -> usize {
+    let long = (0..d.lines.len()).filter(|i| d.bytes(*i).len() > 500).take(41).count();
+    if long > 40 { 300 } else { LONGEST }
+}
+
+/// The start of a line as text. Characters that nobody can see become visible.
+fn clipped(b: &[u8], longest: usize) -> String {
+    let mut end = b.len().min(longest);
     while end < b.len() && end > 0 && b[end] & 0xc0 == 0x80 {
         end -= 1;
     }
@@ -163,8 +179,12 @@ fn clipped(b: &[u8]) -> String {
             '\t' => '\t',
             '\r' => '\u{240d}',
             '\0'..='\x1f' => char::from_u32(0x2400 + c as u32).unwrap_or('?'),
+            '\x7f'..='\u{9f}' => '\u{fffd}',
             // Characters that reorder text could hide what code really does.
             '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200b}' | '\u{2028}' | '\u{2029}' => '\u{fffd}',
+            '\u{200e}' | '\u{200f}' | '\u{61c}' | '\u{2060}'..='\u{2064}' | '\u{feff}' => '\u{fffd}',
+            // Could carry a message for an agent that people do not see.
+            '\u{e0000}'..='\u{e007f}' => '\u{fffd}',
             c => c,
         })
         .collect();
@@ -369,7 +389,7 @@ impl Row {
                 }
                 _ => "",
             };
-            format!("{what}{tick}: {}", clipped(s.diff.bytes(i as usize)))
+            format!("{what}{tick}: {}", s.text(i as usize))
         };
         let text = match self.kind(v) {
             Some(RowKind::Line(i)) => one(i),
@@ -579,7 +599,7 @@ impl Inner {
     fn layout(&self, row: &Row, i: usize) -> pango::Layout {
         let shown = self.shown.borrow();
         let s = shown.as_ref().expect("rows exist only while a diff is shown");
-        let text = clipped(s.diff.bytes(i));
+        let text = s.text(i);
         let p = palette(adw::StyleManager::default().is_dark(), self.other_colors.get());
         let attrs = pango::AttrList::new();
         if let Some(lang) = s.lang {
@@ -602,7 +622,7 @@ impl Inner {
         }
         // Mark the part of a changed line that is really different.
         if s.partner[i] != NONE
-            && let Some(r) = different(&text, &clipped(s.diff.bytes(s.partner[i] as usize)))
+            && let Some(r) = different(&text, &s.text(s.partner[i] as usize))
         {
             let c = if s.diff.lines[i].kind == LineKind::Add { p.add_strong } else { p.del_strong };
             let part = |v: f32| (v * 65535.0) as u16;
@@ -653,7 +673,7 @@ impl Inner {
         } else {
             format!("Lines {from}\u{2013}{}", from + count.saturating_sub(1))
         };
-        let heading = clipped(s.diff.heading(i));
+        let heading = clipped(s.diff.heading(i), LONGEST);
         if !heading.trim().is_empty() {
             text = format!("{text}   {}", heading.trim());
         }
@@ -1144,11 +1164,22 @@ mod tests {
     }
 
     #[test]
+    fn many_long_lines_are_shown_shorter_than_a_few() {
+        let diff = |lines: usize| {
+            let new = format!("{}\n", "x".repeat(4000)).repeat(lines);
+            let perch_core::diff::Content::Text(d) = perch_core::diff::compare(b"", new.as_bytes()) else { panic!() };
+            longest_shown(&d)
+        };
+        assert_eq!((diff(3), diff(500)), (LONGEST, 300));
+    }
+
+    #[test]
     fn hidden_characters_become_visible() {
-        assert_eq!(clipped(b"a\rb\x00"), "a\u{240d}b\u{2400}");
-        assert_eq!(clipped("x\u{202e}y".as_bytes()), "x\u{fffd}y");
+        assert_eq!(clipped(b"a\rb\x00", LONGEST), "a\u{240d}b\u{2400}");
+        assert_eq!(clipped("x\u{202e}y".as_bytes(), LONGEST), "x\u{fffd}y");
+        assert_eq!(clipped("x\u{e0041}\u{feff}y".as_bytes(), LONGEST), "x\u{fffd}\u{fffd}y");
         let long = "é".repeat(LONGEST);
-        assert!(clipped(long.as_bytes()).starts_with("éé"));
-        assert!(!clipped(long.as_bytes()).contains('\u{fffd}'));
+        assert!(clipped(long.as_bytes(), LONGEST).starts_with("éé"));
+        assert!(!clipped(long.as_bytes(), LONGEST).contains('\u{fffd}'));
     }
 }

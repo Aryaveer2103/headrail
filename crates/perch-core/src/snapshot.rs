@@ -65,6 +65,9 @@ pub struct Meta {
     /// the content stays in the LFS store.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lfs: Vec<String>,
+    /// Files that only their owner may read. Git does not remember that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    private: Vec<String>,
     /// What could not be saved.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_saved: Vec<String>,
@@ -254,7 +257,11 @@ impl Repo {
                 });
             }
         });
-        cancel.check()?;
+        if cancel.is_cancelled() {
+            *cache.0.lock().unwrap_or_else(|e| e.into_inner()) = known;
+            return Err(Error::cancelled());
+        }
+        drop(known);
         let mut fresh = HashMap::with_capacity(work.len());
         let mut differs = Vec::new();
         for ((p, _), id) in work.into_iter().zip(ids) {
@@ -440,6 +447,12 @@ impl Repo {
             head: head.clone(),
             worktree: encode(&RepoPath::new(self.root().as_os_str().as_bytes())),
             lfs: scan.lfs.iter().map(encode).collect(),
+            private: scan
+                .entries
+                .keys()
+                .filter(|p| scan.stats.get(*p).is_some_and(files::Stat::is_private))
+                .map(encode)
+                .collect(),
             not_saved: scan.not_saved.iter().map(encode).collect(),
             index: index_commit.clone(),
         };
@@ -627,6 +640,14 @@ impl Repo {
         cancel: &Cancel,
     ) -> Result<()> {
         let lfs: BTreeSet<RepoPath> = meta.lfs.iter().map(|s| decode(s)).collect();
+        let private: BTreeSet<RepoPath> = meta.private.iter().map(|s| decode(s)).collect();
+        let replace = |p: &RepoPath, e: &Entry| -> Result<Replacement> {
+            let r = Replacement::new(self.root(), p, e.mode)?;
+            if private.contains(p) {
+                r.make_private(e.mode == 0o100755)?;
+            }
+            Ok(r)
+        };
         let (large, plain): (Vec<_>, Vec<_>) = writes.iter().partition(|(p, _)| lfs.contains(*p));
         for (p, e) in large {
             let pointer = String::from_utf8_lossy(&self.blob(&e.oid, 4096)?).into_owned();
@@ -639,7 +660,7 @@ impl Repo {
                 ));
                 continue;
             };
-            let mut r = Replacement::new(self.root(), p, e.mode)?;
+            let mut r = replace(p, e)?;
             let mut buf = vec![0u8; 128 * 1024];
             loop {
                 match f.read(&mut buf).map_err(|e| Error::io("The LFS store could not be read", &e))? {
@@ -677,7 +698,7 @@ impl Repo {
                             Error::new(Kind::Git, "A saved file is missing from the repo.").with_details(text.clone())
                         })?);
                         let (p, e) = plain[at];
-                        match Replacement::new(root, p, e.mode) {
+                        match replace(p, e) {
                             Ok(r) => current = Some(r),
                             Err(e) if e.kind == Kind::DiskFull => return Err(e),
                             Err(e) => done.skipped.push(((*p).clone(), e.message)),

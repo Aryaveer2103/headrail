@@ -294,6 +294,11 @@ impl Repo {
         };
         let info = self.git().quiet(["show", "-s", "--format=%P%x00%B", &head]).checked()?.text();
         let (parents, message) = info.split_once('\0').unwrap_or(("", &info));
+        if parents.contains(' ') {
+            return Err(Error::unsupported(
+                "The last commit is a merge. Perch cannot take it back without losing that it was one. You can revert it in History instead.",
+            ));
+        }
         let (point, _) = self.save_recovery("Before undoing the last commit", &[], cache, cancel)?;
         if parents.is_empty() {
             self.git().user(["update-ref", "-d", "HEAD", &head]).checked()?;

@@ -32,3 +32,11 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: A pull request from a fork becomes the local branch `pr-<number>`. It only moves forwards, so own commits on it are never lost.
 - 2026-12-23: Pictures are opened only if their header says a sane size (at most 50 million pixels), because a tiny file can unpack to gigabytes.
 - 2026-12-23: Editors and terminals come from a fixed list and are started directly. There is no free text command, because that would need a shell or our own quoting rules.
+- 2026-12-23: "Put back" for one file in Review mode asks nothing. It saves a recovery point and offers Undo. "Restore all" still asks.
+- 2026-12-23: Below 860 px the layout gets narrow: smaller sidebar, history files above the diff.
+- 2026-12-23: The desktop file does not claim folders (inode/directory), because installing Perch could make it the program that opens all folders.
+- 2026-12-23: Launch pictures and video come from the debug build, because only that has the click positions for scripts. The interface is the same.
+- 2026-12-23: A repo whose core.worktree points somewhere that does not point back is refused. Discarding there could delete files outside the repo.
+- 2026-12-23: The last commit cannot be undone when it is a merge. Reverting works.
+- 2026-12-23: In a diff with more than 40 very long lines, only 300 letters of each line are shown. The list prepares 200 lines at a time, and 4000 letters in each took two seconds.
+- 2026-12-23: Perch limits the C allocator to two heaps and gives memory back after big jobs. That halved the memory in the worst case.

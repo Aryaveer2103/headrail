@@ -33,6 +33,7 @@ pub const APP_ID: &str = "io.github.perch_git.Perch";
 
 fn main() -> glib::ExitCode {
     let started = Instant::now();
+    perch_core::memory::use_few_heaps();
     // Before anything that needs a display.
     if std::env::args_os().nth(1).is_some_and(|a| a == "--version" || a == "-V") {
         println!("perch {}", env!("CARGO_PKG_VERSION"));

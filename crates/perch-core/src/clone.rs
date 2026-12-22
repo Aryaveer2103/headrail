@@ -48,12 +48,17 @@ pub fn clone(url: &str, dest: &Path, cancel: &Cancel, on_line: OnLine<'_>) -> Re
         return Err(Error::new(Kind::Invalid, "This folder already exists and is not empty. Choose another one."));
     }
     let parent = dest.parent().ok_or_else(|| Error::new(Kind::Invalid, "Choose a folder to clone into."))?;
-    std::fs::create_dir_all(parent).map_err(|e| Error::io("The folder could not be created", &e))?;
+    let failed = |e| Error::io("The folder could not be created", &e);
+    std::fs::create_dir_all(parent).map_err(failed)?;
+    // Made here and not by git, so that it is certain whose folder it is when
+    // a failed clone is cleaned up.
+    if !existed {
+        std::fs::create_dir(dest).map_err(failed)?;
+    }
     let r = Git::at(parent).user(["clone", "--progress", "--", url]).arg(dest).cancel(cancel).with_progress(on_line);
     if let Err(e) = r {
-        // Git cleans up after itself unless it was killed. The folder is new,
-        // so everything in it came from this clone.
-        if !existed && dest.exists() {
+        // Git cleans up after itself unless it was killed.
+        if !existed {
             let _ = std::fs::remove_dir_all(dest);
         }
         return Err(e);

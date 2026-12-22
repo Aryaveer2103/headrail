@@ -275,6 +275,15 @@ pub fn redact(text: &str) -> String {
             from = start + 3;
         }
     }
+    for (start, ends) in [("token=", "& \n'\""), ("password=", "& \n'\""), ("Authorization: ", "\r\n")] {
+        let mut from = 0;
+        while let Some(i) = out[from..].find(start) {
+            let at = from + i + start.len();
+            let len = out[at..].find(|c| ends.contains(c)).unwrap_or(out.len() - at);
+            out.replace_range(at..at + len, "***");
+            from = at + 3;
+        }
+    }
     out
 }
 
@@ -300,6 +309,8 @@ mod tests {
     #[test]
     fn password_with_an_at_sign_is_fully_removed() {
         assert_eq!(redact("https://me:p@ss@host/x"), "https://***@host/x");
+        assert_eq!(redact("GET https://h/x?private_token=abc123&a=1 no"), "GET https://h/x?private_token=***&a=1 no");
+        assert_eq!(redact("Authorization: Bearer abc.def"), "Authorization: ***");
     }
 
     #[test]

@@ -14,6 +14,7 @@ pub mod files;
 pub mod git;
 pub mod github;
 pub mod history;
+pub mod memory;
 pub mod object;
 pub mod path;
 pub mod pictures;

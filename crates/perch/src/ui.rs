@@ -6,6 +6,14 @@ use perch_core::{Error, Kind, Result};
 
 /// Runs slow work on another thread. The interface never waits for git.
 pub async fn blocking<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    let job = move || {
+        let start = std::time::Instant::now();
+        let r = job();
+        if start.elapsed().as_millis() > 100 {
+            perch_core::memory::give_back();
+        }
+        r
+    };
     gio::spawn_blocking(job).await.unwrap_or_else(|_| {
         Err(Error::new(
             Kind::Io,

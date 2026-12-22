@@ -573,7 +573,8 @@ impl App {
 
     pub async fn history_branch(self: Rc<Self>) {
         let Some(b) = self.pick_branch("Show the commits of", "", |_| true).await else { return };
-        let full = if b.remote.is_some() { format!("refs/remotes/{}", b.name) } else { b.name.clone() };
+        let full =
+            if b.remote.is_some() { format!("refs/remotes/{}", b.name) } else { format!("refs/heads/{}", b.name) };
         self.history.other.replace((!b.current).then_some(full));
         self.history.search.set_text("");
         // Otherwise a commit that both branches have would stay chosen.

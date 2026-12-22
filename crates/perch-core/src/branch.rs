@@ -160,6 +160,12 @@ impl Repo {
         if self.operation().is_some() {
             return Err(Error::unsupported("Finish or stop the merge before switching branches."));
         }
+        if to.name.starts_with('-') {
+            // Git has no way to say that this is a name and not an option.
+            return Err(Error::unsupported(
+                "The name of this branch starts with \u{201c}-\u{201d}, which git reads as an option. Rename the branch first.",
+            ));
+        }
         let point = self.recovery_if_changed(&format!("Before switching to {}", to.name), cache, cancel)?;
         let stashed = if changes == Changes::Stash && point.is_some() { self.stash_changes()? } else { None };
         let short = to.remote.as_ref().and_then(|r| to.name.strip_prefix(r.as_str())?.strip_prefix('/'));
@@ -251,7 +257,7 @@ impl Repo {
 
     pub fn rename_branch(&self, old: &str, new: &str) -> Result<()> {
         self.check_branch_name(new)?;
-        self.git().user(["branch", "-m", old, new]).checked().map(|_| ())
+        self.git().user(["branch", "-m", "--", old, new]).checked().map(|_| ())
     }
 
     /// Are all commits of this branch also somewhere else?

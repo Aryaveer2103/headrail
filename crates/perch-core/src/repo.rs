@@ -77,6 +77,16 @@ impl Repo {
         let root = one_path(&here, "--show-toplevel").map_err(|_| {
             Error::new(Kind::NotARepo, "This is the inside of a .git folder. Open the folder above it.")
         })?;
+        // The setting core.worktree can name any folder, for example the user's
+        // home. Submodules use it too, but there the folder points back.
+        let points_back = root.join(".git").canonicalize().is_ok_and(|d| d == git_dir)
+            || one_path(&Git::at(&root), "--absolute-git-dir").is_ok_and(|d| d == git_dir);
+        if !points_back {
+            return Err(Error::unsupported(format!(
+                "This repo says that its files are in another folder, \u{201c}{}\u{201d}. Perch does not open such repos, because discarding changes would delete files there.",
+                root.display()
+            )));
+        }
         let common_dir = one_path(&here, "--git-common-dir")?;
         let common_dir =
             path.join(common_dir).canonicalize().map_err(|e| Error::io("The repo could not be opened", &e))?;
@@ -213,6 +223,7 @@ fn is_risky(key: &str, value: &str) -> bool {
         ("lfs", "path") => sub.starts_with("customtransfer.") && set,
         ("lfs", "clean" | "smudge") => sub.starts_with("extension.") && set,
         ("lfs", "standalonetransferagent") => set,
+        ("hook", "command") => set,
         _ => false,
     }
 }

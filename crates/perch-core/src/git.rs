@@ -200,16 +200,17 @@ impl Run<'_> {
             "GIT_GLOB_PATHSPECS",
             "GIT_NOGLOB_PATHSPECS",
             "GIT_ICASE_PATHSPECS",
-            "GIT_TRACE",
-            "GIT_TRACE_CURL",
             "GIT_CURL_VERBOSE",
-            "GIT_TRACE_PACKET",
             "GIT_REDIRECT_STDOUT",
             "GIT_REDIRECT_STDERR",
             // These make gh print its login.
             "GH_DEBUG",
             "DEBUG",
         ] {
+            c.env_remove(k);
+        }
+        // Git has a dozen of these. Some write logins to a file or the screen.
+        for (k, _) in std::env::vars_os().filter(|(k, _)| is_trace(k)) {
             c.env_remove(k);
         }
         // Stable English output, no questions on a terminal nobody can see.
@@ -257,6 +258,10 @@ impl Run<'_> {
         }
         if self.mode == Mode::Quiet {
             c.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_NO_LAZY_FETCH", "1");
+            // Hooks can also be in the settings, where core.hooksPath has no say.
+            for event in ["reference-transaction", "post-index-change", "post-checkout", "pre-auto-gc"] {
+                c.arg("-c").arg(format!("hook.{event}.enabled=false"));
+            }
             c.args([
                 "-c",
                 "core.hooksPath=/dev/null",
@@ -487,11 +492,23 @@ fn fail_unless_ok(name: &str, o: Output) -> Result<Output> {
     }
 }
 
+fn is_trace(name: &OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(b"GIT_TRACE")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
     use std::time::Instant;
+
+    #[test]
+    fn traces_that_could_hold_logins_are_left_out() {
+        for k in ["GIT_TRACE", "GIT_TRACE_CURL", "GIT_TRACE_SETUP", "GIT_TRACE2_EVENT", "GIT_TRACE_REDACT"] {
+            assert!(is_trace(OsStr::new(k)), "{k}");
+        }
+        assert!(!is_trace(OsStr::new("GIT_SSH_COMMAND")));
+    }
 
     /// A stand-in for git, so odd process behaviour can be tested exactly.
     fn fake(dir: &Path, script: &str) -> Git {
