@@ -54,20 +54,12 @@ pub enum Merged {
 pub fn tidy_branch_name(typed: &str) -> String {
     let mut s = String::new();
     for c in typed.trim().chars() {
-        let c = if c.is_whitespace() || c.is_control() || "~^:?*[\\\"'<>|".contains(c) {
-            '-'
-        } else {
-            c
-        };
-        if !(c == '-' && s.ends_with('-'))
-            && !(c == '.' && s.ends_with('.'))
-            && !(c == '/' && s.ends_with('/'))
-        {
+        let c = if c.is_whitespace() || c.is_control() || "~^:?*[\\\"'<>|".contains(c) { '-' } else { c };
+        if !(c == '-' && s.ends_with('-')) && !(c == '.' && s.ends_with('.')) && !(c == '/' && s.ends_with('/')) {
             s.push(c);
         }
     }
-    s.trim_matches(|c| matches!(c, '-' | '/' | '.'))
-        .replace("@{", "-")
+    s.trim_matches(|c| matches!(c, '-' | '/' | '.')).replace("@{", "-")
 }
 
 fn local(name: &str) -> String {
@@ -79,19 +71,10 @@ impl Repo {
         let format = "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(upstream:short)%00%(committerdate:unix)%00%(symref)%00%(worktreepath)%00%(contents:subject)%00";
         let out = self
             .git()
-            .quiet([
-                "for-each-ref",
-                "--sort=-committerdate",
-                format,
-                "refs/heads/",
-                "refs/remotes/",
-            ])
+            .quiet(["for-each-ref", "--sort=-committerdate", format, "refs/heads/", "refs/remotes/"])
             .checked()?
             .stdout;
-        let f: Vec<_> = out
-            .split(|b| *b == 0)
-            .map(String::from_utf8_lossy)
-            .collect();
+        let f: Vec<_> = out.split(|b| *b == 0).map(String::from_utf8_lossy).collect();
         Ok(f.as_chunks::<8>()
             .0
             .iter()
@@ -123,27 +106,12 @@ impl Repo {
     pub fn check_branch_name(&self, name: &str) -> Result<()> {
         let ok = !name.starts_with('-')
             && name != "HEAD"
-            && self
-                .git()
-                .quiet(["check-ref-format", &local(name)])
-                .output()?
-                .ok();
+            && self.git().quiet(["check-ref-format", &local(name)]).output()?.ok();
         if !ok {
-            return Err(Error::new(
-                Kind::Invalid,
-                "This is not a valid branch name.",
-            ));
+            return Err(Error::new(Kind::Invalid, "This is not a valid branch name."));
         }
-        if self
-            .git()
-            .quiet(["show-ref", "--verify", "--quiet", &local(name)])
-            .output()?
-            .ok()
-        {
-            return Err(Error::new(
-                Kind::Invalid,
-                "A branch with this name already exists.",
-            ));
+        if self.git().quiet(["show-ref", "--verify", "--quiet", &local(name)]).output()?.ok() {
+            return Err(Error::new(Kind::Invalid, "A branch with this name already exists."));
         }
         Ok(())
     }
@@ -160,21 +128,12 @@ impl Repo {
         self.check_branch_name(name)?;
         if self.head()?.is_none() {
             // Nothing is committed yet, so only the name can change.
-            self.git()
-                .user(["symbolic-ref", "HEAD", &local(name)])
-                .checked()?;
+            self.git().user(["symbolic-ref", "HEAD", &local(name)]).checked()?;
             return Ok(None);
         }
-        let point =
-            self.recovery_if_changed(&format!("Before creating branch {name}"), cache, cancel)?;
-        let mut run = self.git().user([
-            "switch",
-            "--no-overwrite-ignore",
-            "--no-track",
-            "--no-recurse-submodules",
-            "-c",
-            name,
-        ]);
+        let point = self.recovery_if_changed(&format!("Before creating branch {name}"), cache, cancel)?;
+        let mut run =
+            self.git().user(["switch", "--no-overwrite-ignore", "--no-track", "--no-recurse-submodules", "-c", name]);
         if let Some(f) = from {
             run = run.arg(f);
         }
@@ -182,12 +141,7 @@ impl Repo {
         Ok(point)
     }
 
-    pub(crate) fn recovery_if_changed(
-        &self,
-        title: &str,
-        cache: &IdCache,
-        cancel: &Cancel,
-    ) -> Result<Option<Point>> {
+    pub(crate) fn recovery_if_changed(&self, title: &str, cache: &IdCache, cancel: &Cancel) -> Result<Option<Point>> {
         if self.status(cancel)?.files.is_empty() {
             return Ok(None);
         }
@@ -204,43 +158,17 @@ impl Repo {
         on_line: OnLine<'_>,
     ) -> Result<Option<Point>> {
         if self.operation().is_some() {
-            return Err(Error::unsupported(
-                "Finish or stop the merge before switching branches.",
-            ));
+            return Err(Error::unsupported("Finish or stop the merge before switching branches."));
         }
-        let point =
-            self.recovery_if_changed(&format!("Before switching to {}", to.name), cache, cancel)?;
-        let stashed = if changes == Changes::Stash && point.is_some() {
-            self.stash_changes()?
-        } else {
-            None
-        };
-        let short = to
-            .remote
-            .as_ref()
-            .and_then(|r| to.name.strip_prefix(r.as_str())?.strip_prefix('/'));
-        let base = [
-            "switch",
-            "--progress",
-            "--no-overwrite-ignore",
-            "--no-recurse-submodules",
-            "--no-guess",
-        ];
+        let point = self.recovery_if_changed(&format!("Before switching to {}", to.name), cache, cancel)?;
+        let stashed = if changes == Changes::Stash && point.is_some() { self.stash_changes()? } else { None };
+        let short = to.remote.as_ref().and_then(|r| to.name.strip_prefix(r.as_str())?.strip_prefix('/'));
+        let base = ["switch", "--progress", "--no-overwrite-ignore", "--no-recurse-submodules", "--no-guess"];
         let run = self.git().user(base);
         let run = match short {
             None => run.arg(&to.name),
-            Some(s)
-                if self
-                    .git()
-                    .quiet(["show-ref", "--verify", "--quiet", &local(s)])
-                    .output()?
-                    .ok() =>
-            {
-                run.arg(s)
-            }
-            Some(s) => run
-                .args(["-c", s, "--track"])
-                .arg(format!("refs/remotes/{}", to.name)),
+            Some(s) if self.git().quiet(["show-ref", "--verify", "--quiet", &local(s)]).output()?.ok() => run.arg(s),
+            Some(s) => run.args(["-c", s, "--track"]).arg(format!("refs/remotes/{}", to.name)),
         };
         if let Err(mut e) = run.cancel(cancel).with_progress(on_line) {
             // Put the changes back so that nothing seems to be missing.
@@ -256,32 +184,15 @@ impl Repo {
 
     /// Puts all changes aside, including new files. `None` if there were none.
     fn stash_changes(&self) -> Result<Option<String>> {
-        let branch = self
-            .git()
-            .quiet(["symbolic-ref", "--quiet", "--short", "HEAD"])
-            .output()?
-            .text();
-        let branch = if branch.is_empty() {
-            "a single commit".to_owned()
-        } else {
-            branch
-        };
+        let branch = self.git().quiet(["symbolic-ref", "--quiet", "--short", "HEAD"]).output()?.text();
+        let branch = if branch.is_empty() { "a single commit".to_owned() } else { branch };
         let top = || -> Result<Option<String>> {
-            let o = self
-                .git()
-                .quiet(["rev-parse", "--verify", "--quiet", "refs/stash"])
-                .output()?;
+            let o = self.git().quiet(["rev-parse", "--verify", "--quiet", "refs/stash"]).output()?;
             Ok(o.ok().then(|| o.text()))
         };
         let before = top()?;
         self.git()
-            .user([
-                "stash",
-                "push",
-                "--include-untracked",
-                "--message",
-                &format!("Changes on {branch}"),
-            ])
+            .user(["stash", "push", "--include-untracked", "--message", &format!("Changes on {branch}")])
             .checked()?;
         let after = top()?;
         Ok(after.filter(|a| Some(a) != before.as_ref()))
@@ -296,17 +207,7 @@ impl Repo {
     }
 
     pub fn stashes(&self) -> Result<Vec<Stash>> {
-        let o = self
-            .git()
-            .quiet([
-                "log",
-                "-g",
-                "-z",
-                "--format=%H%x1f%ct%x1f%gs",
-                "refs/stash",
-                "--",
-            ])
-            .output()?;
+        let o = self.git().quiet(["log", "-g", "-z", "--format=%H%x1f%ct%x1f%gs", "refs/stash", "--"]).output()?;
         if !o.ok() {
             return Ok(Vec::new());
         }
@@ -318,11 +219,7 @@ impl Repo {
                 let (commit, when, title) = (p.next()?, p.next()?, p.next()?);
                 // Git writes "On main: message".
                 let title = title.split_once(": ").map_or(title, |(_, t)| t);
-                Some(Stash {
-                    commit: commit.to_owned(),
-                    when: when.parse().ok()?,
-                    title: title.to_owned(),
-                })
+                Some(Stash { commit: commit.to_owned(), when: when.parse().ok()?, title: title.to_owned() })
             })
             .collect())
     }
@@ -330,16 +227,12 @@ impl Repo {
     /// The number changes when stashes are added, so look it up at the last moment.
     fn stash_name(&self, commit: &str) -> Result<String> {
         let i = self.stashes()?.iter().position(|s| s.commit == commit);
-        i.map(|i| format!("stash@{{{i}}}"))
-            .ok_or_else(|| Error::new(Kind::Invalid, "This stash no longer exists."))
+        i.map(|i| format!("stash@{{{i}}}")).ok_or_else(|| Error::new(Kind::Invalid, "This stash no longer exists."))
     }
 
     fn pop_stash_quietly(&self, commit: &str) -> Result<()> {
         let name = self.stash_name(commit)?;
-        self.git()
-            .user(["stash", "pop", "--quiet", &name])
-            .checked()
-            .map(|_| ())
+        self.git().user(["stash", "pop", "--quiet", &name]).checked().map(|_| ())
     }
 
     /// Brings stashed changes back. On a conflict git keeps the stash.
@@ -353,18 +246,12 @@ impl Repo {
     pub fn drop_stash(&self, s: &Stash) -> Result<()> {
         let name = self.stash_name(&s.commit)?;
         self.keep_commit("stash", &s.commit)?;
-        self.git()
-            .user(["stash", "drop", "--quiet", &name])
-            .checked()
-            .map(|_| ())
+        self.git().user(["stash", "drop", "--quiet", &name]).checked().map(|_| ())
     }
 
     pub fn rename_branch(&self, old: &str, new: &str) -> Result<()> {
         self.check_branch_name(new)?;
-        self.git()
-            .user(["branch", "-m", old, new])
-            .checked()
-            .map(|_| ())
+        self.git().user(["branch", "-m", old, new]).checked().map(|_| ())
     }
 
     /// Are all commits of this branch also somewhere else?
@@ -382,63 +269,33 @@ impl Repo {
     /// Deletes a local branch. Its last commit is kept so it can come back.
     pub fn delete_branch(&self, b: &Branch) -> Result<()> {
         if b.current || b.elsewhere {
-            return Err(Error::new(
-                Kind::Invalid,
-                "This branch is in use. Switch to another branch first.",
-            ));
+            return Err(Error::new(Kind::Invalid, "This branch is in use. Switch to another branch first."));
         }
         self.keep_commit(&b.name, &b.commit)?;
         // The expected commit makes sure nobody added to it meanwhile.
-        let now = self
-            .git()
-            .quiet(["rev-parse", "--verify", &local(&b.name)])
-            .checked()?
-            .text();
+        let now = self.git().quiet(["rev-parse", "--verify", &local(&b.name)]).checked()?.text();
         if now != b.commit {
-            return Err(Error::new(
-                Kind::ChangedMeanwhile,
-                "This branch has new commits, so it was not deleted.",
-            ));
+            return Err(Error::new(Kind::ChangedMeanwhile, "This branch has new commits, so it was not deleted."));
         }
-        self.git()
-            .user(["branch", "-D", "--", &b.name])
-            .checked()
-            .map(|_| ())
+        self.git().user(["branch", "-D", "--", &b.name]).checked().map(|_| ())
     }
 
     fn keep_commit(&self, name: &str, commit: &str) -> Result<()> {
-        let ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis());
-        self.git()
-            .quiet([
-                "update-ref",
-                "--",
-                &format!("refs/perch-deleted/{ms}/{name}"),
-                commit,
-            ])
-            .checked()
-            .map(|_| ())
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        self.git().quiet(["update-ref", "--", &format!("refs/perch-deleted/{ms}/{name}"), commit]).checked().map(|_| ())
     }
 
     pub fn deleted_branches(&self) -> Result<Vec<DeletedBranch>> {
         let out = self
             .git()
-            .quiet([
-                "for-each-ref",
-                "--sort=-refname",
-                "--format=%(refname)%00%(objectname)",
-                "refs/perch-deleted/",
-            ])
+            .quiet(["for-each-ref", "--sort=-refname", "--format=%(refname)%00%(objectname)", "refs/perch-deleted/"])
             .checked()?;
         Ok(out
             .text()
             .lines()
             .filter_map(|l| {
                 let (reference, commit) = l.split_once('\0')?;
-                let (when, name) = reference
-                    .strip_prefix("refs/perch-deleted/")?
-                    .split_once('/')?;
+                let (when, name) = reference.strip_prefix("refs/perch-deleted/")?.split_once('/')?;
                 Some(DeletedBranch {
                     reference: reference.to_owned(),
                     name: name.to_owned(),
@@ -451,13 +308,8 @@ impl Repo {
 
     pub fn bring_back_branch(&self, b: &DeletedBranch) -> Result<()> {
         self.check_branch_name(&b.name)?;
-        self.git()
-            .user(["branch", "--no-track", &b.name, &b.commit])
-            .checked()?;
-        self.git()
-            .quiet(["update-ref", "-d", "--", &b.reference])
-            .checked()
-            .map(|_| ())
+        self.git().user(["branch", "--no-track", &b.name, &b.commit]).checked()?;
+        self.git().quiet(["update-ref", "-d", "--", &b.reference]).checked().map(|_| ())
     }
 
     /// Merges another branch into the current one.
@@ -468,11 +320,7 @@ impl Repo {
         cancel: &Cancel,
         on_line: OnLine<'_>,
     ) -> Result<(Merged, Option<Point>)> {
-        let full = if other.remote.is_some() {
-            format!("refs/remotes/{}", other.name)
-        } else {
-            local(&other.name)
-        };
+        let full = if other.remote.is_some() { format!("refs/remotes/{}", other.name) } else { local(&other.name) };
         self.merge_ref(&full, &other.name, &[], cache, cancel, on_line)
     }
 
@@ -486,43 +334,20 @@ impl Repo {
         on_line: OnLine<'_>,
     ) -> Result<(Merged, Option<Point>)> {
         if self.operation().is_some() {
-            return Err(Error::unsupported(
-                "Another merge is still open. Finish or stop it first.",
-            ));
+            return Err(Error::unsupported("Another merge is still open. Finish or stop it first."));
         }
         let Some(head) = self.head()? else {
             return Err(Error::unsupported("Make a first commit before merging."));
         };
-        if self
-            .git()
-            .quiet(["merge-base", "--is-ancestor", full, "HEAD"])
-            .output()?
-            .ok()
-        {
+        if self.git().quiet(["merge-base", "--is-ancestor", full, "HEAD"]).output()?.ok() {
             return Ok((Merged::AlreadyUpToDate, None));
         }
         let point = self.recovery_if_changed(&format!("Before merging {name}"), cache, cancel)?;
-        let into = self
-            .git()
-            .quiet(["symbolic-ref", "--quiet", "--short", "HEAD"])
-            .output()?
-            .text();
-        let message = if into.is_empty() {
-            format!("Merge {name}")
-        } else {
-            format!("Merge {name} into {into}")
-        };
+        let into = self.git().quiet(["symbolic-ref", "--quiet", "--short", "HEAD"]).output()?.text();
+        let message = if into.is_empty() { format!("Merge {name}") } else { format!("Merge {name} into {into}") };
         let r = self
             .git()
-            .user([
-                "merge",
-                "--progress",
-                "--no-edit",
-                "--no-overwrite-ignore",
-                "--no-autostash",
-                "-m",
-                &message,
-            ])
+            .user(["merge", "--progress", "--no-edit", "--no-overwrite-ignore", "--no-autostash", "-m", &message])
             .args(extra)
             .arg(full)
             .cancel(cancel)
@@ -534,10 +359,7 @@ impl Repo {
                 if self.git_dir().join("MERGE_HEAD").exists() {
                     let _ = self.git().user(["merge", "--abort"]).output();
                 }
-                debug_assert!(
-                    self.head()
-                        .is_ok_and(|h| h.as_deref() == Some(head.as_str()))
-                );
+                debug_assert!(self.head().is_ok_and(|h| h.as_deref() == Some(head.as_str())));
                 Err(e)
             }
             Err(_) if self.git_dir().join("MERGE_HEAD").exists() => Ok((Merged::Conflicts, point)),

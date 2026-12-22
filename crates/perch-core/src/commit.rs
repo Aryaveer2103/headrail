@@ -40,17 +40,12 @@ impl Repo {
         on_line: OnLine<'_>,
     ) -> Result<Committed> {
         if message.trim().is_empty() {
-            return Err(Error::new(
-                Kind::Invalid,
-                "Write a short summary of the change first.",
-            ));
+            return Err(Error::new(Kind::Invalid, "Write a short summary of the change first."));
         }
         let operation = self.operation();
         if operation.is_some() {
             if amend {
-                return Err(Error::unsupported(
-                    "Finish the merge first. The last commit can be changed after that.",
-                ));
+                return Err(Error::unsupported("Finish the merge first. The last commit can be changed after that."));
             }
             if picks.iter().any(|p| p.lines.is_some()) {
                 return Err(Error::unsupported(
@@ -60,25 +55,18 @@ impl Repo {
         }
         for p in picks {
             if let Some(why) = p.file.unsupported {
-                return Err(Error::unsupported(format!(
-                    "\u{201c}{}\u{201d}: {why}",
-                    p.file.path
-                )));
+                return Err(Error::unsupported(format!("\u{201c}{}\u{201d}: {why}", p.file.path)));
             }
         }
         let head = self.head()?;
         if amend && head.is_none() {
-            return Err(Error::new(
-                Kind::Invalid,
-                "There is no commit to change yet.",
-            ));
+            return Err(Error::new(Kind::Invalid, "There is no commit to change yet."));
         }
         let head_tree = self.head_tree()?;
         let (_dir, index) = temp_index()?;
         let real = self.git_dir().join("index");
         if real.exists() {
-            copy_index(&real, &index)
-                .map_err(|e| Error::io("The repo's index could not be read", &e))?;
+            copy_index(&real, &index).map_err(|e| Error::io("The repo's index could not be read", &e))?;
         }
 
         // Files staged elsewhere stay out of this commit unless they are picked.
@@ -86,43 +74,21 @@ impl Repo {
         if operation.is_none() {
             let back: IndexState = staged
                 .iter()
-                .map(|(p, s)| {
-                    (
-                        p.clone(),
-                        if s.old.0 == 0 {
-                            vec![]
-                        } else {
-                            vec![(s.old.0, s.old.1.clone(), 0)]
-                        },
-                    )
-                })
+                .map(|(p, s)| (p.clone(), if s.old.0 == 0 { vec![] } else { vec![(s.old.0, s.old.1.clone(), 0)] }))
                 .collect();
             self.set_index(&index, &back)?;
         }
 
         let whole = |p: &&Pick<'_>| {
-            p.lines.is_none_or(|(d, on)| {
-                d.lines
-                    .iter()
-                    .zip(on)
-                    .all(|(l, on)| *on || l.kind == LineKind::Context)
-            })
+            p.lines.is_none_or(|(d, on)| d.lines.iter().zip(on).all(|(l, on)| *on || l.kind == LineKind::Context))
         };
         let (full, part): (Vec<_>, Vec<_>) = picks.iter().partition(whole);
         // Deleted files first, so that a folder can take a file's place.
-        let (gone, here): (Vec<_>, Vec<_>) =
-            full.iter().map(|p| p.file).partition(|f| f.work_mode == 0);
+        let (gone, here): (Vec<_>, Vec<_>) = full.iter().map(|p| p.file).partition(|f| f.work_mode == 0);
         let list = nul_list(gone.iter().chain(&here).map(|f| &f.path));
         if !list.is_empty() {
             self.git()
-                .quiet([
-                    "update-index",
-                    "--add",
-                    "--remove",
-                    "--replace",
-                    "-z",
-                    "--stdin",
-                ])
+                .quiet(["update-index", "--add", "--remove", "--replace", "-z", "--stdin"])
                 .index(&index)
                 .stdin(list)
                 .cancel(cancel)
@@ -133,70 +99,38 @@ impl Repo {
             let Some((d, on)) = p.lines else { continue };
             let f = p.file;
             if on.len() != d.lines.len()
-                || matches!(
-                    f.change,
-                    Change::Submodule | Change::Conflicted(_) | Change::TypeChanged
-                )
+                || matches!(f.change, Change::Submodule | Change::Conflicted(_) | Change::TypeChanged)
             {
                 return Err(Error::unsupported(format!(
                     "Single lines of \u{201c}{}\u{201d} cannot be chosen. Pick the whole file.",
                     f.path
                 )));
             }
-            if !d
-                .lines
-                .iter()
-                .zip(on)
-                .any(|(l, on)| *on && l.kind != LineKind::Context)
-            {
+            if !d.lines.iter().zip(on).any(|(l, on)| *on && l.kind != LineKind::Context) {
                 continue;
             }
-            let base = if f.head_mode == 0 {
-                Vec::new()
-            } else {
-                self.blob(&f.head_oid, crate::diff::HUGE)?
-            };
+            let base = if f.head_mode == 0 { Vec::new() } else { self.blob(&f.head_oid, crate::diff::HUGE)? };
             let content = with_selected(&base, d, |i| on[i])?;
             let oid = self.write_blob(&content)?;
-            let mode = if f.head_mode != 0 {
-                f.head_mode
-            } else {
-                new_mode(self, f)?
-            };
+            let mode = if f.head_mode != 0 { f.head_mode } else { new_mode(self, f)? };
             partial.insert(f.path.clone(), vec![(mode, oid, 0)]);
         }
         self.set_index(&index, &partial)?;
 
-        let tree = self
-            .git()
-            .quiet(["write-tree"])
-            .index(&index)
-            .checked()?
-            .text();
+        let tree = self.git().quiet(["write-tree"]).index(&index).checked()?.text();
         if tree == head_tree && !amend && operation.is_none() {
-            return Err(Error::new(
-                Kind::Invalid,
-                "Nothing is chosen for this commit.",
-            ));
+            return Err(Error::new(Kind::Invalid, "Nothing is chosen for this commit."));
         }
 
         // Something may be staged that is neither in the last commit nor in the
         // new one. Committing over it would lose it.
         let result = self.staged(&index, &head_tree)?;
         let picked: BTreeSet<&RepoPath> = picks.iter().map(|p| &p.file.path).collect();
-        let lost = staged.iter().any(|(p, s)| {
-            picked.contains(p) && s.new.0 != 0 && result.get(p).map_or(&s.old, |r| &r.new) != &s.new
-        });
+        let lost = staged
+            .iter()
+            .any(|(p, s)| picked.contains(p) && s.new.0 != 0 && result.get(p).map_or(&s.old, |r| &r.new) != &s.new);
         let recovery = if lost {
-            Some(
-                self.save_recovery(
-                    "Before a commit that replaced staged changes",
-                    &[],
-                    cache,
-                    cancel,
-                )?
-                .0,
-            )
+            Some(self.save_recovery("Before a commit that replaced staged changes", &[], cache, cancel)?.0)
         } else {
             None
         };
@@ -212,13 +146,7 @@ impl Repo {
         if amend {
             args.extend(["--amend", "--allow-empty"]);
         }
-        let done = self
-            .git()
-            .user(args)
-            .index(&index)
-            .stdin(message.trim())
-            .cancel(cancel)
-            .with_progress(on_line);
+        let done = self.git().user(args).index(&index).stdin(message.trim()).cancel(cancel).with_progress(on_line);
         crate::snapshot::crash_point();
         let commit = match done {
             Ok(_) => self.head()?.unwrap_or_default(),
@@ -237,31 +165,19 @@ impl Repo {
         names.extend(self.staged_between(&head_tree, &format!("{commit}^{{tree}}"))?);
         let entries = self.tree_state(&commit, &names)?;
         self.set_index(&real, &entries)?;
-        let _ = self
-            .git()
-            .quiet(["update-index", "-q", "--refresh"])
-            .output();
+        let _ = self.git().quiet(["update-index", "-q", "--refresh"]).output();
         Ok(Committed { commit, recovery })
     }
 
     fn explain_commit(&self, e: Error) -> Error {
-        if !matches!(
-            e.kind,
-            Kind::Cancelled | Kind::IdentityMissing | Kind::DiskFull
-        ) {
+        if !matches!(e.kind, Kind::Cancelled | Kind::IdentityMissing | Kind::DiskFull) {
             // Only asks where the hooks are. User mode, because quiet mode hides them.
-            let hooks = self
-                .git()
-                .user(["rev-parse", "--git-path", "hooks"])
-                .output();
+            let hooks = self.git().user(["rev-parse", "--git-path", "hooks"]).output();
             let dir = match hooks {
                 Ok(o) if o.ok() => self.root().join(o.text()),
                 _ => self.common_dir().join("hooks"),
             };
-            if ["pre-commit", "commit-msg", "prepare-commit-msg"]
-                .iter()
-                .any(|h| dir.join(h).exists())
-            {
+            if ["pre-commit", "commit-msg", "prepare-commit-msg"].iter().any(|h| dir.join(h).exists()) {
                 return Error::new(Kind::HookFailed, "A check that this repo runs before each commit said no. Its message is below. Your files are unchanged unless the check itself edited them.").with_details(e.details);
             }
         }
@@ -269,12 +185,7 @@ impl Repo {
     }
 
     pub(crate) fn write_blob(&self, content: &[u8]) -> Result<String> {
-        Ok(self
-            .git()
-            .quiet(["hash-object", "-w", "--stdin"])
-            .stdin(content)
-            .checked()?
-            .text())
+        Ok(self.git().quiet(["hash-object", "-w", "--stdin"]).stdin(content).checked()?.text())
     }
 
     /// What an index holds that differs from a tree.
@@ -306,26 +217,15 @@ impl Repo {
             let mode = |s: &str| u32::from_str_radix(s, 8).unwrap_or(0);
             m.insert(
                 RepoPath::new(path),
-                Staged {
-                    old: (mode(w[0]), w[2].to_owned()),
-                    new: (mode(w[1]), w[3].to_owned()),
-                },
+                Staged { old: (mode(w[0]), w[2].to_owned()), new: (mode(w[1]), w[3].to_owned()) },
             );
         }
         Ok(m)
     }
 
     fn staged_between(&self, a: &str, b: &str) -> Result<Vec<RepoPath>> {
-        let out = self
-            .git()
-            .quiet(["diff-tree", "-r", "-z", "--name-only", "--no-renames", a, b])
-            .checked()?
-            .stdout;
-        Ok(out
-            .split(|b| *b == 0)
-            .filter(|p| !p.is_empty())
-            .map(RepoPath::new)
-            .collect())
+        let out = self.git().quiet(["diff-tree", "-r", "-z", "--name-only", "--no-renames", a, b]).checked()?.stdout;
+        Ok(out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(RepoPath::new).collect())
     }
 
     fn index_state(&self, paths: &BTreeSet<&RepoPath>) -> Result<IndexState> {
@@ -346,15 +246,7 @@ impl Repo {
         let tree = self.entries_of(commit)?;
         Ok(paths
             .iter()
-            .map(|p| {
-                (
-                    p.clone(),
-                    tree.get(p)
-                        .map(|e| (e.mode, e.oid.clone(), 0))
-                        .into_iter()
-                        .collect(),
-                )
-            })
+            .map(|p| (p.clone(), tree.get(p).map(|e| (e.mode, e.oid.clone(), 0)).into_iter().collect()))
             .collect())
     }
 
@@ -380,12 +272,7 @@ impl Repo {
             }
         }
         for attempt in 0.. {
-            let r = self
-                .git()
-                .quiet(["update-index", "-z", "--index-info"])
-                .index(index)
-                .stdin(list.clone())
-                .checked();
+            let r = self.git().quiet(["update-index", "-z", "--index-info"]).index(index).stdin(list.clone()).checked();
             match r {
                 Err(e) if e.kind == Kind::Locked && attempt < 20 => {
                     std::thread::sleep(std::time::Duration::from_millis(100))
@@ -405,18 +292,11 @@ impl Repo {
         let Some(head) = self.head()? else {
             return Err(Error::new(Kind::Invalid, "There is no commit to undo."));
         };
-        let info = self
-            .git()
-            .quiet(["show", "-s", "--format=%P%x00%B", &head])
-            .checked()?
-            .text();
+        let info = self.git().quiet(["show", "-s", "--format=%P%x00%B", &head]).checked()?.text();
         let (parents, message) = info.split_once('\0').unwrap_or(("", &info));
-        let (point, _) =
-            self.save_recovery("Before undoing the last commit", &[], cache, cancel)?;
+        let (point, _) = self.save_recovery("Before undoing the last commit", &[], cache, cancel)?;
         if parents.is_empty() {
-            self.git()
-                .user(["update-ref", "-d", "HEAD", &head])
-                .checked()?;
+            self.git().user(["update-ref", "-d", "HEAD", &head]).checked()?;
         } else {
             self.git().user(["reset", "--soft", parents]).checked()?;
         }
@@ -441,19 +321,11 @@ impl Repo {
     pub fn set_identity(&self, name: &str, email: &str, everywhere: bool) -> Result<()> {
         let (name, email) = (name.trim(), email.trim());
         if name.is_empty() || !email.contains('@') {
-            return Err(Error::new(
-                Kind::Invalid,
-                "Enter a name and an email address.",
-            ));
+            return Err(Error::new(Kind::Invalid, "Enter a name and an email address."));
         }
         let scope = if everywhere { "--global" } else { "--local" };
-        self.git()
-            .quiet(["config", scope, "user.name", name])
-            .checked()?;
-        self.git()
-            .quiet(["config", scope, "user.email", email])
-            .checked()
-            .map(|_| ())
+        self.git().quiet(["config", scope, "user.name", name]).checked()?;
+        self.git().quiet(["config", scope, "user.email", email]).checked().map(|_| ())
     }
 }
 
@@ -462,10 +334,7 @@ impl Repo {
 fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
     let time = std::fs::metadata(from)?.modified()?;
     std::fs::copy(from, to)?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(to)?
-        .set_modified(time)
+    std::fs::OpenOptions::new().write(true).open(to)?.set_modified(time)
 }
 
 struct Staged {
@@ -478,19 +347,8 @@ fn new_mode(repo: &Repo, f: &FileChange) -> Result<u32> {
         return Ok(f.work_mode);
     }
     // Follow core.fileMode, which some file systems need.
-    let s = crate::files::stat(repo.root(), &f.path)?.ok_or_else(|| {
-        Error::new(
-            Kind::ChangedMeanwhile,
-            format!("\u{201c}{}\u{201d} is no longer there.", f.path),
-        )
-    })?;
-    let trust = repo
-        .git()
-        .quiet(["config", "--type=bool", "core.fileMode"])
-        .output()?;
-    Ok(if trust.text() == "false" && !s.is_symlink() {
-        0o100644
-    } else {
-        s.git_mode()
-    })
+    let s = crate::files::stat(repo.root(), &f.path)?
+        .ok_or_else(|| Error::new(Kind::ChangedMeanwhile, format!("\u{201c}{}\u{201d} is no longer there.", f.path)))?;
+    let trust = repo.git().quiet(["config", "--type=bool", "core.fileMode"]).output()?;
+    Ok(if trust.text() == "false" && !s.is_symlink() { 0o100644 } else { s.git_mode() })
 }

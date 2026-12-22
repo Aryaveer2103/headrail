@@ -40,6 +40,7 @@ pub struct Changes {
     undo_bar: gtk::Box,
     undo_text: gtk::Label,
     stack: gtk::Stack,
+    stash_bar: gtk::Button,
     choices: RefCell<HashMap<RepoPath, Choice>>,
     loading: RefCell<Cancel>,
     /// Large files that the user asked to see anyway.
@@ -51,24 +52,15 @@ pub struct Changes {
 impl Changes {
     pub fn new() -> Self {
         let list = FileList::new("Changed files", "In the commit");
-        let search = gtk::SearchEntry::builder()
-            .placeholder_text("Filter files")
-            .hexpand(true)
-            .build();
-        let all = gtk::CheckButton::builder()
-            .active(true)
-            .tooltip_text("Put all files into the commit")
-            .build();
-        all.update_property(&[gtk::accessible::Property::Label(
-            "Put all files into the commit",
-        )]);
+        let search = gtk::SearchEntry::builder().placeholder_text("Filter files").hexpand(true).build();
+        let all = gtk::CheckButton::builder().active(true).tooltip_text("Put all files into the commit").build();
+        all.update_property(&[gtk::accessible::Property::Label("Put all files into the commit")]);
         let bar = ui::row(8);
         bar.add_css_class("bar");
         bar.append(&all);
         bar.append(&search);
 
         let empty = adw::StatusPage::builder()
-            .icon_name("object-select-symbolic")
             .title("No changes")
             .description("Edit a file and it shows up here by itself.")
             .css_classes(["compact"])
@@ -77,9 +69,7 @@ impl Changes {
         stack.add_named(&empty, Some("empty"));
         stack.add_named(&list.root, Some("list"));
 
-        let summary = gtk::Entry::builder()
-            .placeholder_text("What did you change?")
-            .build();
+        let summary = gtk::Entry::builder().placeholder_text("What did you change?").build();
         summary.update_property(&[gtk::accessible::Property::Label("Summary of the commit")]);
         let message = gtk::TextView::builder()
             .wrap_mode(gtk::WrapMode::WordChar)
@@ -99,21 +89,11 @@ impl Changes {
             .max_content_height(180)
             .propagate_natural_height(true)
             .build();
-        let over = gtk::Overlay::builder()
-            .child(&scroll)
-            .css_classes(["message-frame"])
-            .build();
+        let over = gtk::Overlay::builder().child(&scroll).css_classes(["message-frame"]).build();
         over.add_overlay(&hint);
-        message
-            .buffer()
-            .connect_changed(move |b| hint.set_visible(b.char_count() == 0));
-        let amend = gtk::CheckButton::builder()
-            .label("Change the last commit (amend)")
-            .build();
-        let commit = gtk::Button::builder()
-            .css_classes(["suggested-action"])
-            .label("Commit")
-            .build();
+        message.buffer().connect_changed(move |b| hint.set_visible(b.char_count() == 0));
+        let amend = gtk::CheckButton::builder().label("Change the last commit (amend)").build();
+        let commit = gtk::Button::builder().css_classes(["suggested-action"]).label("Commit").build();
         let form = ui::column(8);
         form.add_css_class("commit-box");
         form.append(&summary);
@@ -124,7 +104,7 @@ impl Changes {
         let undo_text = ui::label("", &["caption", "dim-label"]);
         undo_text.set_hexpand(true);
         let undo = gtk::Button::builder()
-            .label("Undo")
+            .label("Undo commit")
             .action_name("win.undo-commit")
             .css_classes(["flat"])
             .tooltip_text("Take the last commit back. Your files stay as they are.")
@@ -137,21 +117,19 @@ impl Changes {
         let side = ui::column(0);
         side.append(&bar);
         side.append(&stack);
+        let stash_bar = gtk::Button::builder()
+            .css_classes(["flat", "stash-bar"])
+            .action_name("win.stashes")
+            .tooltip_text("Bring back changes that were put aside (stash)")
+            .build();
+        side.append(&stash_bar);
         side.append(&form);
         side.append(&undo_bar);
 
         let pane = DiffPane::new(Purpose::Commit);
         for (icon, tip, action) in [
-            (
-                "document-edit-symbolic",
-                "Open in your editor",
-                "win.file-edit",
-            ),
-            (
-                "edit-undo-symbolic",
-                "Discard the changes in this file",
-                "win.file-discard",
-            ),
+            ("document-edit-symbolic", "Open in your editor", "win.file-edit"),
+            ("edit-undo-symbolic", "Discard the changes in this file", "win.file-discard"),
         ] {
             let b = ui::icon_button(icon, tip);
             b.set_action_name(Some(action));
@@ -170,6 +148,7 @@ impl Changes {
             undo_bar,
             undo_text,
             stack,
+            stash_bar,
             choices: RefCell::default(),
             loading: RefCell::default(),
             huge: RefCell::default(),
@@ -182,11 +161,7 @@ impl Changes {
         let b = self.message.buffer();
         let more = b.text(&b.start_iter(), &b.end_iter(), false);
         let (one, more) = (self.summary.text(), more.trim_end().to_owned());
-        if more.trim().is_empty() {
-            one.trim().to_owned()
-        } else {
-            format!("{}\n\n{more}", one.trim())
-        }
+        if more.trim().is_empty() { one.trim().to_owned() } else { format!("{}\n\n{more}", one.trim()) }
     }
 
     fn set_text(&self, message: &str) {
@@ -237,11 +212,7 @@ fn carry_over(old: &TextDiff, on: &[bool], new: &TextDiff) -> Vec<bool> {
         .iter()
         .enumerate()
         .map(|(i, l)| {
-            l.kind != LineKind::Context
-                && known
-                    .get_mut(&(l.kind, new.bytes(i)))
-                    .and_then(Vec::pop)
-                    .unwrap_or(false)
+            l.kind != LineKind::Context && known.get_mut(&(l.kind, new.bytes(i))).and_then(Vec::pop).unwrap_or(false)
         })
         .collect()
 }
@@ -338,8 +309,7 @@ impl App {
                     && app.changes.text().is_empty()
                     && let Some(last) = app.session().and_then(|s| s.facts.borrow().last.clone())
                 {
-                    app.changes
-                        .set_text(&format!("{}\n{}", last.subject, last.body));
+                    app.changes.set_text(&format!("{}\n{}", last.subject, last.body));
                 }
                 app.update_commit_button();
             }
@@ -389,11 +359,7 @@ impl App {
             return;
         };
         let on = c.pane.view.chosen();
-        let total = d
-            .lines
-            .iter()
-            .filter(|l| l.kind != LineKind::Context)
-            .count();
+        let total = d.lines.iter().filter(|l| l.kind != LineKind::Context).count();
         let n = on.iter().filter(|x| **x).count();
         {
             let mut m = c.choices.borrow_mut();
@@ -417,20 +383,9 @@ impl App {
             None => Vec::new(),
             Some(Choice::None) => vec![false; d.lines.len()],
             Some(Choice::Lines(old, on)) => {
-                let on = if Arc::ptr_eq(old, &d) {
-                    on.clone()
-                } else {
-                    carry_over(old, on, &d)
-                };
+                let on = if Arc::ptr_eq(old, &d) { on.clone() } else { carry_over(old, on, &d) };
                 let any = on.iter().any(|x| *x);
-                m.insert(
-                    p,
-                    if any {
-                        Choice::Lines(d, on.clone())
-                    } else {
-                        Choice::None
-                    },
-                );
+                m.insert(p, if any { Choice::Lines(d, on.clone()) } else { Choice::None });
                 on
             }
         };
@@ -445,11 +400,7 @@ impl App {
         };
         let cancel = Cancel::new();
         c.loading.replace(cancel.clone()).cancel();
-        let limit = if c.huge.borrow().as_ref() == Some(p) {
-            HUGE
-        } else {
-            LARGE
-        };
+        let limit = if c.huge.borrow().as_ref() == Some(p) { HUGE } else { LARGE };
         let (repo, p, stop) = (s.repo.clone(), p.clone(), cancel.clone());
         ui::spawn(glib::clone!(
             #[weak(rename_to = app)]
@@ -487,14 +438,9 @@ impl App {
     pub fn refresh_changes(self: &Rc<Self>, s: &Session) {
         let c = &self.changes;
         let files = s.files();
-        c.choices
-            .borrow_mut()
-            .retain(|p, _| files.iter().any(|f| f.path == *p));
+        c.choices.borrow_mut().retain(|p, _| files.iter().any(|f| f.path == *p));
         self.update_changes();
-        let shown = c
-            .pane
-            .shown()
-            .filter(|p| files.iter().any(|f| f.path == *p));
+        let shown = c.pane.shown().filter(|p| files.iter().any(|f| f.path == *p));
         match shown.or_else(|| c.list.first()) {
             Some(p) => {
                 c.list.select(&p);
@@ -513,9 +459,7 @@ impl App {
                     c.pane.say("object-select-symbolic", "Everything is committed", "About to run a coding agent? Save a checkpoint in Review first, then see exactly what it changed.");
                 }
             }
-            None => c
-                .pane
-                .say("edit-find-symbolic", "No file matches the filter", ""),
+            None => c.pane.say("edit-find-symbolic", "No file matches the filter", ""),
         }
     }
 
@@ -531,13 +475,8 @@ impl App {
             })
             .collect();
         c.list.set_rows(rows);
-        c.stack
-            .set_visible_child_name(if files.is_empty() { "empty" } else { "list" });
-        let ticks: Vec<Tick> = files
-            .iter()
-            .filter(|f| can_commit(f))
-            .map(|f| c.tick(&f.path))
-            .collect();
+        c.stack.set_visible_child_name(if files.is_empty() { "empty" } else { "list" });
+        let ticks: Vec<Tick> = files.iter().filter(|f| can_commit(f)).map(|f| c.tick(&f.path)).collect();
         c.updating.set(true);
         let all = ticks.iter().all(|t| *t == Tick::On);
         let none = ticks.iter().all(|t| *t == Tick::Off);
@@ -546,13 +485,17 @@ impl App {
         c.all.set_sensitive(!ticks.is_empty());
         c.updating.set(false);
         let facts = s.facts.borrow();
+        let aside = s.status.borrow().stashes as usize;
+        c.stash_bar.set_visible(aside > 0);
+        c.stash_bar.set_label(&format!(
+            "Put aside: {}\u{2002}\u{203a}",
+            ui::count(aside, "set of changes", "sets of changes")
+        ));
         c.undo_bar.set_visible(facts.can_undo);
         if let Some(l) = &facts.last {
-            c.undo_text
-                .set_text(&format!("Committed {}: {}", ui::ago(l.when), l.subject));
+            c.undo_text.set_text(&format!("Committed {}: {}", ui::ago(l.when), l.subject));
         }
-        c.amend
-            .set_visible(facts.last.is_some() && s.status.borrow().operation.is_none());
+        c.amend.set_visible(facts.last.is_some() && s.status.borrow().operation.is_none());
         drop(facts);
         self.update_commit_button();
     }
@@ -561,11 +504,7 @@ impl App {
         let c = &self.changes;
         let Some(s) = self.session() else { return };
         let st = s.status.borrow();
-        let n = st
-            .files
-            .iter()
-            .filter(|f| can_commit(f) && c.tick(&f.path) != Tick::Off)
-            .count();
+        let n = st.files.iter().filter(|f| can_commit(f) && c.tick(&f.path) != Tick::Off).count();
         let to = st.branch().map(|b| format!(" to {b}")).unwrap_or_default();
         let amend = c.amend.is_active();
         let what = match (amend, n) {
@@ -624,10 +563,7 @@ impl App {
             .act("Making the commit", move |repo, cache, cancel, on_line| {
                 let picks: Vec<Pick<'_>> = picks
                     .iter()
-                    .map(|(file, l)| Pick {
-                        file,
-                        lines: l.as_ref().map(|(d, on)| (&**d, on.as_slice())),
-                    })
+                    .map(|(file, l)| Pick { file, lines: l.as_ref().map(|(d, on)| (&**d, on.as_slice())) })
                     .collect();
                 repo.commit(&picks, &text, amend, cache, cancel, on_line)
             })
@@ -637,14 +573,8 @@ impl App {
                 c.set_text("");
                 c.amend.set_active(false);
                 // Lines that stayed out are still wanted later: tick them again.
-                c.choices
-                    .borrow_mut()
-                    .retain(|_, x| matches!(x, Choice::None));
-                self.toast(if amend {
-                    "The last commit was changed"
-                } else {
-                    "Committed"
-                });
+                c.choices.borrow_mut().retain(|_, x| matches!(x, Choice::None));
+                self.toast(if amend { "The last commit was changed" } else { "Committed" });
             }
             Err(e) if e.kind == Kind::IdentityMissing => {
                 if dialogs::identity(&self).await {
@@ -661,12 +591,7 @@ impl App {
             self.toast("There is no commit to take back");
             return;
         }
-        match self
-            .act("Taking the commit back", |r, cache, cancel, _| {
-                r.undo_last_commit(cache, cancel)
-            })
-            .await
-        {
+        match self.act("Taking the commit back", |r, cache, cancel, _| r.undo_last_commit(cache, cancel)).await {
             Ok((message, _)) => {
                 self.changes.set_text(&message);
                 self.show_view("changes");
@@ -695,15 +620,9 @@ impl App {
             .collect();
         let Some(first) = files.first() else { return };
         let title = if one.is_some() {
-            format!(
-                "Discard the changes in \u{201c}{}\u{201d}?",
-                first.path.file_name()
-            )
+            format!("Discard the changes in \u{201c}{}\u{201d}?", first.path.file_name())
         } else {
-            format!(
-                "Discard the changes in {}?",
-                ui::count(files.len(), "file", "files")
-            )
+            format!("Discard the changes in {}?", ui::count(files.len(), "file", "files"))
         };
         let new = files.iter().filter(|f| f.change == Change::New).count();
         let mut body = "Your files go back to the last commit.".to_owned();
@@ -718,11 +637,7 @@ impl App {
         if !dialogs::confirm(&self, &title, &body, "Discard", Tone::Danger).await {
             return;
         }
-        let r = self
-            .act("Discarding changes", move |r, cache, cancel, _| {
-                r.discard_files(&files, cache, cancel)
-            })
-            .await;
+        let r = self.act("Discarding changes", move |r, cache, cancel, _| r.discard_files(&files, cache, cancel)).await;
         self.after_discard(r).await;
     }
 
@@ -742,7 +657,15 @@ impl App {
         let Some(f) = s.files().iter().find(|f| f.path == p).cloned() else {
             return;
         };
-        if !dialogs::confirm(&self, "Discard this block?", "These lines go back to how they were in the last commit. Perch saves a recovery point first.", "Discard", Tone::Danger).await {
+        if !dialogs::confirm(
+            &self,
+            "Discard this block?",
+            "These lines go back to how they were in the last commit. Perch saves a recovery point first.",
+            "Discard",
+            Tone::Danger,
+        )
+        .await
+        {
             return;
         }
         let whole = f.change != Change::Modified;
@@ -760,11 +683,7 @@ impl App {
 }
 
 /// Facts that the Changes view needs besides the status.
-pub fn facts(
-    repo: &perch_core::Repo,
-    st: &perch_core::status::Status,
-    cancel: &Cancel,
-) -> perch_core::Result<Facts> {
+pub fn facts(repo: &perch_core::Repo, st: &perch_core::status::Status, cancel: &Cancel) -> perch_core::Result<Facts> {
     let last = match &st.commit {
         Some(c) => repo.log(c, 0, 1, cancel)?.pop(),
         None => None,
@@ -775,9 +694,7 @@ pub fn facts(
     };
     let (name, email) = repo.identity();
     Ok(Facts {
-        can_undo: last.as_ref().is_some_and(|l| !l.is_merge())
-            && !last_is_pushed
-            && st.operation.is_none(),
+        can_undo: last.as_ref().is_some_and(|l| !l.is_merge()) && !last_is_pushed && st.operation.is_none(),
         last,
         last_is_pushed,
         no_identity: name.is_none() || email.is_none(),
@@ -804,10 +721,8 @@ mod tests {
         let on: Vec<bool> = (0..old.lines.len()).map(|i| old.bytes(i) == b"X").collect();
         let new = text("a\nb\n", "W\na\nX\nb\nY\nX\n");
         let kept = carry_over(&old, &on, &new);
-        let chosen: Vec<_> = (0..kept.len())
-            .filter(|i| kept[*i])
-            .map(|i| (new.lines[i].new, new.bytes(i).to_vec()))
-            .collect();
+        let chosen: Vec<_> =
+            (0..kept.len()).filter(|i| kept[*i]).map(|i| (new.lines[i].new, new.bytes(i).to_vec())).collect();
         assert_eq!(chosen, [(3, b"X".to_vec())]);
     }
 }

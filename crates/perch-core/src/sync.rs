@@ -35,14 +35,7 @@ pub fn progress(line: &str) -> Option<(&'static str, f64)> {
 
 impl Repo {
     pub fn remotes(&self) -> Result<Vec<String>> {
-        Ok(self
-            .git()
-            .quiet(["remote"])
-            .checked()?
-            .text()
-            .lines()
-            .map(str::to_owned)
-            .collect())
+        Ok(self.git().quiet(["remote"]).checked()?.text().lines().map(str::to_owned).collect())
     }
 
     /// The server to use when a branch has none of its own yet.
@@ -52,20 +45,13 @@ impl Repo {
     }
 
     pub fn remote_url(&self, remote: &str) -> Option<String> {
-        let o = self
-            .git()
-            .quiet(["remote", "get-url", "--", remote])
-            .output()
-            .ok()?;
+        let o = self.git().quiet(["remote", "get-url", "--", remote]).output().ok()?;
         o.ok().then(|| o.text())
     }
 
     pub fn add_remote(&self, name: &str, url: &str) -> Result<()> {
         crate::clone::check_url(url)?;
-        self.git()
-            .user(["remote", "add", "--", name, url])
-            .checked()
-            .map(|_| ())
+        self.git().user(["remote", "add", "--", name, url]).checked().map(|_| ())
     }
 
     pub fn tracking(&self, branch: &str) -> Result<Option<Tracking>> {
@@ -86,18 +72,11 @@ impl Repo {
         if a.is_empty() || b.is_empty() || c.is_empty() || a == "." {
             return Ok(None);
         }
-        Ok(Some(Tracking {
-            remote: a.to_owned(),
-            remote_branch: b.to_owned(),
-            local_copy: c.to_owned(),
-        }))
+        Ok(Some(Tracking { remote: a.to_owned(), remote_branch: b.to_owned(), local_copy: c.to_owned() }))
     }
 
     fn branch_or_error(&self) -> Result<String> {
-        let o = self
-            .git()
-            .quiet(["symbolic-ref", "--quiet", "--short", "HEAD"])
-            .output()?;
+        let o = self.git().quiet(["symbolic-ref", "--quiet", "--short", "HEAD"]).output()?;
         if o.ok() {
             Ok(o.text())
         } else {
@@ -108,26 +87,12 @@ impl Repo {
     }
 
     pub fn fetch(&self, cancel: &Cancel, on_line: OnLine<'_>) -> Result<()> {
-        let own = self
-            .branch_or_error()
-            .ok()
-            .and_then(|b| self.tracking(&b).ok()?)
-            .map(|t| t.remote);
+        let own = self.branch_or_error().ok().and_then(|b| self.tracking(&b).ok()?).map(|t| t.remote);
         let Some(remote) = own.map_or_else(|| self.default_remote(), |r| Ok(Some(r)))? else {
-            return Err(Error::new(
-                Kind::RemoteNotFound,
-                "This repo is not connected to a server yet.",
-            ));
+            return Err(Error::new(Kind::RemoteNotFound, "This repo is not connected to a server yet."));
         };
         self.git()
-            .user([
-                "fetch",
-                "--progress",
-                "--prune",
-                "--no-recurse-submodules",
-                "--",
-                &remote,
-            ])
+            .user(["fetch", "--progress", "--prune", "--no-recurse-submodules", "--", &remote])
             .cancel(cancel)
             .with_progress(on_line)
             .map(|_| ())
@@ -135,49 +100,25 @@ impl Repo {
 
     /// Fetches, then brings the server's commits into the current branch.
     /// Follows the `pull.rebase` setting and otherwise merges.
-    pub fn pull(
-        &self,
-        cache: &IdCache,
-        cancel: &Cancel,
-        on_line: OnLine<'_>,
-    ) -> Result<(Merged, Option<Point>)> {
+    pub fn pull(&self, cache: &IdCache, cancel: &Cancel, on_line: OnLine<'_>) -> Result<(Merged, Option<Point>)> {
         if self.operation().is_some() {
-            return Err(Error::unsupported(
-                "Finish or stop the merge before pulling.",
-            ));
+            return Err(Error::unsupported("Finish or stop the merge before pulling."));
         }
         let branch = self.branch_or_error()?;
         let t = self.tracking(&branch)?.ok_or_else(|| {
-            Error::new(
-                Kind::RemoteNotFound,
-                "This branch is not on the server yet. Publish it first.",
-            )
+            Error::new(Kind::RemoteNotFound, "This branch is not on the server yet. Publish it first.")
         })?;
         self.fetch(cancel, on_line)?;
-        if !self
-            .git()
-            .quiet(["rev-parse", "--verify", "--quiet", &t.local_copy])
-            .output()?
-            .ok()
-        {
+        if !self.git().quiet(["rev-parse", "--verify", "--quiet", &t.local_copy]).output()?.ok() {
             return Err(Error::new(
                 Kind::RemoteNotFound,
                 "This branch was deleted on the server. Your copy is still here.",
             ));
         }
-        let short = t
-            .local_copy
-            .strip_prefix("refs/remotes/")
-            .unwrap_or(&t.local_copy)
-            .to_owned();
+        let short = t.local_copy.strip_prefix("refs/remotes/").unwrap_or(&t.local_copy).to_owned();
         let count = self
             .git()
-            .quiet([
-                "rev-list",
-                "--count",
-                "--left-right",
-                &format!("HEAD...{}", t.local_copy),
-            ])
+            .quiet(["rev-list", "--count", "--left-right", &format!("HEAD...{}", t.local_copy)])
             .checked()?
             .text();
         let (ahead, behind) = count.split_once('\t').unwrap_or(("0", "0"));
@@ -185,23 +126,9 @@ impl Repo {
             return Ok((Merged::AlreadyUpToDate, None));
         }
         if ahead == "0" {
-            return self.merge_ref(
-                &t.local_copy,
-                &short,
-                &["--ff-only"],
-                cache,
-                cancel,
-                on_line,
-            );
+            return self.merge_ref(&t.local_copy, &short, &["--ff-only"], cache, cancel, on_line);
         }
-        let get = |k: &str| {
-            self.git()
-                .quiet(["config", "--get", k])
-                .output()
-                .ok()
-                .filter(|o| o.ok())
-                .map(|o| o.text())
-        };
+        let get = |k: &str| self.git().quiet(["config", "--get", k]).output().ok().filter(|o| o.ok()).map(|o| o.text());
         let rebase = get(&format!("branch.{branch}.rebase")).or_else(|| get("pull.rebase"));
         if !matches!(rebase.as_deref(), None | Some("false" | "no" | "off" | "0")) {
             return self.rebase_onto(&t.local_copy, cache, cancel, on_line);
@@ -223,11 +150,7 @@ impl Repo {
             ));
         }
         let (point, _) = self.save_recovery("Before pulling with rebase", &[], cache, cancel)?;
-        let r = self
-            .git()
-            .user(["rebase", "--no-autostash", onto])
-            .cancel(cancel)
-            .with_progress(on_line);
+        let r = self.git().user(["rebase", "--no-autostash", onto]).cancel(cancel).with_progress(on_line);
         match r {
             Ok(_) => Ok((Merged::Done, Some(point))),
             Err(e) if e.kind == Kind::Cancelled => {
@@ -250,10 +173,7 @@ impl Repo {
     /// that the user saw. Ask the user first.
     pub fn force_push(&self, seen: &str, cancel: &Cancel, on_line: OnLine<'_>) -> Result<()> {
         if seen.is_empty() {
-            return Err(Error::new(
-                Kind::Invalid,
-                "Fetch first, so that Perch knows what would be replaced.",
-            ));
+            return Err(Error::new(Kind::Invalid, "Fetch first, so that Perch knows what would be replaced."));
         }
         self.push_with(Some(seen), cancel, on_line)
     }
@@ -261,26 +181,18 @@ impl Repo {
     fn push_with(&self, lease: Option<&str>, cancel: &Cancel, on_line: OnLine<'_>) -> Result<()> {
         let branch = self.branch_or_error()?;
         if self.head()?.is_none() {
-            return Err(Error::new(
-                Kind::Invalid,
-                "There is nothing to send yet. Make a first commit.",
-            ));
+            return Err(Error::new(Kind::Invalid, "There is nothing to send yet. Make a first commit."));
         }
         let (remote, target, new) = match self.tracking(&branch)? {
             Some(t) => (t.remote, t.remote_branch, false),
             None => {
-                let r = self.default_remote()?.ok_or_else(|| {
-                    Error::new(
-                        Kind::RemoteNotFound,
-                        "This repo is not connected to a server yet.",
-                    )
-                })?;
+                let r = self
+                    .default_remote()?
+                    .ok_or_else(|| Error::new(Kind::RemoteNotFound, "This repo is not connected to a server yet."))?;
                 (r, format!("refs/heads/{branch}"), true)
             }
         };
-        let mut run = self
-            .git()
-            .user(["push", "--progress", "--recurse-submodules=check"]);
+        let mut run = self.git().user(["push", "--progress", "--recurse-submodules=check"]);
         if new {
             run = run.arg("--set-upstream");
         }
@@ -299,19 +211,13 @@ impl Repo {
         let Some(t) = self.tracking(branch)? else {
             return Ok(None);
         };
-        let o = self
-            .git()
-            .quiet(["rev-parse", "--verify", "--quiet", &t.local_copy])
-            .output()?;
+        let o = self.git().quiet(["rev-parse", "--verify", "--quiet", &t.local_copy]).output()?;
         Ok(o.ok().then(|| o.text()))
     }
 
     /// When the last fetch happened.
     pub fn last_fetch(&self) -> Option<std::time::SystemTime> {
-        std::fs::metadata(self.git_dir().join("FETCH_HEAD"))
-            .ok()?
-            .modified()
-            .ok()
+        std::fs::metadata(self.git_dir().join("FETCH_HEAD")).ok()?.modified().ok()
     }
 }
 
@@ -325,11 +231,7 @@ pub fn web_url(remote: &str) -> Option<String> {
         }
         let (host, path) = rest.split_once('/')?;
         let host = host.rsplit('@').next()?;
-        let host = if matches!(scheme, "ssh" | "git") {
-            host.split(':').next()?
-        } else {
-            host
-        };
+        let host = if matches!(scheme, "ssh" | "git") { host.split(':').next()? } else { host };
         format!("{host}/{path}")
     } else {
         let (host, path) = r.split_once(':')?;
@@ -357,27 +259,15 @@ mod tests {
         ] {
             assert_eq!(web_url(u), want, "{u}");
         }
-        for u in [
-            "/home/me/x.git",
-            "file:///x/y",
-            "../x",
-            "C:\\x",
-            "https://a.b/$(x)",
-        ] {
+        for u in ["/home/me/x.git", "file:///x/y", "../x", "C:\\x", "https://a.b/$(x)"] {
             assert_eq!(web_url(u), None, "{u}");
         }
     }
 
     #[test]
     fn progress_is_read() {
-        assert_eq!(
-            progress("Receiving objects:  45% (9/20), 1 MiB"),
-            Some(("Downloading", 0.45))
-        );
-        assert_eq!(
-            progress("remote: Counting objects: 100% (3/3), done."),
-            Some(("Preparing", 1.0))
-        );
+        assert_eq!(progress("Receiving objects:  45% (9/20), 1 MiB"), Some(("Downloading", 0.45)));
+        assert_eq!(progress("remote: Counting objects: 100% (3/3), done."), Some(("Preparing", 1.0)));
         assert_eq!(progress("fatal: no"), None);
     }
 }

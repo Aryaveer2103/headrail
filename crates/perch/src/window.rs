@@ -1,9 +1,11 @@
 //! The main window: which repo is open, what is running, and refreshing.
 
+use crate::branches::BranchPicker;
 use crate::changes::{self, Changes};
 use crate::dialogs::{self, Tone, short};
 use crate::picker::{Item, Picker};
 use crate::settings::{Settings, Theme};
+use crate::sync_view::SyncButton;
 use crate::ui;
 use crate::watcher::{Touched, Watcher};
 use adw::prelude::*;
@@ -69,26 +71,14 @@ impl TopButton {
         line.append(&gtk::Image::from_icon_name(icon));
         line.append(&texts);
         line.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
-        let button = gtk::MenuButton::builder()
-            .child(&line)
-            .css_classes(["flat", "segment"])
-            .hexpand(true)
-            .build();
-        Self {
-            button,
-            title,
-            name,
-        }
+        let button = gtk::MenuButton::builder().child(&line).css_classes(["flat", "segment"]).hexpand(true).build();
+        Self { button, title, name }
     }
 
     fn set(&self, name: &str) {
         self.name.set_text(name);
         self.button.set_tooltip_text(Some(name));
-        self.button
-            .update_property(&[gtk::accessible::Property::Label(&format!(
-                "{}: {name}",
-                self.title.text()
-            ))]);
+        self.button.update_property(&[gtk::accessible::Property::Label(&format!("{}: {name}", self.title.text()))]);
     }
 }
 
@@ -119,6 +109,8 @@ pub struct App {
     working: RefCell<Option<Cancel>>,
     opening: RefCell<Cancel>,
     pub changes: Changes,
+    pub branches: BranchPicker,
+    pub sync: SyncButton,
 }
 
 pub struct Command {
@@ -129,52 +121,35 @@ pub struct Command {
     pub repo: bool,
 }
 
-const fn cmd(
-    name: &'static str,
-    title: &'static str,
-    keys: &'static [&'static str],
-    repo: bool,
-) -> Command {
-    Command {
-        name,
-        title,
-        keys,
-        repo,
-    }
+const fn cmd(name: &'static str, title: &'static str, keys: &'static [&'static str], repo: bool) -> Command {
+    Command { name, title, keys, repo }
 }
 
 /// Everything the user can do. Feeds the shortcuts and the command palette.
 /// Keys follow GitHub Desktop where they exist there.
 pub static COMMANDS: &[Command] = &[
     cmd("add-repo", "Open a repo folder", &["<Ctrl>o"], false),
-    cmd(
-        "clone-repo",
-        "Clone a repo from a link",
-        &["<Ctrl><Shift>o"],
-        false,
-    ),
+    cmd("clone-repo", "Clone a repo from a link", &["<Ctrl><Shift>o"], false),
     cmd("new-repo", "Create a new repo", &["<Ctrl>n"], false),
     cmd("switch-repo", "Switch to another repo", &["<Ctrl>t"], false),
-    cmd(
-        "forget-repo",
-        "Remove this repo from the list",
-        &["<Ctrl>BackSpace"],
-        true,
-    ),
+    cmd("forget-repo", "Remove this repo from the list", &["<Ctrl>BackSpace"], true),
     cmd("show-changes", "Show changes", &["<Ctrl>1"], true),
-    cmd(
-        "commit-message",
-        "Write a commit message",
-        &["<Ctrl>g"],
-        true,
-    ),
+    cmd("commit-message", "Write a commit message", &["<Ctrl>g"], true),
     cmd("undo-commit", "Undo the last commit", &[], true),
-    cmd(
-        "discard-all",
-        "Discard all changes",
-        &["<Ctrl><Shift>BackSpace"],
-        true,
-    ),
+    cmd("sync", "Send or get commits, whatever is next", &[], true),
+    cmd("fetch", "Check for news (fetch)", &["<Ctrl><Shift>t"], true),
+    cmd("pull", "Get commits (pull)", &["<Ctrl><Shift>p"], true),
+    cmd("push", "Send commits (push)", &["<Ctrl>p"], true),
+    cmd("force-push", "Replace the server's version (force push)", &[], true),
+    cmd("switch-branch", "Switch to another branch", &["<Ctrl>b"], true),
+    cmd("new-branch", "New branch", &["<Ctrl><Shift>n"], true),
+    cmd("rename-branch", "Rename this branch", &["<Ctrl><Shift>r"], true),
+    cmd("delete-branch", "Delete a branch", &["<Ctrl><Shift>d"], true),
+    cmd("deleted-branches", "Bring back a deleted branch", &[], true),
+    cmd("merge", "Merge a branch into this one", &["<Ctrl><Shift>m"], true),
+    cmd("stash-all", "Put all changes aside (stash)", &["<Ctrl><Shift>s"], true),
+    cmd("stashes", "Bring back changes that were put aside", &["<Ctrl>h"], true),
+    cmd("discard-all", "Discard all changes", &["<Ctrl><Shift>BackSpace"], true),
     cmd("filter", "Filter the list", &["<Ctrl>l", "<Ctrl>f"], true),
     cmd("refresh", "Look for changes again", &["F5"], true),
     cmd("quit", "Quit", &["<Ctrl>q"], false),
@@ -199,11 +174,7 @@ impl App {
         repo_button.set("No repo open");
         let repo_picker = Picker::new("Find a repo", "Repos");
         repo_picker.set_empty("No repos here", "Open a folder or clone a link below.");
-        let pop = gtk::Popover::builder()
-            .child(&repo_picker.root)
-            .has_arrow(false)
-            .halign(gtk::Align::Start)
-            .build();
+        let pop = gtk::Popover::builder().child(&repo_picker.root).has_arrow(false).halign(gtk::Align::Start).build();
         for (label, action) in [
             ("Open a folder\u{2026}", "win.add-repo"),
             ("Clone from a link\u{2026}", "win.clone-repo"),
@@ -218,6 +189,10 @@ impl App {
         top.append(&repo_button.button);
         top.append(&gtk::Separator::new(gtk::Orientation::Vertical));
         top.append(&branch_button.button);
+        top.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+        let sync = SyncButton::new();
+        top.append(&sync.root);
+        top.set_homogeneous(false);
         // Like a header bar, but the buttons may use all the space.
         let bar = ui::row(0);
         bar.add_css_class("top");
@@ -225,11 +200,10 @@ impl App {
         bar.append(&top);
         let menu = gio::Menu::new();
         let part = gio::Menu::new();
+        part.append(Some("Put all changes aside (stash)"), Some("win.stash-all"));
+        part.append(Some("Put all changes aside (stash)"), Some("win.stash-all"));
         part.append(Some("Discard all changes\u{2026}"), Some("win.discard-all"));
-        part.append(
-            Some("Remove this repo from the list"),
-            Some("win.forget-repo"),
-        );
+        part.append(Some("Remove this repo from the list"), Some("win.forget-repo"));
         menu.append_section(None, &part);
         let menu_button = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
@@ -275,14 +249,8 @@ impl App {
 
         let busy = Busy {
             label: ui::label("", &[]),
-            progress: gtk::ProgressBar::builder()
-                .valign(gtk::Align::Center)
-                .hexpand(true)
-                .build(),
-            stop: gtk::Button::builder()
-                .label("Cancel")
-                .css_classes(["flat"])
-                .build(),
+            progress: gtk::ProgressBar::builder().valign(gtk::Align::Center).hexpand(true).build(),
+            stop: gtk::Button::builder().label("Cancel").css_classes(["flat"]).build(),
             bar: gtk::Revealer::new(),
         };
         let line = ui::row(12);
@@ -300,10 +268,7 @@ impl App {
         pages.add_named(&welcome(), Some("welcome"));
         pages.add_named(&problem, Some("problem"));
         pages.add_named(&paned, Some("repo"));
-        pages.add_named(
-            &gtk::Box::new(gtk::Orientation::Vertical, 0),
-            Some("opening"),
-        );
+        pages.add_named(&gtk::Box::new(gtk::Orientation::Vertical, 0), Some("opening"));
 
         let content = adw::ToolbarView::new();
         content.add_top_bar(&handle);
@@ -333,10 +298,14 @@ impl App {
             working: RefCell::new(None),
             opening: RefCell::default(),
             changes,
+            branches: BranchPicker::new(),
+            sync,
         });
         app.add_tabs(&tabs_box, &[("changes", "Changes")]);
         app.connect(&paned, &pop, &file);
         app.connect_changes();
+        app.connect_branches();
+        app.keep_times_fresh();
         let style = adw::StyleManager::default();
         let w = app.window.clone();
         let dark = move |s: &adw::StyleManager| {
@@ -353,10 +322,7 @@ impl App {
         app.show_view("changes");
         if std::env::var_os("PERCH_TIMING").is_some() {
             app.window.add_tick_callback(move |_, _| {
-                eprintln!(
-                    "perch: first frame after {} ms",
-                    started.elapsed().as_millis()
-                );
+                eprintln!("perch: first frame after {} ms", started.elapsed().as_millis());
                 glib::ControlFlow::Break
             });
         }
@@ -366,10 +332,7 @@ impl App {
     fn add_tabs(self: &Rc<Self>, to: &gtk::Box, names: &[(&'static str, &str)]) {
         let mut all: Vec<(&'static str, gtk::ToggleButton)> = Vec::new();
         for (name, title) in names {
-            let b = gtk::ToggleButton::builder()
-                .label(*title)
-                .css_classes(["flat"])
-                .build();
+            let b = gtk::ToggleButton::builder().label(*title).css_classes(["flat"]).build();
             if let Some((_, first)) = all.first() {
                 b.set_group(Some(first));
             }
@@ -476,19 +439,13 @@ impl App {
             #[upgrade_or]
             false,
             move |_, v, _, _| {
-                let Some(p) = v
-                    .get::<gdk::FileList>()
-                    .ok()
-                    .and_then(|l| l.files().first().and_then(gio::prelude::FileExt::path))
+                let Some(p) =
+                    v.get::<gdk::FileList>().ok().and_then(|l| l.files().first().and_then(gio::prelude::FileExt::path))
                 else {
                     return false;
                 };
                 // Dropping any file of a repo opens that repo.
-                app.open(if p.is_dir() {
-                    p
-                } else {
-                    p.parent().map_or(p.clone(), Path::to_owned)
-                });
+                app.open(if p.is_dir() { p } else { p.parent().map_or(p.clone(), Path::to_owned) });
                 true
             }
         ));
@@ -548,20 +505,16 @@ impl App {
     fn update_actions(&self) {
         let open = self.session.borrow().is_some();
         for c in COMMANDS.iter().filter(|c| c.repo) {
-            if let Some(a) = self
-                .window
-                .lookup_action(c.name)
-                .and_downcast::<gio::SimpleAction>()
-            {
+            if let Some(a) = self.window.lookup_action(c.name).and_downcast::<gio::SimpleAction>() {
                 a.set_enabled(open);
             }
         }
-        self.branch_button.button.set_visible(open);
-        if let Some(sep) = self.repo_button.button.next_sibling() {
-            sep.set_visible(open);
+        let mut next = self.repo_button.button.next_sibling();
+        while let Some(w) = next {
+            w.set_visible(open);
+            next = w.next_sibling();
         }
-        self.top
-            .set_visible(open || !self.settings.borrow().repos.is_empty());
+        self.top.set_visible(open || !self.settings.borrow().repos.is_empty());
     }
 
     fn run(self: &Rc<Self>, name: &str) {
@@ -582,6 +535,19 @@ impl App {
                 self.changes.summary.grab_focus();
             }
             "undo-commit" => ui::spawn(app.undo_commit()),
+            "sync" => ui::spawn(app.sync_next()),
+            "fetch" => ui::spawn(app.fetch()),
+            "pull" => ui::spawn(app.pull()),
+            "push" => ui::spawn(app.push()),
+            "force-push" => ui::spawn(app.force_push()),
+            "switch-branch" => self.branch_button.button.popup(),
+            "new-branch" => ui::spawn(app.new_branch(None)),
+            "rename-branch" => ui::spawn(app.rename_branch()),
+            "delete-branch" => ui::spawn(app.delete_branch()),
+            "deleted-branches" => ui::spawn(app.deleted_branches()),
+            "merge" => ui::spawn(app.merge_branch()),
+            "stash-all" => ui::spawn(app.stash_all()),
+            "stashes" => ui::spawn(app.show_stashes()),
             "discard-all" => ui::spawn(app.discard(None)),
             "filter" => {
                 self.changes.search.grab_focus();
@@ -601,7 +567,7 @@ impl App {
             #[cfg(debug_assertions)]
             "test-places" => crate::testing::write_places(&self.window),
             "quit" => self.window.close(),
-            _ => {}
+            _ => debug_assert!(false, "nothing handles {name}"),
         }
     }
 
@@ -659,12 +625,7 @@ impl App {
     // ------------------------------------------------------------- messages
 
     pub fn toast(&self, text: &str) {
-        self.show_toast(
-            adw::Toast::builder()
-                .title(glib::markup_escape_text(text))
-                .timeout(4)
-                .build(),
-        );
+        self.show_toast(adw::Toast::builder().title(glib::markup_escape_text(text)).timeout(4).build());
     }
 
     /// A new message replaces the old one. If they queued up, an "Undo" could
@@ -678,11 +639,7 @@ impl App {
 
     /// A message with a button that brings everything back.
     pub fn toast_undo(self: &Rc<Self>, text: &str, point: Point) {
-        let t = adw::Toast::builder()
-            .title(glib::markup_escape_text(text))
-            .button_label("Undo")
-            .timeout(12)
-            .build();
+        let t = adw::Toast::builder().title(glib::markup_escape_text(text)).button_label("Undo").timeout(12).build();
         t.connect_button_clicked(glib::clone!(
             #[weak(rename_to = app)]
             self,
@@ -694,12 +651,16 @@ impl App {
         self.show_toast(t);
     }
 
+    pub fn toast_action(self: &Rc<Self>, text: &str, button: &str, then: impl Fn() + 'static) {
+        let t = adw::Toast::builder().title(glib::markup_escape_text(text)).button_label(button).timeout(12).build();
+        t.connect_button_clicked(move |_| then());
+        self.show_toast(t);
+    }
+
     /// Puts files back to how they were at a checkpoint or recovery point.
     pub async fn restore(self: Rc<Self>, point: Point, paths: Option<Vec<RepoPath>>) {
         let r = self
-            .act("Restoring files", move |r, cache, cancel, _| {
-                r.restore(&point, paths.as_deref(), cache, cancel)
-            })
+            .act("Restoring files", move |r, cache, cancel, _| r.restore(&point, paths.as_deref(), cache, cancel))
             .await;
         match r {
             Ok(r) if r.skipped.is_empty() => {
@@ -707,24 +668,14 @@ impl App {
                 if n == 0 {
                     self.toast("Nothing had to be changed");
                 } else {
-                    self.toast_undo(
-                        &format!("Restored {}", ui::count(n, "file", "files")),
-                        r.recovery,
-                    );
+                    self.toast_undo(&format!("Restored {}", ui::count(n, "file", "files")), r.recovery);
                 }
             }
             Ok(r) => {
-                let list: Vec<String> = r
-                    .skipped
-                    .iter()
-                    .map(|(p, why)| format!("{p}: {why}"))
-                    .collect();
+                let list: Vec<String> = r.skipped.iter().map(|(p, why)| format!("{p}: {why}")).collect();
                 let e = Error::new(
                     Kind::Io,
-                    format!(
-                        "{} could not be restored. Everything else was.",
-                        ui::count(list.len(), "file", "files")
-                    ),
+                    format!("{} could not be restored. Everything else was.", ui::count(list.len(), "file", "files")),
                 )
                 .with_details(list.join("\n"));
                 dialogs::show_error(&self, &e).await;
@@ -740,10 +691,7 @@ impl App {
     }
 
     fn is_current(&self, s: &Rc<Session>) -> bool {
-        self.session
-            .borrow()
-            .as_ref()
-            .is_some_and(|c| Rc::ptr_eq(c, s))
+        self.session.borrow().as_ref().is_some_and(|c| Rc::ptr_eq(c, s))
     }
 
     fn fill_repo_picker(&self) {
@@ -753,10 +701,7 @@ impl App {
             s.repos
                 .iter()
                 .map(|p| Item {
-                    title: p.file_name().map_or_else(
-                        || p.display().to_string(),
-                        |n| n.to_string_lossy().into_owned(),
-                    ),
+                    title: p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned()),
                     detail: p.parent().map(short).unwrap_or_default(),
                     icon: "folder-symbolic",
                     current: Some(p) == now.as_ref(),
@@ -811,10 +756,7 @@ impl App {
                 match r {
                     Ok(Ok((repo, st, facts))) => {
                         if repo.root() != path {
-                            app.toast(&format!(
-                                "Opened {}, the repo that contains this folder",
-                                repo.name()
-                            ));
+                            app.toast(&format!("Opened {}, the repo that contains this folder", repo.name()));
                         }
                         app.install(repo, st, facts, agreed);
                     }
@@ -857,11 +799,8 @@ impl App {
         });
         self.session.replace(Some(s.clone()));
         self.repo_button.set(&s.repo.name());
-        self.repo_button
-            .button
-            .set_tooltip_text(Some(&short(&root)));
-        self.window
-            .set_title(Some(&format!("{} \u{2013} Perch", s.repo.name())));
+        self.repo_button.button.set_tooltip_text(Some(&short(&root)));
+        self.window.set_title(Some(&format!("{} \u{2013} Perch", s.repo.name())));
         self.update_actions();
         self.pages.set_visible_child_name("repo");
         self.show_facts(&s);
@@ -875,11 +814,7 @@ impl App {
         self.window.set_title(Some("Perch"));
         self.repo_button.set("No repo open");
         self.update_actions();
-        let list: Vec<String> = t
-            .settings
-            .iter()
-            .map(|s| format!("{} = {}", s.key, s.value))
-            .collect();
+        let list: Vec<String> = t.settings.iter().map(|s| format!("{} = {}", s.key, s.value)).collect();
         self.show_problem("dialog-warning-symbolic", "This repo wants to run its own programs", &format!("Its settings can start programs on your computer:\n\n{}\n\nOpen it only if you know where it comes from. Nothing has run yet.", list.join("\n")), &[("Do not open", "suggested-action"), ("Open it anyway", "")], move |app, i| {
             if i == 1 {
                 app.settings.borrow_mut().trusted.insert(path.clone(), t.fingerprint());
@@ -936,12 +871,8 @@ impl App {
         buttons.push(("Open another folder\u{2026}", ""));
         let names: Vec<&str> = buttons.iter().map(|b| b.0).collect();
         let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
-        self.show_problem(
-            "dialog-information-symbolic",
-            title,
-            &text,
-            &buttons,
-            move |app, i| match names[i].as_str() {
+        self.show_problem("dialog-information-symbolic", title, &text, &buttons, move |app, i| {
+            match names[i].as_str() {
                 "Try again" => app.open(path.clone()),
                 "Remove from the list" => {
                     app.settings.borrow_mut().forget(&path);
@@ -949,12 +880,10 @@ impl App {
                     app.update_actions();
                     app.pages.set_visible_child_name("welcome");
                 }
-                n if n.starts_with("Create") => {
-                    crate::add_repo::create_dialog(app, Some(path.clone()))
-                }
+                n if n.starts_with("Create") => crate::add_repo::create_dialog(app, Some(path.clone())),
                 _ => app.run("add-repo"),
-            },
-        );
+            }
+        });
     }
 
     fn show_problem(
@@ -967,8 +896,7 @@ impl App {
     ) {
         self.problem.set_icon_name(Some(icon));
         self.problem.set_title(&glib::markup_escape_text(title));
-        self.problem
-            .set_description(Some(&glib::markup_escape_text(text)));
+        self.problem.set_description(Some(&glib::markup_escape_text(text)));
         while let Some(c) = self.problem_buttons.first_child() {
             self.problem_buttons.remove(&c);
         }
@@ -976,11 +904,7 @@ impl App {
         for (i, (label, class)) in buttons.iter().enumerate() {
             let b = gtk::Button::builder()
                 .label(*label)
-                .css_classes(if class.is_empty() {
-                    vec!["pill"]
-                } else {
-                    vec!["pill", class]
-                })
+                .css_classes(if class.is_empty() { vec!["pill"] } else { vec!["pill", class] })
                 .build();
             let then = then.clone();
             b.connect_clicked(glib::clone!(
@@ -995,7 +919,16 @@ impl App {
 
     async fn forget_repo(self: Rc<Self>) {
         let Some(s) = self.session() else { return };
-        if self.is_busy() || !dialogs::confirm(&self, &format!("Remove \u{201c}{}\u{201d} from the list?", s.repo.name()), "Only the entry in Perch goes away. The folder and all its files stay where they are.", "Remove", Tone::Normal).await {
+        if self.is_busy()
+            || !dialogs::confirm(
+                &self,
+                &format!("Remove \u{201c}{}\u{201d} from the list?", s.repo.name()),
+                "Only the entry in Perch goes away. The folder and all its files stay where they are.",
+                "Remove",
+                Tone::Normal,
+            )
+            .await
+        {
             return;
         }
         self.settings.borrow_mut().forget(s.repo.root());
@@ -1116,25 +1049,15 @@ impl App {
     fn show_facts(self: &Rc<Self>, s: &Rc<Session>) {
         let name = {
             let st = s.status.borrow();
-            st.branch().map_or_else(
-                || {
-                    format!(
-                        "No branch ({})",
-                        st.commit.as_deref().map_or("", |c| &c[..7])
-                    )
-                },
-                str::to_owned,
-            )
+            st.branch()
+                .map_or_else(|| format!("No branch ({})", st.commit.as_deref().map_or("", |c| &c[..7])), str::to_owned)
         };
         self.branch_button.set(&name);
         if let Some((_, b)) = self.tabs.get().and_then(|t| t.first()) {
             let n = s.files().len();
-            b.set_label(&if n == 0 {
-                "Changes".to_owned()
-            } else {
-                format!("Changes ({n})")
-            });
+            b.set_label(&if n == 0 { "Changes".to_owned() } else { format!("Changes ({n})") });
         }
+        self.show_sync();
         self.refresh_changes(s);
     }
 
@@ -1163,12 +1086,7 @@ impl App {
         let (tx, rx) = async_channel::unbounded::<String>();
         self.follow(title, rx);
         let (repo, cache) = (s.repo.clone(), s.cache.clone());
-        let r = ui::blocking(move || {
-            job(&repo, &cache, &cancel, &mut |line| {
-                drop(tx.try_send(line.to_owned()))
-            })
-        })
-        .await;
+        let r = ui::blocking(move || job(&repo, &cache, &cancel, &mut |line| drop(tx.try_send(line.to_owned())))).await;
         self.end_work();
         self.refresh();
         r
@@ -1180,6 +1098,7 @@ impl App {
         self.busy.progress.set_fraction(0.0);
         self.busy.stop.set_sensitive(true);
         self.update_commit_button();
+        self.show_sync();
         let c = cancel.clone();
         // Quick actions finish before this shows up.
         glib::timeout_add_local_once(
@@ -1199,6 +1118,7 @@ impl App {
         self.working.replace(None);
         self.busy.bar.set_reveal_child(false);
         self.update_commit_button();
+        self.show_sync();
     }
 
     /// Shows progress lines from git until the action ends.
@@ -1224,11 +1144,7 @@ impl App {
 
 /// A full-width button at the foot of a popover.
 pub fn menu_button(label: &str, action: &str, pop: &gtk::Popover) -> gtk::Button {
-    let b = gtk::Button::builder()
-        .label(label)
-        .action_name(action)
-        .css_classes(["flat"])
-        .build();
+    let b = gtk::Button::builder().label(label).action_name(action).css_classes(["flat"]).build();
     if let Some(l) = b.child().and_downcast::<gtk::Label>() {
         l.set_xalign(0.0);
         l.remove_css_class("text-button");
@@ -1242,36 +1158,18 @@ pub fn menu_button(label: &str, action: &str, pop: &gtk::Popover) -> gtk::Button
 }
 
 fn welcome() -> adw::StatusPage {
-    let list = gtk::ListBox::builder()
-        .css_classes(["boxed-list"])
-        .selection_mode(gtk::SelectionMode::None)
-        .build();
+    let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     for (icon, title, text, action) in [
-        (
-            "folder-open-symbolic",
-            "Open a folder",
-            "You already have a project on this computer",
-            "win.add-repo",
-        ),
+        ("folder-open-symbolic", "Open a folder", "You already have a project on this computer", "win.add-repo"),
         (
             "folder-download-symbolic",
             "Clone from a link",
             "Get a project from GitHub or another server",
             "win.clone-repo",
         ),
-        (
-            "list-add-symbolic",
-            "Create a new repo",
-            "Start fresh, or begin tracking a folder",
-            "win.new-repo",
-        ),
+        ("list-add-symbolic", "Create a new repo", "Start fresh, or begin tracking a folder", "win.new-repo"),
     ] {
-        let r = adw::ActionRow::builder()
-            .title(title)
-            .subtitle(text)
-            .activatable(true)
-            .action_name(action)
-            .build();
+        let r = adw::ActionRow::builder().title(title).subtitle(text).activatable(true).action_name(action).build();
         r.add_prefix(&gtk::Image::from_icon_name(icon));
         r.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         list.append(&r);

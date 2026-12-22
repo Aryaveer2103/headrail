@@ -48,11 +48,7 @@ impl TestRepo {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap().join("repo");
         std::fs::create_dir(&root).unwrap();
-        let t = Self {
-            _tmp: tmp,
-            root,
-            cache: IdCache::default(),
-        };
+        let t = Self { _tmp: tmp, root, cache: IdCache::default() };
         t.git(&["init", "-q"]);
         t
     }
@@ -71,17 +67,8 @@ impl TestRepo {
         Repo::open_ready(&self.root).unwrap()
     }
     pub fn try_git(&self, args: &[&str]) -> (bool, String) {
-        let o = Command::new("git")
-            .current_dir(&self.root)
-            .args(args)
-            .output()
-            .unwrap();
-        (
-            o.status.success(),
-            String::from_utf8_lossy(&[o.stdout, o.stderr].concat())
-                .trim_end()
-                .to_owned(),
-        )
+        let o = Command::new("git").current_dir(&self.root).args(args).output().unwrap();
+        (o.status.success(), String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).trim_end().to_owned())
     }
     pub fn git(&self, args: &[&str]) -> String {
         let (ok, out) = self.try_git(args);
@@ -115,11 +102,7 @@ impl TestRepo {
             .clone()
     }
     pub fn names(&self) -> Vec<String> {
-        self.status()
-            .files
-            .iter()
-            .map(|f| f.path.to_string())
-            .collect()
+        self.status().files.iter().map(|f| f.path.to_string()).collect()
     }
     /// Every file outside .git, with its mode and exact content.
     pub fn everything(&self) -> BTreeMap<PathBuf, (u32, Vec<u8>)> {

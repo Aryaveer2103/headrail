@@ -68,52 +68,32 @@ impl Repo {
         }
         let here = Git::at(path);
         let git_dir = one_path(&here, "--absolute-git-dir")?;
-        let bare = here
-            .quiet(["rev-parse", "--is-bare-repository"])
-            .checked()?
-            .text();
+        let bare = here.quiet(["rev-parse", "--is-bare-repository"]).checked()?.text();
         if bare == "true" {
             return Err(Error::unsupported(
                 "This is a bare repo. It has no working files, so there is nothing for Perch to show.",
             ));
         }
         let root = one_path(&here, "--show-toplevel").map_err(|_| {
-            Error::new(
-                Kind::NotARepo,
-                "This is the inside of a .git folder. Open the folder above it.",
-            )
+            Error::new(Kind::NotARepo, "This is the inside of a .git folder. Open the folder above it.")
         })?;
         let common_dir = one_path(&here, "--git-common-dir")?;
-        let common_dir = path
-            .join(common_dir)
-            .canonicalize()
-            .map_err(|e| Error::io("The repo could not be opened", &e))?;
+        let common_dir =
+            path.join(common_dir).canonicalize().map_err(|e| Error::io("The repo could not be opened", &e))?;
         let git = Git::at(&root);
         let request = risky_settings(&git)?;
         if !request.settings.is_empty() && trusted != Some(request.fingerprint().as_str()) {
             return Ok(Opened::NeedsTrust(request));
         }
-        let format = git
-            .quiet(["rev-parse", "--show-object-format"])
-            .checked()?
-            .text();
-        Ok(Opened::Ready(Self {
-            git,
-            root,
-            git_dir,
-            common_dir,
-            sha256: format == "sha256",
-        }))
+        let format = git.quiet(["rev-parse", "--show-object-format"]).checked()?.text();
+        Ok(Opened::Ready(Self { git, root, git_dir, common_dir, sha256: format == "sha256" }))
     }
 
     /// For callers that have already handled trust.
     pub fn open_ready(path: &Path) -> Result<Self> {
         match Self::open(path, None)? {
             Opened::Ready(r) => Ok(r),
-            Opened::NeedsTrust(_) => Err(Error::new(
-                Kind::Untrusted,
-                "This repo's own settings can start programs.",
-            )),
+            Opened::NeedsTrust(_) => Err(Error::new(Kind::Untrusted, "This repo's own settings can start programs.")),
         }
     }
 
@@ -134,11 +114,7 @@ impl Repo {
         self.sha256
     }
     pub fn name(&self) -> String {
-        self.root
-            .file_name()
-            .unwrap_or(self.root.as_os_str())
-            .to_string_lossy()
-            .into_owned()
+        self.root.file_name().unwrap_or(self.root.as_os_str()).to_string_lossy().into_owned()
     }
 
     /// A short name for this working folder, for Perch's own files.
@@ -166,24 +142,14 @@ impl Repo {
 
     /// The current commit, or `None` in a repo without commits.
     pub fn head(&self) -> Result<Option<String>> {
-        let o = self
-            .git
-            .quiet(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
-            .output()?;
+        let o = self.git.quiet(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).output()?;
         Ok(o.ok().then(|| o.text()))
     }
 
     /// The tree to compare with: the current commit's, or an empty one.
     pub fn head_tree(&self) -> Result<String> {
-        let o = self
-            .git
-            .quiet(["rev-parse", "--verify", "--quiet", "HEAD^{tree}"])
-            .output()?;
-        if o.ok() {
-            Ok(o.text())
-        } else {
-            Ok(self.empty_tree())
-        }
+        let o = self.git.quiet(["rev-parse", "--verify", "--quiet", "HEAD^{tree}"]).output()?;
+        if o.ok() { Ok(o.text()) } else { Ok(self.empty_tree()) }
     }
 
     pub fn empty_tree(&self) -> String {
@@ -209,10 +175,7 @@ fn one_path(git: &Git, what: &str) -> Result<PathBuf> {
 /// Reads the settings stored in the repo and keeps those that start programs.
 /// Reading settings does not run anything.
 fn risky_settings(git: &Git) -> Result<TrustRequest> {
-    let out = git
-        .quiet(["config", "--list", "--includes", "--show-scope", "-z"])
-        .checked()?
-        .stdout;
+    let out = git.quiet(["config", "--list", "--includes", "--show-scope", "-z"]).checked()?.stdout;
     let mut parts = out.split(|b| *b == 0);
     let mut settings = Vec::new();
     while let (Some(scope), Some(entry)) = (parts.next(), parts.next()) {
@@ -222,10 +185,7 @@ fn risky_settings(git: &Git) -> Result<TrustRequest> {
         let entry = String::from_utf8_lossy(entry);
         let (key, value) = entry.split_once('\n').unwrap_or((&entry, "true"));
         if is_risky(key, value) {
-            settings.push(RiskySetting {
-                key: key.to_owned(),
-                value: value.to_owned(),
-            });
+            settings.push(RiskySetting { key: key.to_owned(), value: value.to_owned() });
         }
     }
     Ok(TrustRequest { settings })
@@ -235,20 +195,14 @@ fn is_risky(key: &str, value: &str) -> bool {
     let (section, rest) = key.split_once('.').unwrap_or((key, ""));
     let (sub, name) = rest.rsplit_once('.').map_or(("", rest), |(s, n)| (s, n));
     let set = !value.trim().is_empty();
-    let is_bool = matches!(
-        value.to_ascii_lowercase().as_str(),
-        "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0" | ""
-    );
+    let is_bool =
+        matches!(value.to_ascii_lowercase().as_str(), "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0" | "");
     match (section, name) {
         ("core", "fsmonitor") => !is_bool,
         ("core", "sshcommand" | "gitproxy" | "askpass" | "alternaterefscommand") => set,
         ("filter", "clean" | "smudge" | "process") => {
             // Exactly what `git lfs install --local` writes.
-            let lfs = [
-                "git-lfs clean -- %f",
-                "git-lfs smudge -- %f",
-                "git-lfs filter-process",
-            ];
+            let lfs = ["git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs filter-process"];
             set && !(sub == "lfs" && lfs.contains(&value))
         }
         ("diff", "external" | "command" | "textconv") | ("merge", "driver") => set,

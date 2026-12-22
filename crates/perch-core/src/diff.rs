@@ -95,16 +95,10 @@ impl TextDiff {
         &self.buf[h.start as usize..h.end as usize]
     }
     pub fn added(&self) -> usize {
-        self.lines
-            .iter()
-            .filter(|l| l.kind == LineKind::Add)
-            .count()
+        self.lines.iter().filter(|l| l.kind == LineKind::Add).count()
     }
     pub fn deleted(&self) -> usize {
-        self.lines
-            .iter()
-            .filter(|l| l.kind == LineKind::Delete)
-            .count()
+        self.lines.iter().filter(|l| l.kind == LineKind::Delete).count()
     }
     pub fn hunk_of(&self, line: usize) -> usize {
         self.hunks.partition_point(|h| h.lines.end <= line)
@@ -113,11 +107,7 @@ impl TextDiff {
 
 /// Reads the output of `git diff --patch` for one file.
 pub fn parse_patch(out: Vec<u8>) -> Result<Diff> {
-    let mut d = Diff {
-        old_mode: 0,
-        new_mode: 0,
-        content: Content::Same,
-    };
+    let mut d = Diff { old_mode: 0, new_mode: 0, content: Content::Same };
     let mut t = TextDiff::default();
     let mut binary = false;
     let (mut old, mut new) = (0u32, 0u32);
@@ -125,16 +115,10 @@ pub fn parse_patch(out: Vec<u8>) -> Result<Diff> {
     let mut pos = 0usize;
     let bad = || Error::new(Kind::Git, "Git gave a diff that Perch does not understand.");
     if out.len() > u32::MAX as usize {
-        return Ok(Diff {
-            content: Content::TooLarge,
-            ..d
-        });
+        return Ok(Diff { content: Content::TooLarge, ..d });
     }
     while pos < out.len() {
-        let end = out[pos..]
-            .iter()
-            .position(|b| *b == b'\n')
-            .map_or(out.len(), |i| pos + i);
+        let end = out[pos..].iter().position(|b| *b == b'\n').map_or(out.len(), |i| pos + i);
         let line = &out[pos..end];
         if old_left > 0 || new_left > 0 {
             let kind = match line.first() {
@@ -182,11 +166,7 @@ pub fn parse_patch(out: Vec<u8>) -> Result<Diff> {
             };
             let (os, oc) = range(words.next()).ok_or_else(bad)?;
             let (ns, nc) = range(words.next()).ok_or_else(bad)?;
-            let close = line[4..]
-                .windows(2)
-                .position(|w| w == b"@@")
-                .ok_or_else(bad)?
-                + 6;
+            let close = line[4..].windows(2).position(|w| w == b"@@").ok_or_else(bad)? + 6;
             let head = (pos + (close + 1).min(line.len())) as u32..end as u32;
             (old, new, old_left, new_left) = (os, ns, oc, nc);
             let at = t.lines.len();
@@ -210,9 +190,7 @@ pub fn parse_patch(out: Vec<u8>) -> Result<Diff> {
                 d.old_mode = mode(line);
             } else if line.starts_with(b"new mode ") || line.starts_with(b"new file mode ") {
                 d.new_mode = mode(line);
-            } else if line.starts_with(b"index ")
-                && line.iter().filter(|b| **b == b' ').count() == 2
-            {
+            } else if line.starts_with(b"index ") && line.iter().filter(|b| **b == b' ').count() == 2 {
                 d.old_mode = mode(line);
                 d.new_mode = d.old_mode;
             } else if line.starts_with(b"Binary files ") || line.starts_with(b"GIT binary patch") {
@@ -233,18 +211,14 @@ pub fn parse_patch(out: Vec<u8>) -> Result<Diff> {
                 .position(|l| l.kind == k)
                 .map(|i| {
                     String::from_utf8_lossy(
-                        &out[t.lines[i].start as usize
-                            ..(t.lines[i].start + t.lines[i].len) as usize],
+                        &out[t.lines[i].start as usize..(t.lines[i].start + t.lines[i].len) as usize],
                     )
                     .trim_start_matches("Subproject commit ")
                     .to_owned()
                 })
                 .unwrap_or_default()
         };
-        d.content = Content::Submodule {
-            old: id(LineKind::Delete),
-            new: id(LineKind::Add),
-        };
+        d.content = Content::Submodule { old: id(LineKind::Delete), new: id(LineKind::Add) };
     } else if !t.lines.is_empty() {
         t.buf = out;
         d.content = Content::Text(t);
@@ -292,14 +266,7 @@ pub fn compare(old: &[u8], new: &[u8]) -> Content {
         };
         let start = t.buf.len() as u32;
         t.buf.extend_from_slice(text);
-        t.lines.push(Line {
-            kind,
-            no_eol: !eol,
-            start,
-            len: text.len() as u32,
-            old,
-            new,
-        });
+        t.lines.push(Line { kind, no_eol: !eol, start, len: text.len() as u32, old, new });
     };
     let mut i = 0;
     while i < changes.len() {
@@ -382,11 +349,7 @@ pub fn with_selected(base: &[u8], d: &TextDiff, chosen: impl Fn(usize) -> bool) 
     let mut out = Builder(Vec::with_capacity(base.len()));
     let mut at = 0usize;
     for h in &d.hunks {
-        let start = if h.old_count == 0 {
-            h.old_start as usize
-        } else {
-            h.old_start as usize - 1
-        };
+        let start = if h.old_count == 0 { h.old_start as usize } else { h.old_start as usize - 1 };
         if start < at || start > lines.len() {
             return Err(changed_since());
         }
@@ -419,33 +382,20 @@ pub fn with_selected(base: &[u8], d: &TextDiff, chosen: impl Fn(usize) -> bool) 
 ///
 /// `work` is the file as it is on disk. Git may show it with different line
 /// endings, so a `\r` that the diff does not have is accepted and kept.
-pub fn without_selected(
-    work: &[u8],
-    d: &TextDiff,
-    chosen: impl Fn(usize) -> bool,
-) -> Result<Vec<u8>> {
+pub fn without_selected(work: &[u8], d: &TextDiff, chosen: impl Fn(usize) -> bool) -> Result<Vec<u8>> {
     let lines = split_lines(work);
     let mut out = Builder(Vec::with_capacity(work.len()));
     let mut at = 0usize;
     let mut hidden_cr = false;
     for h in &d.hunks {
-        let start = if h.new_count == 0 {
-            h.new_start as usize
-        } else {
-            h.new_start as usize - 1
-        };
+        let start = if h.new_count == 0 { h.new_start as usize } else { h.new_start as usize - 1 };
         if start < at || start > lines.len() {
             return Err(changed_since());
         }
         lines[at..start].iter().for_each(|l| out.raw(l));
         at = start;
         // Does the file on disk have line endings that git hides from us?
-        for (k, i) in h
-            .lines
-            .clone()
-            .filter(|i| d.lines[*i].kind != LineKind::Delete)
-            .enumerate()
-        {
+        for (k, i) in h.lines.clone().filter(|i| d.lines[*i].kind != LineKind::Delete).enumerate() {
             let raw = *lines.get(at + k).ok_or_else(changed_since)?;
             let text = raw.strip_suffix(b"\n").unwrap_or(raw);
             if text != d.bytes(i) {
@@ -492,11 +442,7 @@ const FLAGS: [&str; 8] = [
 fn patch_of(run: Run<'_>, limit: usize) -> Result<Diff> {
     let o = match run.limit(limit).output() {
         Err(e) if e.kind == Kind::Unsupported => {
-            return Ok(Diff {
-                old_mode: 0,
-                new_mode: 0,
-                content: Content::TooLarge,
-            });
+            return Ok(Diff { old_mode: 0, new_mode: 0, content: Content::TooLarge });
         }
         o => o?,
     };
@@ -518,12 +464,7 @@ impl Repo {
             let mut p = std::ffi::OsString::from("./");
             p.push(f.path.as_os_str());
             patch_of(
-                self.git()
-                    .quiet(["diff", "--no-index"])
-                    .args(FLAGS)
-                    .args(["--", "/dev/null"])
-                    .arg(p)
-                    .cancel(cancel),
+                self.git().quiet(["diff", "--no-index"]).args(FLAGS).args(["--", "/dev/null"]).arg(p).cancel(cancel),
                 limit,
             )?
         } else if f.removed_from_index && f.change != Change::Deleted {
@@ -540,13 +481,7 @@ impl Repo {
         } else {
             let tree = self.head_tree()?;
             patch_of(
-                self.git()
-                    .quiet(["diff"])
-                    .args(FLAGS)
-                    .arg(tree)
-                    .arg("--")
-                    .arg(f.path.as_os_str())
-                    .cancel(cancel),
+                self.git().quiet(["diff"]).args(FLAGS).arg(tree).arg("--").arg(f.path.as_os_str()).cancel(cancel),
                 limit,
             )?
         };
@@ -558,24 +493,13 @@ impl Repo {
 
     /// The content of a stored file.
     pub fn blob(&self, oid: &str, limit: usize) -> Result<Vec<u8>> {
-        Ok(self
-            .git()
-            .quiet(["cat-file", "blob", oid])
-            .limit(limit)
-            .checked()?
-            .stdout)
+        Ok(self.git().quiet(["cat-file", "blob", oid]).limit(limit).checked()?.stdout)
     }
 
     pub fn blob_at(&self, commit: &str, path: &RepoPath, limit: usize) -> Result<Vec<u8>> {
         let mut spec = std::ffi::OsString::from(format!("{commit}:"));
         spec.push(path.as_os_str());
-        Ok(self
-            .git()
-            .quiet(["cat-file", "blob"])
-            .arg(spec)
-            .limit(limit)
-            .checked()?
-            .stdout)
+        Ok(self.git().quiet(["cat-file", "blob"]).arg(spec).limit(limit).checked()?.stdout)
     }
 }
 
@@ -594,17 +518,13 @@ mod tests {
     struct Rng(u64);
     impl Rng {
         fn next(&mut self, n: u64) -> u64 {
-            self.0 = self
-                .0
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             (self.0 >> 33) % n
         }
         fn file(&mut self) -> String {
             let n = self.next(14);
-            let mut s: String = (0..n)
-                .map(|_| ["a", "b", "", "c\r", "d", "e"][self.next(6) as usize].to_owned() + "\n")
-                .collect();
+            let mut s: String =
+                (0..n).map(|_| ["a", "b", "", "c\r", "d", "e"][self.next(6) as usize].to_owned() + "\n").collect();
             if self.next(3) == 0 {
                 s.pop();
             }
@@ -621,17 +541,9 @@ mod tests {
                 continue;
             };
             let s = |v: Vec<u8>| String::from_utf8(v).unwrap();
-            assert_eq!(
-                s(with_selected(a.as_bytes(), &d, |_| true).unwrap()),
-                b,
-                "{a:?} {b:?}"
-            );
+            assert_eq!(s(with_selected(a.as_bytes(), &d, |_| true).unwrap()), b, "{a:?} {b:?}");
             assert_eq!(s(with_selected(a.as_bytes(), &d, |_| false).unwrap()), a);
-            assert_eq!(
-                s(without_selected(b.as_bytes(), &d, |_| true).unwrap()),
-                a,
-                "{a:?} {b:?}"
-            );
+            assert_eq!(s(without_selected(b.as_bytes(), &d, |_| true).unwrap()), a, "{a:?} {b:?}");
             assert_eq!(s(without_selected(b.as_bytes(), &d, |_| false).unwrap()), b);
         }
     }
@@ -657,40 +569,22 @@ mod tests {
     #[test]
     fn a_missing_last_line_break_never_joins_lines() {
         let d = text("a", "a\nb\n");
-        let only_b = d
-            .lines
-            .iter()
-            .position(|l| l.kind == LineKind::Add && l.new == 2)
-            .unwrap();
+        let only_b = d.lines.iter().position(|l| l.kind == LineKind::Add && l.new == 2).unwrap();
         assert_eq!(with_selected(b"a", &d, |i| i == only_b).unwrap(), b"a\nb\n");
     }
 
     #[test]
     fn a_file_that_moved_on_is_refused() {
         let d = text("a\nb\nc\n", "a\nX\nc\n");
-        assert_eq!(
-            with_selected(b"a\nZ\nc\n", &d, |_| true).unwrap_err().kind,
-            Kind::ChangedMeanwhile
-        );
-        assert_eq!(
-            without_selected(b"a\nY\nc\n", &d, |_| true)
-                .unwrap_err()
-                .kind,
-            Kind::ChangedMeanwhile
-        );
-        assert_eq!(
-            without_selected(b"a\n", &d, |_| true).unwrap_err().kind,
-            Kind::ChangedMeanwhile
-        );
+        assert_eq!(with_selected(b"a\nZ\nc\n", &d, |_| true).unwrap_err().kind, Kind::ChangedMeanwhile);
+        assert_eq!(without_selected(b"a\nY\nc\n", &d, |_| true).unwrap_err().kind, Kind::ChangedMeanwhile);
+        assert_eq!(without_selected(b"a\n", &d, |_| true).unwrap_err().kind, Kind::ChangedMeanwhile);
     }
 
     #[test]
     fn hidden_windows_line_endings_are_kept_when_discarding() {
         let d = text("a\nb\nc\n", "a\nX\nc\n");
-        assert_eq!(
-            without_selected(b"a\r\nX\r\nc\r\n", &d, |_| true).unwrap(),
-            b"a\r\nb\r\nc\r\n"
-        );
+        assert_eq!(without_selected(b"a\r\nX\r\nc\r\n", &d, |_| true).unwrap(), b"a\r\nb\r\nc\r\n");
     }
 
     #[test]

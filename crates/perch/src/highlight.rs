@@ -115,27 +115,12 @@ static SQL: Language = Language {
     any_case: true,
     ..PYTHON_BASE
 };
-static CONFIG: Language = Language {
-    line: &["#"],
-    long: &["\"\"\""],
-    words: " true false yes no on off null ",
-    keys: true,
-    ..PYTHON_BASE
-};
-static INI: Language = Language {
-    line: &["#", ";"],
-    long: &[],
-    words: " true false yes no on off ",
-    keys: true,
-    ..PYTHON_BASE
-};
-static JSON: Language = Language {
-    line: &["//"],
-    quotes: &['"'],
-    long: &[],
-    words: " true false null ",
-    ..PYTHON_BASE
-};
+static CONFIG: Language =
+    Language { line: &["#"], long: &["\"\"\""], words: " true false yes no on off null ", keys: true, ..PYTHON_BASE };
+static INI: Language =
+    Language { line: &["#", ";"], long: &[], words: " true false yes no on off ", keys: true, ..PYTHON_BASE };
+static JSON: Language =
+    Language { line: &["//"], quotes: &['"'], long: &[], words: " true false null ", ..PYTHON_BASE };
 static CSS: Language = Language {
     line: &[],
     block: Some(("/*", "*/")),
@@ -144,24 +129,11 @@ static CSS: Language = Language {
     keys: true,
     ..PYTHON_BASE
 };
-static HTML: Language = Language {
-    line: &[],
-    block: Some(("<!--", "-->")),
-    quotes: &['"'],
-    long: &[],
-    words: "  ",
-    ..PYTHON_BASE
-};
+static HTML: Language =
+    Language { line: &[], block: Some(("<!--", "-->")), quotes: &['"'], long: &[], words: "  ", ..PYTHON_BASE };
 
-const PYTHON_BASE: Language = Language {
-    line: &[],
-    block: None,
-    quotes: &['"', '\''],
-    long: &[],
-    words: "  ",
-    any_case: false,
-    keys: false,
-};
+const PYTHON_BASE: Language =
+    Language { line: &[], block: None, quotes: &['"', '\''], long: &[], words: "  ", any_case: false, keys: false };
 
 /// Chooses by file name. `None` means plain text.
 pub fn language(name: &str) -> Option<&'static Language> {
@@ -195,12 +167,7 @@ pub fn language(name: &str) -> Option<&'static Language> {
 
 /// Colours one line and returns what the next line starts inside of.
 /// Ranges are byte ranges at character borders, in order.
-pub fn line(
-    lang: &Language,
-    text: &str,
-    start: State,
-    out: &mut Vec<(Range<usize>, Class)>,
-) -> State {
+pub fn line(lang: &Language, text: &str, start: State, out: &mut Vec<(Range<usize>, Class)>) -> State {
     let mut i = 0;
     let n = text.len();
     let close = |from: usize, end: &str| text[from..].find(end).map(|k| from + k + end.len());
@@ -226,9 +193,7 @@ pub fn line(
     }
     if lang.keys && i == 0 {
         let lead = n - text.trim_start_matches([' ', '-', '\t']).len();
-        let key = text[lead..]
-            .find([':', '=', '{', '#', '"', '\''])
-            .map(|k| lead + k);
+        let key = text[lead..].find([':', '=', '{', '#', '"', '\'']).map(|k| lead + k);
         if let Some(k) = key.filter(|k| text[*k..].starts_with([':', '='])) {
             let end = lead + text[lead..k].trim_end().len();
             if end > lead {
@@ -243,9 +208,7 @@ pub fn line(
         let c = rest.chars().next().unwrap_or(' ');
         // "#" and "--" only start a comment after a space in most of these.
         if let Some(m) = lang.line.iter().find(|m| rest.starts_with(**m)) {
-            let free = *m == "//"
-                || i == 0
-                || text[..i].ends_with([' ', '\t', ';', ')', '}', ']', ',', ':']);
+            let free = *m == "//" || i == 0 || text[..i].ends_with([' ', '\t', ';', ')', '}', ']', ',', ':']);
             let url = *m == "//" && text[..i].ends_with(':');
             let directive = c == '#' && lang.words.contains(" #if ");
             if free && !url && !directive {
@@ -294,27 +257,20 @@ pub fn line(
             continue;
         }
         if c.is_ascii_digit() {
-            let e = rest
-                .find(|x: char| !(x.is_ascii_alphanumeric() || x == '.' || x == '_'))
-                .map_or(n, |k| i + k);
+            let e = rest.find(|x: char| !(x.is_ascii_alphanumeric() || x == '.' || x == '_')).map_or(n, |k| i + k);
             out.push((i..e, Class::Number));
             i = e;
             continue;
         }
         if word(c) || matches!(c, '#' | '@' | '!') {
-            let e = rest[c.len_utf8()..]
-                .find(|x: char| !word(x) && x != '?')
-                .map_or(n, |k| i + c.len_utf8() + k);
+            let e = rest[c.len_utf8()..].find(|x: char| !word(x) && x != '?').map_or(n, |k| i + c.len_utf8() + k);
             let w = &text[i..e];
             let known = |w: &str| lang.words.split(' ').any(|k| !k.is_empty() && k == w);
             if known(w) || (lang.any_case && known(&w.to_lowercase())) {
                 out.push((i..e, Class::Keyword));
             } else if w.starts_with('@') || text[e..].starts_with('(') {
                 out.push((i..e, Class::Name));
-            } else if c.is_uppercase()
-                && w.chars().any(char::is_lowercase)
-                && lang.words.len() > 100
-            {
+            } else if c.is_uppercase() && w.chars().any(char::is_lowercase) && lang.words.len() > 100 {
                 out.push((i..e, Class::Type));
             }
             i = e;
@@ -332,13 +288,7 @@ mod tests {
     fn show(file: &str, text: &str, start: State) -> (String, State) {
         let mut v = Vec::new();
         let s = line(language(file).unwrap(), text, start, &mut v);
-        (
-            v.iter()
-                .map(|(r, c)| format!("{:?}<{}>", c, &text[r.clone()]))
-                .collect::<Vec<_>>()
-                .join(" "),
-            s,
-        )
+        (v.iter().map(|(r, c)| format!("{:?}<{}>", c, &text[r.clone()])).collect::<Vec<_>>().join(" "), s)
     }
 
     #[test]
@@ -351,59 +301,28 @@ mod tests {
             show("a.py", "def f(n): return 10 # x", State::Code).0,
             "Keyword<def> Name<f> Keyword<return> Number<10> Comment<# x>"
         );
-        assert_eq!(
-            show("a.yml", "url: https://x.y/#z", State::Code).0,
-            "Name<url>"
-        );
-        assert_eq!(
-            show("a.c", "#include <x.h>", State::Code).0,
-            "Keyword<#include>"
-        );
-        assert_eq!(
-            show("q.sql", "SELECT 1", State::Code).0,
-            "Keyword<SELECT> Number<1>"
-        );
+        assert_eq!(show("a.yml", "url: https://x.y/#z", State::Code).0, "Name<url>");
+        assert_eq!(show("a.c", "#include <x.h>", State::Code).0, "Keyword<#include>");
+        assert_eq!(show("q.sql", "SELECT 1", State::Code).0, "Keyword<SELECT> Number<1>");
     }
 
     #[test]
     fn things_over_several_lines() {
-        assert_eq!(
-            show("a.js", "a /* b", State::Code),
-            ("Comment</* b>".into(), State::Comment)
-        );
-        assert_eq!(
-            show("a.js", "c */ 1", State::Comment),
-            ("Comment<c */> Number<1>".into(), State::Code)
-        );
-        assert_eq!(
-            show("a.py", "x = \"\"\"doc", State::Code).1,
-            State::Long("\"\"\"")
-        );
+        assert_eq!(show("a.js", "a /* b", State::Code), ("Comment</* b>".into(), State::Comment));
+        assert_eq!(show("a.js", "c */ 1", State::Comment), ("Comment<c */> Number<1>".into(), State::Code));
+        assert_eq!(show("a.py", "x = \"\"\"doc", State::Code).1, State::Long("\"\"\""));
     }
 
     #[test]
     fn never_splits_a_character() {
         for f in ["a.rs", "a.py", "a.html", "a.yml", "a.sql", "a.js"] {
-            for t in [
-                "é\"ü",
-                "'\\é",
-                "«名前»: 'é' # ñ",
-                "/*é",
-                "`é",
-                "0é",
-                "@é(",
-                "-é: é",
-                "\"é\\",
-            ] {
+            for t in ["é\"ü", "'\\é", "«名前»: 'é' # ñ", "/*é", "`é", "0é", "@é(", "-é: é", "\"é\\"] {
                 let mut v = Vec::new();
                 line(language(f).unwrap(), t, State::Code, &mut v);
                 let mut last = 0;
                 for (r, _) in v {
                     assert!(
-                        t.is_char_boundary(r.start)
-                            && t.is_char_boundary(r.end)
-                            && r.start >= last
-                            && r.end > r.start,
+                        t.is_char_boundary(r.start) && t.is_char_boundary(r.end) && r.start >= last && r.end > r.start,
                         "{f} {t}"
                     );
                     last = r.end;

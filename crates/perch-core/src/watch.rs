@@ -14,28 +14,13 @@ impl Repo {
     pub fn watch_folders(&self, cancel: &Cancel) -> Result<BTreeSet<PathBuf>> {
         let out = self
             .git()
-            .quiet([
-                "ls-files",
-                "-z",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-            ])
+            .quiet(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
             .cancel(cancel)
             .checked()?;
         let root = self.root();
-        let mut all = BTreeSet::from([
-            root.to_owned(),
-            self.git_dir().to_owned(),
-            self.common_dir().to_owned(),
-        ]);
+        let mut all = BTreeSet::from([root.to_owned(), self.git_dir().to_owned(), self.common_dir().to_owned()]);
         let mut last = PathBuf::new();
-        for p in out
-            .stdout
-            .split(|b| *b == 0)
-            .filter(|p| !p.is_empty())
-            .map(RepoPath::new)
-        {
+        for p in out.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()).map(RepoPath::new) {
             let full = p.on_disk(root);
             let Some(mut dir) = full.parent() else {
                 continue;

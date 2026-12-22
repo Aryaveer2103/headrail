@@ -8,20 +8,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 fn diff_text(t: &TestRepo, p: &str) -> String {
-    let d = t
-        .repo()
-        .diff_file(&t.file(p), LARGE, &Cancel::new())
-        .unwrap();
+    let d = t.repo().diff_file(&t.file(p), LARGE, &Cancel::new()).unwrap();
     let d = d.text().unwrap_or_else(|| panic!("{:?}", d.content));
-    (0..d.lines.len())
-        .map(|i| {
-            format!(
-                "{:?} {}\n",
-                d.lines[i].kind,
-                String::from_utf8_lossy(d.bytes(i))
-            )
-        })
-        .collect()
+    (0..d.lines.len()).map(|i| format!("{:?} {}\n", d.lines[i].kind, String::from_utf8_lossy(d.bytes(i)))).collect()
 }
 
 #[test]
@@ -63,11 +52,7 @@ fn all_kinds_of_changes_are_seen() {
     std::fs::remove_file(t.path("ghost")).unwrap();
     t.write("dir/new", "n\n");
     let s = t.status();
-    let got: Vec<_> = s
-        .files
-        .iter()
-        .map(|f| (f.path.to_string(), f.change))
-        .collect();
+    let got: Vec<_> = s.files.iter().map(|f| (f.path.to_string(), f.change)).collect();
     let want = [
         ("cached2", Change::Modified),
         ("del", Change::Deleted),
@@ -80,27 +65,15 @@ fn all_kinds_of_changes_are_seen() {
     assert_eq!(got, want.map(|(p, c)| (p.to_owned(), c)));
     assert_eq!(diff_text(&t, "cached2"), "Delete 1\nAdd 2\n");
     assert_eq!(diff_text(&t, "del"), "Delete 1\n");
-    let d = t
-        .repo()
-        .diff_file(&t.file("mode"), LARGE, &Cancel::new())
-        .unwrap();
+    let d = t.repo().diff_file(&t.file("mode"), LARGE, &Cancel::new()).unwrap();
     assert!(d.mode_changed() && d.content == Content::Same);
 }
 
 #[test]
 fn odd_names_and_content() {
     let t = TestRepo::with(&[("a", "")]);
-    let names: [&[u8]; 9] = [
-        b"-",
-        b"--help",
-        b"-rf",
-        b"with space",
-        b"new\nline",
-        b"tab\there",
-        b"q\"uote'",
-        b"\xff\xfe",
-        b":(glob)*",
-    ];
+    let names: [&[u8]; 9] =
+        [b"-", b"--help", b"-rf", b"with space", b"new\nline", b"tab\there", b"q\"uote'", b"\xff\xfe", b":(glob)*"];
     for n in names {
         t.write(OsStr::from_bytes(n), "hello\n");
     }
@@ -109,44 +82,19 @@ fn odd_names_and_content() {
     let s = t.status();
     let r = t.repo();
     for n in names {
-        let f = s
-            .files
-            .iter()
-            .find(|f| f.path == RepoPath::new(n))
-            .unwrap_or_else(|| panic!("{n:?}"));
+        let f = s.files.iter().find(|f| f.path == RepoPath::new(n)).unwrap_or_else(|| panic!("{n:?}"));
         let d = r.diff_file(f, LARGE, &Cancel::new()).unwrap();
         assert_eq!(d.text().unwrap().bytes(0), b"hello", "{n:?}");
     }
-    assert_eq!(
-        r.diff_file(&t.file("bin"), LARGE, &Cancel::new())
-            .unwrap()
-            .content,
-        Content::Binary
-    );
-    assert_eq!(
-        r.diff_file(&t.file("latin1"), LARGE, &Cancel::new())
-            .unwrap()
-            .text()
-            .unwrap()
-            .bytes(0),
-        b"caf\xe9"
-    );
+    assert_eq!(r.diff_file(&t.file("bin"), LARGE, &Cancel::new()).unwrap().content, Content::Binary);
+    assert_eq!(r.diff_file(&t.file("latin1"), LARGE, &Cancel::new()).unwrap().text().unwrap().bytes(0), b"caf\xe9");
     // And the same names once git knows them.
     t.commit_all("odd");
     for n in names {
         t.write(OsStr::from_bytes(n), "bye\n");
     }
     for f in &t.status().files {
-        assert_eq!(
-            r.diff_file(f, LARGE, &Cancel::new())
-                .unwrap()
-                .text()
-                .unwrap()
-                .bytes(1),
-            b"bye",
-            "{:?}",
-            f.path
-        );
+        assert_eq!(r.diff_file(f, LARGE, &Cancel::new()).unwrap().text().unwrap().bytes(1), b"bye", "{:?}", f.path);
     }
 }
 
@@ -154,10 +102,7 @@ fn odd_names_and_content() {
 fn very_large_files_are_not_loaded() {
     let t = TestRepo::with(&[("a", "")]);
     t.write("a", "x\n".repeat(200_000));
-    let d = t
-        .repo()
-        .diff_file(&t.file("a"), 100_000, &Cancel::new())
-        .unwrap();
+    let d = t.repo().diff_file(&t.file("a"), 100_000, &Cancel::new()).unwrap();
     assert_eq!(d.content, Content::TooLarge);
 }
 
@@ -165,49 +110,18 @@ fn very_large_files_are_not_loaded() {
 fn a_nested_repo_and_a_submodule_are_left_alone() {
     let t = TestRepo::with(&[("a", "")]);
     let inner = TestRepo::with(&[("x", "1")]);
-    t.git(&[
-        "-c",
-        "protocol.file.allow=always",
-        "submodule",
-        "add",
-        "-q",
-        inner.root.to_str().unwrap(),
-        "sub",
-    ]);
+    t.git(&["-c", "protocol.file.allow=always", "submodule", "add", "-q", inner.root.to_str().unwrap(), "sub"]);
     t.commit_all("sub");
     t.git(&["init", "-q", "nested"]);
     t.write("nested/file", "1");
     t.write("sub/x", "2");
     let f = t.file("nested");
     assert!(f.unsupported.is_some());
-    assert_eq!(
-        t.repo()
-            .diff_file(&f, LARGE, &Cancel::new())
-            .unwrap_err()
-            .kind,
-        Kind::Unsupported
-    );
-    assert_eq!(
-        t.names(),
-        ["nested"],
-        "edits inside a submodule are not shown"
-    );
-    let (_, out) = t.try_git(&[
-        "-C",
-        "sub",
-        "-c",
-        "user.name=a",
-        "-c",
-        "user.email=b",
-        "commit",
-        "-qam",
-        "x",
-    ]);
+    assert_eq!(t.repo().diff_file(&f, LARGE, &Cancel::new()).unwrap_err().kind, Kind::Unsupported);
+    assert_eq!(t.names(), ["nested"], "edits inside a submodule are not shown");
+    let (_, out) = t.try_git(&["-C", "sub", "-c", "user.name=a", "-c", "user.email=b", "commit", "-qam", "x"]);
     assert_eq!(out, "");
-    let d = t
-        .repo()
-        .diff_file(&t.file("sub"), LARGE, &Cancel::new())
-        .unwrap();
+    let d = t.repo().diff_file(&t.file("sub"), LARGE, &Cancel::new()).unwrap();
     assert!(matches!(d.content, Content::Submodule { .. }), "{d:?}");
 }
 
@@ -226,14 +140,8 @@ fn conflicts_and_running_operations_are_seen() {
     let s = t.status();
     assert_eq!(s.operation, Some(Operation::Merge));
     assert_eq!(s.conflicts(), 2);
-    assert_eq!(
-        t.file("f").change,
-        Change::Conflicted(Conflict::BothModified)
-    );
-    assert_eq!(
-        t.file("g").change,
-        Change::Conflicted(Conflict::DeletedByThem)
-    );
+    assert_eq!(t.file("f").change, Change::Conflicted(Conflict::BothModified));
+    assert_eq!(t.file("g").change, Change::Conflicted(Conflict::DeletedByThem));
 }
 
 #[test]
@@ -266,32 +174,15 @@ fn opening_and_reading_never_runs_code_from_the_repo() {
     let ran = t.root.parent().unwrap().join("ran");
     let cmd = format!("touch {}", ran.display());
     let hook = format!("#!/bin/sh\n{cmd}\n");
-    for h in [
-        "post-index-change",
-        "reference-transaction",
-        "post-checkout",
-        "pre-commit",
-        "fsmonitor-watchman",
-    ] {
+    for h in ["post-index-change", "reference-transaction", "post-checkout", "pre-commit", "fsmonitor-watchman"] {
         t.write(format!(".git/hooks/{h}"), &hook);
-        std::fs::set_permissions(
-            t.path(format!(".git/hooks/{h}")),
-            std::fs::Permissions::from_mode(0o755),
-        )
-        .unwrap();
+        std::fs::set_permissions(t.path(format!(".git/hooks/{h}")), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     t.write("f.txt", "2\n");
     let use_it = |r: &Repo| {
         let s = r.status(&Cancel::new()).unwrap();
         r.diff_file(&s.files[0], LARGE, &Cancel::new()).unwrap();
-        let p = r
-            .save_point(
-                perch_core::snapshot::PointKind::Checkpoint,
-                "x",
-                &t.cache,
-                &Cancel::new(),
-            )
-            .unwrap();
+        let p = r.save_point(perch_core::snapshot::PointKind::Checkpoint, "x", &t.cache, &Cancel::new()).unwrap();
         r.restore(&p, None, &t.cache, &Cancel::new()).unwrap();
     };
     use_it(&t.repo());
@@ -322,21 +213,14 @@ fn opening_and_reading_never_runs_code_from_the_repo() {
     t.git(&["config", "core.fsmonitor", &cmd]);
     t.git(&["config", "diff.external", &cmd]);
     t.git(&["config", "diff.evil.textconv", &cmd]);
-    let Opened::NeedsTrust(req) = Repo::open(&t.root, None).unwrap() else {
-        panic!()
-    };
-    let Opened::Ready(r) = Repo::open(&t.root, Some(&req.fingerprint())).unwrap() else {
-        panic!()
-    };
+    let Opened::NeedsTrust(req) = Repo::open(&t.root, None).unwrap() else { panic!() };
+    let Opened::Ready(r) = Repo::open(&t.root, Some(&req.fingerprint())).unwrap() else { panic!() };
     t.write("f.txt", "3\n");
     use_it(&r);
     assert!(!ran.exists(), "a program from the settings ran");
     // A yes covers only the settings that were shown.
     t.git(&["config", "gpg.program", "other"]);
-    assert!(matches!(
-        Repo::open(&t.root, Some(&req.fingerprint())).unwrap(),
-        Opened::NeedsTrust(_)
-    ));
+    assert!(matches!(Repo::open(&t.root, Some(&req.fingerprint())).unwrap(), Opened::NeedsTrust(_)));
 }
 
 #[test]
@@ -352,18 +236,13 @@ fn normal_lfs_and_husky_settings_need_no_question() {
     ] {
         t.git(&["config", k, v]);
     }
-    assert!(matches!(
-        Repo::open(&t.root, None).unwrap(),
-        Opened::Ready(_)
-    ));
+    assert!(matches!(Repo::open(&t.root, None).unwrap(), Opened::Ready(_)));
 }
 
 #[test]
 fn ignore_checks_take_names_literally() {
     let t = TestRepo::with(&[(".gitignore", "*.log\n")]);
-    let paths: Vec<RepoPath> = ["a.log", ":(glob)*", ":!x", "-", "b"]
-        .map(Into::into)
-        .to_vec();
+    let paths: Vec<RepoPath> = ["a.log", ":(glob)*", ":!x", "-", "b"].map(Into::into).to_vec();
     assert_eq!(t.repo().ignored(&paths).unwrap(), ["a.log".into()]);
 }
 
@@ -376,8 +255,5 @@ fn ignored_folders_are_not_watched() {
     let all = r.watch_folders(&Cancel::new()).unwrap();
     let has = |p: &str| all.contains(&r.root().join(p));
     assert!(has("src") && has("src/deep") && has("new") && has(".git") && has(".git/refs/heads"));
-    assert!(
-        !all.iter()
-            .any(|p| p.to_string_lossy().contains("node_modules"))
-    );
+    assert!(!all.iter().any(|p| p.to_string_lossy().contains("node_modules")));
 }

@@ -78,10 +78,7 @@ pub struct Status {
 
 impl Status {
     pub fn conflicts(&self) -> usize {
-        self.files
-            .iter()
-            .filter(|f| matches!(f.change, Change::Conflicted(_)))
-            .count()
+        self.files.iter().filter(|f| matches!(f.change, Change::Conflicted(_))).count()
     }
     pub fn branch(&self) -> Option<&str> {
         match &self.head {
@@ -124,11 +121,7 @@ impl Repo {
         let both: Vec<_> = s
             .files
             .iter()
-            .filter(|f| {
-                f.unsupported == Some(CHECK)
-                    && f.head_mode == f.work_mode
-                    && f.head_mode != 0o120000
-            })
+            .filter(|f| f.unsupported == Some(CHECK) && f.head_mode == f.work_mode && f.head_mode != 0o120000)
             .map(|f| f.path.clone())
             .collect();
         for f in &mut s.files {
@@ -137,11 +130,7 @@ impl Repo {
             }
         }
         for p in both {
-            let o = self
-                .git()
-                .quiet(["hash-object", "--"])
-                .arg(p.as_os_str())
-                .output()?;
+            let o = self.git().quiet(["hash-object", "--"]).arg(p.as_os_str()).output()?;
             if o.ok() {
                 let oid = o.text();
                 s.files.retain(|f| f.path != p || f.head_oid != oid);
@@ -155,24 +144,12 @@ impl Repo {
         if paths.is_empty() {
             return Ok(Vec::new());
         }
-        let list: Vec<u8> = paths
-            .iter()
-            .flat_map(|p| [b"./", p.as_bytes(), b"\0"].concat())
-            .collect();
-        let o = self
-            .git()
-            .quiet(["check-ignore", "-z", "--stdin"])
-            .without_literal_paths()
-            .stdin(list)
-            .output()?;
+        let list: Vec<u8> = paths.iter().flat_map(|p| [b"./", p.as_bytes(), b"\0"].concat()).collect();
+        let o = self.git().quiet(["check-ignore", "-z", "--stdin"]).without_literal_paths().stdin(list).output()?;
         if o.code > 1 {
             return Err(Error::from_git("git check-ignore", &o.stderr, ""));
         }
-        Ok(o.stdout
-            .split(|b| *b == 0)
-            .filter_map(|p| p.strip_prefix(b"./"))
-            .map(RepoPath::new)
-            .collect())
+        Ok(o.stdout.split(|b| *b == 0).filter_map(|p| p.strip_prefix(b"./")).map(RepoPath::new).collect())
     }
 }
 
@@ -180,27 +157,13 @@ impl Repo {
 const CHECK: &str = "\0check";
 
 fn mode(s: &[u8]) -> u32 {
-    std::str::from_utf8(s)
-        .ok()
-        .and_then(|s| u32::from_str_radix(s, 8).ok())
-        .unwrap_or(0)
+    std::str::from_utf8(s).ok().and_then(|s| u32::from_str_radix(s, 8).ok()).unwrap_or(0)
 }
 
 fn parse(out: &[u8]) -> Result<Status> {
-    let bad = || {
-        Error::new(
-            crate::error::Kind::Git,
-            "Git gave an answer that Perch does not understand.",
-        )
-    };
-    let mut s = Status {
-        head: Head::Detached,
-        commit: None,
-        upstream: None,
-        stashes: 0,
-        files: Vec::new(),
-        operation: None,
-    };
+    let bad = || Error::new(crate::error::Kind::Git, "Git gave an answer that Perch does not understand.");
+    let mut s =
+        Status { head: Head::Detached, commit: None, upstream: None, stashes: 0, files: Vec::new(), operation: None };
     let mut by_path: HashMap<RepoPath, usize> = HashMap::new();
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
@@ -210,16 +173,9 @@ fn parse(out: &[u8]) -> Result<Status> {
                 let (key, value) = line[2..].split_once(' ').ok_or_else(bad)?;
                 match key {
                     "branch.oid" if value != "(initial)" => s.commit = Some(value.to_owned()),
-                    "branch.head" if value != "(detached)" => {
-                        s.head = Head::Branch(value.to_owned())
-                    }
+                    "branch.head" if value != "(detached)" => s.head = Head::Branch(value.to_owned()),
                     "branch.upstream" => {
-                        s.upstream = Some(Upstream {
-                            name: value.to_owned(),
-                            ahead: 0,
-                            behind: 0,
-                            gone: true,
-                        })
+                        s.upstream = Some(Upstream { name: value.to_owned(), ahead: 0, behind: 0, gone: true })
                     }
                     "branch.ab" => {
                         let (a, b) = value.split_once(' ').ok_or_else(bad)?;
@@ -263,13 +219,8 @@ fn parse(out: &[u8]) -> Result<Status> {
                     removed_from_index: index_mode == 0,
                     head_mode,
                     head_oid: text(f[6]),
-                    work_mode: if change == Change::Deleted {
-                        0
-                    } else {
-                        work_mode
-                    },
-                    unsupported: (change == Change::Modified && x != b'.' && y != b'.')
-                        .then_some(CHECK),
+                    work_mode: if change == Change::Deleted { 0 } else { work_mode },
+                    unsupported: (change == Change::Modified && x != b'.' && y != b'.').then_some(CHECK),
                 }
             }
             b'u' => {

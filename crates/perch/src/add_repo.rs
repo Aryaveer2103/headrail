@@ -14,12 +14,7 @@ fn projects_folder(app: &App) -> PathBuf {
     s.clone_folder
         .clone()
         .filter(|p| p.is_dir())
-        .or_else(|| {
-            s.last_repo
-                .as_ref()
-                .and_then(|r| r.parent())
-                .map(Path::to_owned)
-        })
+        .or_else(|| s.last_repo.as_ref().and_then(|r| r.parent()).map(Path::to_owned))
         .unwrap_or_else(glib::home_dir)
 }
 
@@ -29,19 +24,12 @@ fn remember_folder(app: &App, p: &Path) {
 
 pub fn clone_dialog(app: &Rc<App>, link: &str) {
     let f = Form::new("Clone a repo", "Clone");
-    f.body.append(&ui::text(
-        "Paste the address of a repo, or type owner/name for one on GitHub.",
-        &["dim-label"],
-    ));
+    f.body.append(&ui::text("Paste the address of a repo, or type owner/name for one on GitHub.", &["dim-label"]));
     let url = dialogs::entry("Address", link);
     let first = url.clone();
     let name = dialogs::entry("Folder name", &clone::folder_name(link));
     let (row, folder) = dialogs::folder_row(app, "Save in", &projects_folder(app));
-    f.body.append(&dialogs::group(&[
-        url.upcast_ref(),
-        row.upcast_ref(),
-        name.upcast_ref(),
-    ]));
+    f.body.append(&dialogs::group(&[url.upcast_ref(), row.upcast_ref(), name.upcast_ref()]));
     let bar = gtk::ProgressBar::builder()
         .show_text(true)
         .text("Connecting\u{2026}")
@@ -91,15 +79,11 @@ pub fn clone_dialog(app: &Rc<App>, link: &str) {
                     }
                 }
             });
-            let (stop, bar, problem, yes) =
-                (cancel.clone(), bar.clone(), problem.clone(), yes.clone());
+            let (stop, bar, problem, yes) = (cancel.clone(), bar.clone(), problem.clone(), yes.clone());
             ui::spawn(async move {
-                let r = ui::blocking(move || {
-                    clone::clone(&link, &dest, &stop, &mut |l| {
-                        drop(tx.try_send(l.to_owned()))
-                    })
-                })
-                .await;
+                let r =
+                    ui::blocking(move || clone::clone(&link, &dest, &stop, &mut |l| drop(tx.try_send(l.to_owned()))))
+                        .await;
                 bar.set_visible(false);
                 yes.set_sensitive(true);
                 match r {
@@ -125,14 +109,7 @@ pub fn clone_dialog(app: &Rc<App>, link: &str) {
 
 /// With `here`, starts a repo in that folder. Its files are not touched.
 pub fn create_dialog(app: &Rc<App>, here: Option<PathBuf>) {
-    let f = Form::new(
-        if here.is_some() {
-            "Create a repo here"
-        } else {
-            "Create a new repo"
-        },
-        "Create",
-    );
+    let f = Form::new(if here.is_some() { "Create a repo here" } else { "Create a new repo" }, "Create");
     let name = dialogs::entry("Name", "");
     let (row, folder) = dialogs::folder_row(app, "Save in", &projects_folder(app));
     let readme = adw::SwitchRow::builder()
@@ -143,19 +120,12 @@ pub fn create_dialog(app: &Rc<App>, here: Option<PathBuf>) {
     match &here {
         Some(p) => {
             f.body.append(&ui::text(
-                &format!(
-                    "Git will start to track {}. Your files stay as they are.",
-                    dialogs::short(p)
-                ),
+                &format!("Git will start to track {}. Your files stay as they are.", dialogs::short(p)),
                 &["dim-label"],
             ));
             f.body.append(&dialogs::group(&[readme.upcast_ref()]));
         }
-        None => f.body.append(&dialogs::group(&[
-            name.upcast_ref(),
-            row.upcast_ref(),
-            readme.upcast_ref(),
-        ])),
+        None => f.body.append(&dialogs::group(&[name.upcast_ref(), row.upcast_ref(), readme.upcast_ref()])),
     }
     f.yes.set_sensitive(here.is_some());
     let yes = f.yes.clone();

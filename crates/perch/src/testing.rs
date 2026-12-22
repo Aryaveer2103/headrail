@@ -25,14 +25,8 @@ fn walk(w: &gtk::Widget, origin: (f64, f64), out: &mut String) {
         origin = (origin.0 + x, origin.1 + y);
         if let Some(p) = n.surface().and_downcast::<gtk::gdk::Popup>() {
             // The parent surface's own transform was added before.
-            let (px, py) = w
-                .parent()
-                .and_then(|p| p.native())
-                .map_or((0.0, 0.0), |n| n.surface_transform());
-            origin = (
-                origin.0 + f64::from(p.position_x()) - px,
-                origin.1 + f64::from(p.position_y()) - py,
-            );
+            let (px, py) = w.parent().and_then(|p| p.native()).map_or((0.0, 0.0), |n| n.surface_transform());
+            origin = (origin.0 + f64::from(p.position_x()) - px, origin.1 + f64::from(p.position_y()) - py);
         }
     }
     if let Some(b) = w.native().and_then(|n| w.compute_bounds(&n)) {

@@ -79,14 +79,7 @@ pub struct FileRow {
 
 impl FileRow {
     pub fn new(path: RepoPath, kind: Kind) -> Self {
-        Self {
-            path,
-            kind,
-            tick: None,
-            counts: None,
-            warnings: (0, false),
-            done: false,
-        }
+        Self { path, kind, tick: None, counts: None, warnings: (0, false), done: false }
     }
 }
 
@@ -144,25 +137,14 @@ impl FileList {
         let f = find.clone();
         let filter = gtk::CustomFilter::new(move |o| {
             let f = f.borrow();
-            f.is_empty()
-                || read(o).is_some_and(|r| r.path.to_string().to_lowercase().contains(f.as_str()))
+            f.is_empty() || read(o).is_some_and(|r| r.path.to_string().to_lowercase().contains(f.as_str()))
         });
         let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
-        let selection = gtk::SingleSelection::builder()
-            .model(&filtered)
-            .autoselect(false)
-            .can_unselect(true)
-            .build();
-        let list = gtk::ListView::builder()
-            .model(&selection)
-            .css_classes(["files"])
-            .build();
+        let selection = gtk::SingleSelection::builder().model(&filtered).autoselect(false).can_unselect(true).build();
+        let list = gtk::ListView::builder().model(&selection).css_classes(["files"]).build();
         list.update_property(&[gtk::accessible::Property::Label(label)]);
-        let root = gtk::ScrolledWindow::builder()
-            .child(&list)
-            .vexpand(true)
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .build();
+        let root =
+            gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
         let me = Self(Rc::new(Inner {
             root,
             list,
@@ -264,8 +246,7 @@ impl FileList {
                 std::cmp::Ordering::Greater => {
                     // Collect a run of new files and add them at once.
                     let limit = old.as_ref().map(|o| o.borrow::<FileRow>().path.clone());
-                    while let Some(n) = new.next_if(|n| limit.as_ref().is_none_or(|l| n.path < *l))
-                    {
+                    while let Some(n) = new.next_if(|n| limit.as_ref().is_none_or(|l| n.path < *l)) {
                         batch.push(glib::BoxedAnyObject::new(n));
                     }
                     self.store.splice(at, 0, &batch);
@@ -275,15 +256,8 @@ impl FileList {
                 std::cmp::Ordering::Less => {
                     let mut n = 1;
                     let next = new.peek().map(|n| n.path.clone());
-                    while let Some(o) = self
-                        .store
-                        .item(at + n)
-                        .and_downcast::<glib::BoxedAnyObject>()
-                    {
-                        if next
-                            .as_ref()
-                            .is_some_and(|p| o.borrow::<FileRow>().path >= *p)
-                        {
+                    while let Some(o) = self.store.item(at + n).and_downcast::<glib::BoxedAnyObject>() {
+                        if next.as_ref().is_some_and(|p| o.borrow::<FileRow>().path >= *p) {
                             break;
                         }
                         n += 1;
@@ -310,14 +284,9 @@ impl FileList {
     /// Marks a file as selected without calling back.
     pub fn select(&self, p: &RepoPath) -> bool {
         let was = self.quiet.replace(true);
-        let at = (0..self.selection.n_items()).find(|i| {
-            self.selection
-                .item(*i)
-                .and_then(|o| read(&o))
-                .is_some_and(|r| r.path == *p)
-        });
-        self.selection
-            .set_selected(at.unwrap_or(gtk::INVALID_LIST_POSITION));
+        let at = (0..self.selection.n_items())
+            .find(|i| self.selection.item(*i).and_then(|o| read(&o)).is_some_and(|r| r.path == *p));
+        self.selection.set_selected(at.unwrap_or(gtk::INVALID_LIST_POSITION));
         if let Some(at) = at {
             self.list.scroll_to(at, gtk::ListScrollFlags::NONE, None);
         }
@@ -326,23 +295,15 @@ impl FileList {
     }
 
     pub fn first(&self) -> Option<RepoPath> {
-        self.selection
-            .item(0)
-            .and_then(|o| read(&o))
-            .map(|r| r.path)
+        self.selection.item(0).and_then(|o| read(&o)).map(|r| r.path)
     }
 
     /// The next file after `p` for which `want` is true, starting over at the end.
     pub fn next_after(&self, p: &RepoPath, want: impl Fn(&FileRow) -> bool) -> Option<RepoPath> {
-        let rows: Vec<FileRow> = (0..self.selection.n_items())
-            .filter_map(|i| self.selection.item(i).and_then(|o| read(&o)))
-            .collect();
+        let rows: Vec<FileRow> =
+            (0..self.selection.n_items()).filter_map(|i| self.selection.item(i).and_then(|o| read(&o))).collect();
         let at = rows.iter().position(|r| r.path == *p)?;
-        rows[at + 1..]
-            .iter()
-            .chain(&rows[..at])
-            .find(|r| want(r))
-            .map(|r| r.path.clone())
+        rows[at + 1..].iter().chain(&rows[..at]).find(|r| want(r)).map(|r| r.path.clone())
     }
 
     pub fn set_filter(&self, text: &str) {
@@ -370,10 +331,7 @@ fn describe(r: &FileRow) -> String {
         s.push_str(&format!(", {a} added, {d} deleted"));
     }
     if r.warnings.0 > 0 {
-        s.push_str(&format!(
-            ", {}",
-            ui::count(r.warnings.0, "warning", "warnings")
-        ));
+        s.push_str(&format!(", {}", ui::count(r.warnings.0, "warning", "warnings")));
     }
     if r.done {
         s.push_str(", reviewed");
@@ -383,30 +341,16 @@ fn describe(r: &FileRow) -> String {
 
 impl Inner {
     pub fn current(&self) -> Option<RepoPath> {
-        self.selection
-            .selected_item()
-            .and_then(|o| read(&o))
-            .map(|r| r.path)
+        self.selection.selected_item().and_then(|o| read(&o)).map(|r| r.path)
     }
 
     fn row(&self, p: &RepoPath) -> Option<FileRow> {
-        (0..self.store.n_items()).find_map(|i| {
-            self.store
-                .item(i)
-                .and_then(|o| read(&o))
-                .filter(|r| r.path == *p)
-        })
+        (0..self.store.n_items()).find_map(|i| self.store.item(i).and_then(|o| read(&o)).filter(|r| r.path == *p))
     }
 
     fn reload(&self) {
         self.live.borrow_mut().retain(|w| w.strong_count() > 0);
-        let live: Vec<_> = self
-            .live
-            .borrow()
-            .iter()
-            .filter_map(Weak::upgrade)
-            .filter(|w| w.root.is_mapped())
-            .collect();
+        let live: Vec<_> = self.live.borrow().iter().filter_map(Weak::upgrade).filter(|w| w.root.is_mapped()).collect();
         for w in live {
             let p = w.path.borrow().clone();
             if let Some(r) = p.and_then(|p| self.row(&p)) {
@@ -430,22 +374,11 @@ impl Inner {
         w.kind.set_css_classes(&["kind", style]);
         w.kind.set_tooltip_text(Some(word));
         w.warn.set_visible(r.warnings.0 > 0);
-        w.warn.set_css_classes(if r.warnings.1 {
-            &["warning"]
-        } else {
-            &["dim-label"]
-        });
-        w.warn.set_tooltip_text(Some(&ui::count(
-            r.warnings.0,
-            "thing to look at",
-            "things to look at",
-        )));
+        w.warn.set_css_classes(if r.warnings.1 { &["warning"] } else { &["dim-label"] });
+        w.warn.set_tooltip_text(Some(&ui::count(r.warnings.0, "thing to look at", "things to look at")));
         match r.counts {
             Some((a, d)) if a + d > 0 => {
-                w.counts.set_markup(
-                    &format!("<span class=\"a\">+{a}</span> \u{2212}{d}")
-                        .replace(" class=\"a\"", ""),
-                );
+                w.counts.set_markup(&format!("<span class=\"a\">+{a}</span> \u{2212}{d}").replace(" class=\"a\"", ""));
                 w.counts.set_visible(true);
             }
             _ => w.counts.set_visible(false),
@@ -461,10 +394,7 @@ impl Inner {
 
     fn widgets(self: &Rc<Self>) -> Rc<Widgets> {
         let root = ui::row(8);
-        let tick = gtk::CheckButton::builder()
-            .valign(gtk::Align::Center)
-            .focusable(false)
-            .build();
+        let tick = gtk::CheckButton::builder().valign(gtk::Align::Center).focusable(false).build();
         tick.update_property(&[gtk::accessible::Property::Label(self.tick_label)]);
         let texts = ui::column(0);
         texts.set_hexpand(true);
@@ -477,10 +407,7 @@ impl Inner {
         texts.append(&folder);
         let warn = gtk::Image::from_icon_name("dialog-warning-symbolic");
         let counts = ui::label("", &["caption", "dim-label", "numeric"]);
-        let kind = gtk::Label::builder()
-            .css_classes(["kind"])
-            .valign(gtk::Align::Center)
-            .build();
+        let kind = gtk::Label::builder().css_classes(["kind"]).valign(gtk::Align::Center).build();
         root.append(&tick);
         root.append(&texts);
         root.append(&warn);
@@ -518,11 +445,7 @@ impl Inner {
             };
             let p = w.path.borrow().clone();
             if let (Some(p), Some(f)) = (p, v.menu.borrow().as_ref()) {
-                f(
-                    &p,
-                    w.root.upcast_ref(),
-                    gdk::Rectangle::new(x as i32, y as i32, 1, 1),
-                );
+                f(&p, w.root.upcast_ref(), gdk::Rectangle::new(x as i32, y as i32, 1, 1));
             }
         });
         w.root.add_controller(click);

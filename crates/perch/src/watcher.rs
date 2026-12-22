@@ -40,13 +40,8 @@ impl Watcher {
                 }
             }
         };
-        let watcher =
-            RecommendedWatcher::new(on_event, Config::default().with_follow_symlinks(false)).ok();
-        Self(Arc::new(Mutex::new(Inner {
-            partly: watcher.is_none(),
-            watcher,
-            folders: BTreeSet::new(),
-        })))
+        let watcher = RecommendedWatcher::new(on_event, Config::default().with_follow_symlinks(false)).ok();
+        Self(Arc::new(Mutex::new(Inner { partly: watcher.is_none(), watcher, folders: BTreeSet::new() })))
     }
 
     /// Watches exactly these folders. Returns whether new ones were added.
@@ -100,25 +95,18 @@ fn sort(e: &Event) -> Option<Touched> {
         return None;
     }
     if !e.paths.is_empty()
-        && e.paths.iter().all(|p| {
-            p.extension() == Some(OsStr::new("lock"))
-                && p.components().any(|c| c.as_os_str() == ".git")
-        })
+        && e.paths
+            .iter()
+            .all(|p| p.extension() == Some(OsStr::new("lock")) && p.components().any(|c| c.as_os_str() == ".git"))
     {
         return None;
     }
     let came_or_went = matches!(
         e.kind,
-        EventKind::Create(_)
-            | EventKind::Remove(_)
-            | EventKind::Modify(notify::event::ModifyKind::Name(_))
+        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_))
     );
     let folder = came_or_went && e.paths.iter().any(|p| p.is_dir() || !p.exists());
-    Some(if folder {
-        Touched::Folders
-    } else {
-        Touched::Something
-    })
+    Some(if folder { Touched::Folders } else { Touched::Something })
 }
 
 #[cfg(test)]

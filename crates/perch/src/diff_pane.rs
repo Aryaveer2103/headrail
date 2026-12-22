@@ -54,20 +54,14 @@ impl DiffPane {
             .css_classes(["pill"])
             .visible(false)
             .build();
-        let message = adw::StatusPage::builder()
-            .vexpand(true)
-            .child(&load_anyway)
-            .build();
+        let message = adw::StatusPage::builder().vexpand(true).child(&load_anyway).build();
         let images = ui::row(12);
         images.set_homogeneous(true);
         images.add_css_class("images");
         let stack = gtk::Stack::builder().vexpand(true).build();
         stack.add_named(&view.root, Some("diff"));
         stack.add_named(&message, Some("message"));
-        stack.add_named(
-            &gtk::ScrolledWindow::builder().child(&images).build(),
-            Some("images"),
-        );
+        stack.add_named(&gtk::ScrolledWindow::builder().child(&images).build(), Some("images"));
         let root = ui::column(0);
         root.append(&header);
         root.append(&notes);
@@ -112,11 +106,9 @@ impl DiffPane {
 
     fn tell(&self, icon: &str, title: &str, text: &str) {
         self.load_anyway.set_visible(false);
-        self.message
-            .set_icon_name((!icon.is_empty()).then_some(icon));
+        self.message.set_icon_name((!icon.is_empty()).then_some(icon));
         self.message.set_title(&glib::markup_escape_text(title));
-        self.message
-            .set_description(Some(&glib::markup_escape_text(text)));
+        self.message.set_description(Some(&glib::markup_escape_text(text)));
         self.stack.set_visible_child_name("message");
     }
 
@@ -132,14 +124,12 @@ impl DiffPane {
         self.counts.set_text("");
         match d.content {
             Content::Text(t) => {
-                self.counts
-                    .set_text(&format!("+{} \u{2212}{}", t.added(), t.deleted()));
-                self.counts
-                    .update_property(&[gtk::accessible::Property::Label(&format!(
-                        "{} lines added, {} deleted",
-                        t.added(),
-                        t.deleted()
-                    ))]);
+                self.counts.set_text(&format!("+{} \u{2212}{}", t.added(), t.deleted()));
+                self.counts.update_property(&[gtk::accessible::Property::Label(&format!(
+                    "{} lines added, {} deleted",
+                    t.added(),
+                    t.deleted()
+                ))]);
                 self.view.show(
                     &path.file_name(),
                     Arc::new(t),
@@ -163,11 +153,7 @@ impl DiffPane {
             }
             Content::Submodule { old, new } => {
                 let short = |s: &str| {
-                    if s.is_empty() {
-                        "nothing".to_owned()
-                    } else {
-                        s[..s.len().min(7)].to_owned()
-                    }
+                    if s.is_empty() { "nothing".to_owned() } else { s[..s.len().min(7)].to_owned() }
                 };
                 self.tell(
                     "folder-symbolic",
@@ -191,14 +177,10 @@ impl DiffPane {
                     "Its content is the same.",
                 );
             }
-            Content::Same if old_mode == 0 => {
-                self.tell("text-x-generic-symbolic", "This new file is empty", "")
+            Content::Same if old_mode == 0 => self.tell("text-x-generic-symbolic", "This new file is empty", ""),
+            Content::Same => {
+                self.tell("object-select-symbolic", "No visible difference", "The content is the same as before.")
             }
-            Content::Same => self.tell(
-                "object-select-symbolic",
-                "No visible difference",
-                "The content is the same as before.",
-            ),
         }
         self.view.clear();
     }
@@ -210,11 +192,7 @@ impl DiffPane {
         self.counts.set_text("");
         self.shown.replace(Some(path.clone()));
         self.view.clear();
-        self.tell(
-            "dialog-information-symbolic",
-            "This file cannot be shown",
-            &e.message,
-        );
+        self.tell("dialog-information-symbolic", "This file cannot be shown", &e.message);
     }
 
     /// Shows the old and the new picture next to each other.
@@ -225,10 +203,7 @@ impl DiffPane {
         for (title, t) in [("Before", old), ("After", new)] {
             let Some(t) = t else { continue };
             let b = ui::column(6);
-            let head = ui::label(
-                &format!("{title}, {} \u{00d7} {}", t.width(), t.height()),
-                &["caption", "dim-label"],
-            );
+            let head = ui::label(&format!("{title}, {} \u{00d7} {}", t.width(), t.height()), &["caption", "dim-label"]);
             head.set_halign(gtk::Align::Center);
             let p = gtk::Picture::builder()
                 .paintable(&t)

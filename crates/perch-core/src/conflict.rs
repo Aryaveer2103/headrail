@@ -37,11 +37,7 @@ impl Side {
 
 impl Repo {
     pub fn sides(&self) -> Sides {
-        let read = |n: &str| {
-            std::fs::read_to_string(self.git_dir().join(n))
-                .ok()
-                .map(|s| s.trim().to_owned())
-        };
+        let read = |n: &str| std::fs::read_to_string(self.git_dir().join(n)).ok().map(|s| s.trim().to_owned());
         let name = |id: Option<String>| -> Option<String> {
             let id = id?;
             let o = self
@@ -60,15 +56,8 @@ impl Repo {
             Some(o.text()).filter(|s| !s.is_empty())
         };
         let here = {
-            let o = self
-                .git()
-                .quiet(["symbolic-ref", "--quiet", "--short", "HEAD"])
-                .output()
-                .ok();
-            o.filter(|o| o.ok()).map_or_else(
-                || "your version".to_owned(),
-                |o| format!("{} (yours)", o.text()),
-            )
+            let o = self.git().quiet(["symbolic-ref", "--quiet", "--short", "HEAD"]).output().ok();
+            o.filter(|o| o.ok()).map_or_else(|| "your version".to_owned(), |o| format!("{} (yours)", o.text()))
         };
         match self.operation() {
             // While rebasing, git swaps the two sides.
@@ -79,38 +68,19 @@ impl Repo {
             },
             Some(Operation::Merge) => Sides {
                 first: here,
-                second: name(read("MERGE_HEAD")).map_or("the other branch (theirs)".into(), |n| {
-                    format!("{n} (theirs)")
-                }),
+                second: name(read("MERGE_HEAD"))
+                    .map_or("the other branch (theirs)".into(), |n| format!("{n} (theirs)")),
             },
-            Some(Operation::CherryPick) => Sides {
-                first: here,
-                second: "the copied commit".into(),
-            },
-            Some(Operation::Revert) => Sides {
-                first: here,
-                second: "the version before that commit".into(),
-            },
-            _ => Sides {
-                first: here,
-                second: "the stashed version".into(),
-            },
+            Some(Operation::CherryPick) => Sides { first: here, second: "the copied commit".into() },
+            Some(Operation::Revert) => Sides { first: here, second: "the version before that commit".into() },
+            _ => Sides { first: here, second: "the stashed version".into() },
         }
     }
 
     /// Takes one side for a whole file and marks the conflict as solved.
-    pub fn choose_side(
-        &self,
-        f: &FileChange,
-        side: Side,
-        cache: &IdCache,
-        cancel: &Cancel,
-    ) -> Result<Point> {
+    pub fn choose_side(&self, f: &FileChange, side: Side, cache: &IdCache, cancel: &Cancel) -> Result<Point> {
         let Change::Conflicted(c) = f.change else {
-            return Err(Error::new(
-                Kind::ChangedMeanwhile,
-                "This file has no conflict any more.",
-            ));
+            return Err(Error::new(Kind::ChangedMeanwhile, "This file has no conflict any more."));
         };
         let (point, scan) = self.save_recovery(
             &format!("Before choosing a version of {}", f.path.file_name()),
@@ -122,11 +92,7 @@ impl Repo {
             files::remove(self.root(), &f.path, scan.stats.get(&f.path))?;
         } else {
             files::expect_unchanged(self.root(), &f.path, scan.stats.get(&f.path))?;
-            let stage = if side == Side::First {
-                "--stage=2"
-            } else {
-                "--stage=3"
-            };
+            let stage = if side == Side::First { "--stage=2" } else { "--stage=3" };
             self.git()
                 .quiet(["checkout-index", "--force", stage, "-z", "--stdin"])
                 .stdin(nul_list([&f.path]))
@@ -170,10 +136,7 @@ impl Repo {
     pub fn continue_operation(&self, cancel: &Cancel, on_line: OnLine<'_>) -> Result<bool> {
         let s = self.status(cancel)?;
         if s.conflicts() > 0 {
-            return Err(Error::new(
-                Kind::Conflict,
-                "Some files still have conflicts.",
-            ));
+            return Err(Error::new(Kind::Conflict, "Some files still have conflicts."));
         }
         // Edits made while solving belong to the result.
         let edited: Vec<_> = s
@@ -219,8 +182,7 @@ impl Repo {
                 return Err(Error::unsupported("There is no merge to stop."));
             }
         };
-        let (point, _) =
-            self.save_recovery(&format!("Before stopping the {name}"), &[], cache, cancel)?;
+        let (point, _) = self.save_recovery(&format!("Before stopping the {name}"), &[], cache, cancel)?;
         self.git().user([name, "--abort"]).checked()?;
         Ok(point)
     }

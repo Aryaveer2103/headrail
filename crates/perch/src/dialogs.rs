@@ -20,11 +20,7 @@ pub async fn confirm(app: &App, title: &str, body: &str, yes: &str, tone: Tone) 
     d.add_responses(&[("no", "Cancel"), ("yes", yes)]);
     d.set_response_appearance(
         "yes",
-        if tone == Tone::Danger {
-            adw::ResponseAppearance::Destructive
-        } else {
-            adw::ResponseAppearance::Suggested
-        },
+        if tone == Tone::Danger { adw::ResponseAppearance::Destructive } else { adw::ResponseAppearance::Suggested },
     );
     d.set_default_response(Some(if tone == Tone::Danger { "no" } else { "yes" }));
     d.set_close_response("no");
@@ -87,10 +83,7 @@ pub async fn show_error(app: &App, e: &Error) {
             .max_content_height(260)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .build();
-        let x = gtk::Expander::builder()
-            .label("What git said")
-            .child(&scroll)
-            .build();
+        let x = gtk::Expander::builder().label("What git said").child(&scroll).build();
         d.set_extra_child(Some(&x));
         d.add_response("copy", "Copy details");
     }
@@ -116,15 +109,9 @@ impl Form {
         let body = ui::column(12);
         body.add_css_class("form");
         let problem = Problem::new();
-        let yes = gtk::Button::builder()
-            .label(yes)
-            .css_classes(["suggested-action"])
-            .build();
+        let yes = gtk::Button::builder().label(yes).css_classes(["suggested-action"]).build();
         let no = gtk::Button::with_label("Cancel");
-        let head = adw::HeaderBar::builder()
-            .show_start_title_buttons(false)
-            .show_end_title_buttons(false)
-            .build();
+        let head = adw::HeaderBar::builder().show_start_title_buttons(false).show_end_title_buttons(false).build();
         head.pack_start(&no);
         head.pack_end(&yes);
         let view = adw::ToolbarView::new();
@@ -134,12 +121,7 @@ impl Form {
         all.append(&problem.root);
         all.set_margin_bottom(18);
         view.set_content(Some(&all));
-        let dialog = adw::Dialog::builder()
-            .title(title)
-            .content_width(460)
-            .child(&view)
-            .default_widget(&yes)
-            .build();
+        let dialog = adw::Dialog::builder().title(title).content_width(460).child(&view).default_widget(&yes).build();
         no.connect_clicked(glib::clone!(
             #[weak]
             dialog,
@@ -147,12 +129,7 @@ impl Form {
                 dialog.close();
             }
         ));
-        Self {
-            dialog,
-            body,
-            yes,
-            problem,
-        }
+        Self { dialog, body, yes, problem }
     }
 }
 
@@ -169,22 +146,14 @@ impl Problem {
     fn new() -> Self {
         let label = ui::text("", &["error"]);
         let details = git_output("");
-        let more = gtk::Expander::builder()
-            .label("What git said")
-            .child(&details)
-            .build();
+        let more = gtk::Expander::builder().label("What git said").child(&details).build();
         let root = ui::column(6);
         root.set_margin_start(18);
         root.set_margin_end(18);
         root.set_visible(false);
         root.append(&label);
         root.append(&more);
-        Self {
-            root,
-            label,
-            more,
-            details,
-        }
+        Self { root, label, more, details }
     }
 
     pub fn say(&self, text: &str) {
@@ -218,29 +187,14 @@ pub fn group(rows: &[&gtk::Widget]) -> adw::PreferencesGroup {
 }
 
 pub fn entry(title: &str, text: &str) -> adw::EntryRow {
-    adw::EntryRow::builder()
-        .title(title)
-        .text(text)
-        .activates_default(true)
-        .build()
+    adw::EntryRow::builder().title(title).text(text).activates_default(true).build()
 }
 
 /// A row that shows a folder and lets the user choose another one.
-pub fn folder_row(
-    app: &Rc<App>,
-    title: &str,
-    start: &Path,
-) -> (adw::ActionRow, Rc<std::cell::RefCell<PathBuf>>) {
+pub fn folder_row(app: &Rc<App>, title: &str, start: &Path) -> (adw::ActionRow, Rc<std::cell::RefCell<PathBuf>>) {
     let at = Rc::new(std::cell::RefCell::new(start.to_owned()));
-    let row = adw::ActionRow::builder()
-        .title(title)
-        .subtitle(short(start))
-        .use_markup(false)
-        .build();
-    let b = gtk::Button::builder()
-        .label("Choose\u{2026}")
-        .valign(gtk::Align::Center)
-        .build();
+    let row = adw::ActionRow::builder().title(title).subtitle(short(start)).use_markup(false).build();
+    let b = gtk::Button::builder().label("Choose\u{2026}").valign(gtk::Align::Center).build();
     row.add_suffix(&b);
     let (a, r) = (at.clone(), row.clone());
     b.connect_clicked(glib::clone!(
@@ -265,10 +219,7 @@ pub async fn pick_folder(app: &App, title: &str, start: Option<&Path>) -> Option
     if let Some(s) = start {
         d.set_initial_folder(Some(&gio::File::for_path(s)));
     }
-    d.select_folder_future(Some(&app.window))
-        .await
-        .ok()
-        .and_then(|f| f.path())
+    d.select_folder_future(Some(&app.window)).await.ok().and_then(|f| f.path())
 }
 
 /// `/home/me/code` as `~/code`.
@@ -284,20 +235,17 @@ pub fn short(p: &Path) -> String {
 pub async fn identity(app: &Rc<App>) -> bool {
     let Some(s) = app.session() else { return false };
     let repo = s.repo.clone();
-    let (name, email) = ui::blocking(move || Ok(repo.identity()))
-        .await
-        .unwrap_or_default();
+    let (name, email) = ui::blocking(move || Ok(repo.identity())).await.unwrap_or_default();
     let f = Form::new("Who is making these commits?", "Save");
-    f.body.append(&ui::text("Git writes a name and an email address into every commit. Everyone who can see the repo can see them.", &["dim-label"]));
+    f.body.append(&ui::text(
+        "Git writes a name and an email address into every commit. Everyone who can see the repo can see them.",
+        &["dim-label"],
+    ));
     let n = entry("Your name", &name.unwrap_or_default());
     let e = entry("Email address", &email.unwrap_or_default());
     e.set_input_purpose(gtk::InputPurpose::Email);
-    let all = adw::SwitchRow::builder()
-        .title("Use for all my repos")
-        .active(true)
-        .build();
-    f.body
-        .append(&group(&[n.upcast_ref(), e.upcast_ref(), all.upcast_ref()]));
+    let all = adw::SwitchRow::builder().title("Use for all my repos").active(true).build();
+    f.body.append(&group(&[n.upcast_ref(), e.upcast_ref(), all.upcast_ref()]));
     let (tx, rx) = async_channel::bounded(1);
     let t = tx.clone();
     f.dialog.connect_closed(move |_| {
@@ -306,11 +254,7 @@ pub async fn identity(app: &Rc<App>) -> bool {
     let problem = f.problem.clone();
     f.yes.connect_clicked(move |_| {
         let (repo, tx, problem) = (s.repo.clone(), tx.clone(), problem.clone());
-        let (n, e, all) = (
-            n.text().trim().to_owned(),
-            e.text().trim().to_owned(),
-            all.is_active(),
-        );
+        let (n, e, all) = (n.text().trim().to_owned(), e.text().trim().to_owned(), all.is_active());
         ui::spawn(async move {
             match ui::blocking(move || repo.set_identity(&n, &e, all)).await {
                 Ok(()) => drop(tx.try_send(true)),
@@ -337,11 +281,7 @@ pub struct Question<'a> {
 }
 
 /// `check` returns a problem to show, if any.
-pub async fn ask_text(
-    app: &App,
-    q: Question<'_>,
-    check: impl Fn(&str) -> Option<String> + 'static,
-) -> Option<String> {
+pub async fn ask_text(app: &App, q: Question<'_>, check: impl Fn(&str) -> Option<String> + 'static) -> Option<String> {
     let f = Form::new(q.title, q.yes);
     if !q.hint.is_empty() {
         f.body.append(&ui::text(q.hint, &["dim-label"]));
@@ -355,11 +295,7 @@ pub async fn ask_text(
     let test = move |r: &adw::EntryRow| {
         let text = r.text();
         let p = check(text.trim());
-        problem.say(if text.trim().is_empty() {
-            ""
-        } else {
-            p.as_deref().unwrap_or("")
-        });
+        problem.say(if text.trim().is_empty() { "" } else { p.as_deref().unwrap_or("") });
         button.set_sensitive(p.is_none() && !text.trim().is_empty());
     };
     test(&row);
@@ -368,8 +304,7 @@ pub async fn ask_text(
     let t = tx.clone();
     f.dialog.connect_closed(move |_| drop(t.try_send(None)));
     let r = row.clone();
-    f.yes
-        .connect_clicked(move |_| drop(tx.try_send(Some(r.text().trim().to_owned()))));
+    f.yes.connect_clicked(move |_| drop(tx.try_send(Some(r.text().trim().to_owned()))));
     f.dialog.present(Some(&app.window));
     row.grab_focus();
     let answer = rx.recv().await.ok().flatten();

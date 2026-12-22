@@ -26,10 +26,7 @@ pub struct ReviewFile {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Source {
     /// Compared with a checkpoint, byte for byte.
-    Point {
-        old: Option<Entry>,
-        new: Option<Entry>,
-    },
+    Point { old: Option<Entry>, new: Option<Entry> },
     /// Compared with the last commit.
     Commit(FileChange),
 }
@@ -54,11 +51,7 @@ const SUMMARY_LIMIT: usize = 2 * 1024 * 1024;
 
 impl ReviewFile {
     pub fn from_status(f: &FileChange) -> Self {
-        Self {
-            path: f.path.clone(),
-            change: f.change,
-            source: Source::Commit(f.clone()),
-        }
+        Self { path: f.path.clone(), change: f.change, source: Source::Commit(f.clone()) }
     }
 
     pub fn status(&self) -> Option<&FileChange> {
@@ -91,22 +84,13 @@ fn mark(parts: &[&[u8]]) -> String {
 pub fn block_marks(d: &Diff) -> Vec<String> {
     let mode = format!("{:o} {:o}", d.old_mode, d.new_mode);
     let Content::Text(t) = &d.content else {
-        return vec![mark(&[
-            b"file",
-            mode.as_bytes(),
-            format!("{:?}", d.content).as_bytes(),
-        ])];
+        return vec![mark(&[b"file", mode.as_bytes(), format!("{:?}", d.content).as_bytes()])];
     };
-    let mut v: Vec<String> = t
-        .hunks
-        .iter()
-        .map(|h| block_mark(t, h.lines.clone()))
-        .collect();
+    let mut v: Vec<String> = t.hunks.iter().map(|h| block_mark(t, h.lines.clone())).collect();
     // Equal blocks get their number and their count, so that reading one of two
     // never marks a third one that appears later.
     let mut count: HashMap<String, usize> = HashMap::new();
-    v.iter()
-        .for_each(|m| *count.entry(m.clone()).or_default() += 1);
+    v.iter().for_each(|m| *count.entry(m.clone()).or_default() += 1);
     let mut seen: HashMap<String, usize> = HashMap::new();
     for m in &mut v {
         let all = count[m.as_str()];
@@ -140,19 +124,10 @@ fn block_mark(t: &TextDiff, lines: std::ops::Range<usize>) -> String {
 impl Repo {
     /// Everything that is different from a checkpoint, also after new commits
     /// or on another branch.
-    pub fn changed_since(
-        &self,
-        point: &Point,
-        cache: &IdCache,
-        cancel: &Cancel,
-    ) -> Result<Vec<ReviewFile>> {
+    pub fn changed_since(&self, point: &Point, cache: &IdCache, cancel: &Cancel) -> Result<Vec<ReviewFile>> {
         let then = self.entries_of(&point.tree)?;
         // Files from the checkpoint count even if they are ignored by now.
-        let known: Vec<RepoPath> = then
-            .iter()
-            .filter(|(_, e)| e.mode != 0o160000)
-            .map(|(p, _)| p.clone())
-            .collect();
+        let known: Vec<RepoPath> = then.iter().filter(|(_, e)| e.mode != 0o160000).map(|(p, _)| p.clone()).collect();
         let now = self.scan(cache, &known, cancel)?;
         let mut v = Vec::new();
         for (p, new) in &now.entries {
@@ -169,10 +144,7 @@ impl Repo {
             v.push(ReviewFile {
                 path: p.clone(),
                 change,
-                source: Source::Point {
-                    old: old.cloned(),
-                    new: Some(new.clone()),
-                },
+                source: Source::Point { old: old.cloned(), new: Some(new.clone()) },
             });
         }
         for (p, old) in &then {
@@ -180,10 +152,7 @@ impl Repo {
                 v.push(ReviewFile {
                     path: p.clone(),
                     change: Change::Deleted,
-                    source: Source::Point {
-                        old: Some(old.clone()),
-                        new: None,
-                    },
+                    source: Source::Point { old: Some(old.clone()), new: None },
                 });
             }
         }
@@ -203,10 +172,7 @@ impl Repo {
         };
         if d.old_mode == 0o160000 || d.new_mode == 0o160000 {
             let id = |e: &Option<Entry>| e.as_ref().map(|e| e.oid.clone()).unwrap_or_default();
-            d.content = Content::Submodule {
-                old: id(old),
-                new: id(new),
-            };
+            d.content = Content::Submodule { old: id(old), new: id(new) };
             return Ok(d);
         }
         let before = match old {
@@ -221,14 +187,11 @@ impl Repo {
             None => Vec::new(),
             Some(e) => {
                 let at = |r: std::io::Result<Vec<u8>>| {
-                    r.map_err(|e| {
-                        Error::io(&format!("\u{201c}{}\u{201d} could not be read", f.path), &e)
-                    })
+                    r.map_err(|e| Error::io(&format!("\u{201c}{}\u{201d} could not be read", f.path), &e))
                 };
                 if e.mode == 0o120000 {
                     use std::os::unix::ffi::OsStringExt;
-                    at(std::fs::read_link(f.path.on_disk(self.root()))
-                        .map(|t| t.into_os_string().into_vec()))?
+                    at(std::fs::read_link(f.path.on_disk(self.root())).map(|t| t.into_os_string().into_vec()))?
                 } else {
                     let mut b = Vec::new();
                     at(files::open_file(self.root(), &f.path)
@@ -245,12 +208,7 @@ impl Repo {
     }
 
     /// Counts, warnings and marks for each file, reading only what changed.
-    pub fn summaries(
-        &self,
-        list: &[ReviewFile],
-        cache: &mut SummaryCache,
-        cancel: &Cancel,
-    ) -> Result<Vec<Summary>> {
+    pub fn summaries(&self, list: &[ReviewFile], cache: &mut SummaryCache, cancel: &Cancel) -> Result<Vec<Summary>> {
         let mut old = std::mem::take(&mut cache.0);
         let mut out = Vec::with_capacity(list.len());
         for f in list {
@@ -267,12 +225,8 @@ impl Repo {
     }
 
     fn summary(&self, f: &ReviewFile, sig: &str, cancel: &Cancel) -> Result<Summary> {
-        let whole = |warnings| Summary {
-            added: 0,
-            deleted: 0,
-            warnings,
-            blocks: vec![mark(&[b"whole", sig.as_bytes()])],
-        };
+        let whole =
+            |warnings| Summary { added: 0, deleted: 0, warnings, blocks: vec![mark(&[b"whole", sig.as_bytes()])] };
         let d = match self.review_diff(f, SUMMARY_LIMIT, cancel) {
             Ok(d) => d,
             Err(e) if e.kind == crate::Kind::Cancelled => return Err(e),
@@ -321,9 +275,7 @@ fn key(p: &RepoPath) -> String {
 impl Reviewed {
     /// Loads the marks for a repo. A damaged file counts as nothing reviewed.
     pub fn load(state_dir: &Path, repo: &Repo) -> Self {
-        let file = state_dir
-            .join("reviewed")
-            .join(format!("{}.json", repo.id()));
+        let file = state_dir.join("reviewed").join(format!("{}.json", repo.id()));
         let marks = std::fs::read(&file)
             .ok()
             .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
@@ -338,11 +290,7 @@ impl Reviewed {
         let dir = self.file.parent().expect("the path has a folder");
         std::fs::create_dir_all(dir).map_err(err)?;
         let mut t = tempfile::NamedTempFile::new_in(dir).map_err(err)?;
-        let json = serde_json::to_vec(&Saved {
-            version: 1,
-            files: self.marks.clone(),
-        })
-        .map_err(|e| err(e.into()))?;
+        let json = serde_json::to_vec(&Saved { version: 1, files: self.marks.clone() }).map_err(|e| err(e.into()))?;
         t.write_all(&json).map_err(err)?;
         t.persist(&self.file).map_err(|e| err(e.error))?;
         Ok(())

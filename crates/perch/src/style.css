@@ -14,7 +14,13 @@
 .top .segment > button { border-radius: 0; padding: 4px 14px; }
 .top menubutton.segment { padding: 0; }
 .top .segment .caption { color: var(--quiet); }
+.top .narrow { padding: 0; }
+.top .narrow > button { padding: 4px 8px; }
+.wants-you image, .wants-you .heading { color: var(--accent-color); }
+.stash-bar { border-radius: 0; border-top: 1px solid var(--line); padding: 7px 12px; font-weight: normal; }
 .top separator { margin: 10px 0; }
+
+.dim-label { opacity: 0.68; }
 
 /* Left side */
 .side { background: var(--sidebar-bg-color); }

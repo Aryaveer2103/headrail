@@ -7,19 +7,10 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 
 impl TestRepo {
     pub fn checkpoint(&self) -> Point {
-        self.repo()
-            .save_point(
-                PointKind::Checkpoint,
-                "before the agent",
-                &self.cache,
-                &Cancel::new(),
-            )
-            .unwrap()
+        self.repo().save_point(PointKind::Checkpoint, "before the agent", &self.cache, &Cancel::new()).unwrap()
     }
     pub fn restore(&self, p: &Point) -> perch_core::snapshot::Restored {
-        self.repo()
-            .restore(p, None, &self.cache, &Cancel::new())
-            .unwrap()
+        self.repo().restore(p, None, &self.cache, &Cancel::new()).unwrap()
     }
     fn git_state(&self) -> String {
         [
@@ -88,10 +79,7 @@ fn a_checkpoint_changes_nothing_and_brings_everything_back() {
     assert_eq!(t.everything(), want);
     assert!(!t.path("agent").exists(), "empty folders are removed");
     assert!(r.skipped.is_empty());
-    assert_eq!(
-        t.git(&["for-each-ref", "refs/heads"]),
-        git.lines().next().unwrap()
-    );
+    assert_eq!(t.git(&["for-each-ref", "refs/heads"]), git.lines().next().unwrap());
 
     // And the restore itself can be undone.
     t.restore(&r.recovery);
@@ -113,17 +101,10 @@ fn works_before_the_first_commit_and_in_an_empty_folder() {
 
 #[test]
 fn line_endings_survive_every_setting() {
-    for (key, value) in [
-        ("core.autocrlf", "true"),
-        ("core.autocrlf", "input"),
-        ("core.eol", "crlf"),
-    ] {
+    for (key, value) in [("core.autocrlf", "true"), ("core.autocrlf", "input"), ("core.eol", "crlf")] {
         let t = TestRepo::empty();
         t.git(&["config", key, value]);
-        t.write(
-            ".gitattributes",
-            "*.crlf text eol=crlf\n*.id ident\n*.u16 working-tree-encoding=UTF-16LE\n",
-        );
+        t.write(".gitattributes", "*.crlf text eol=crlf\n*.id ident\n*.u16 working-tree-encoding=UTF-16LE\n");
         t.write("a.crlf", "1\r\n2\r\n");
         t.write("b", "1\r\n2\n");
         t.write("c.id", "$Id$\n");
@@ -147,17 +128,8 @@ fn only_the_chosen_file_is_restored() {
     t.write("keep", "agent\n");
     t.write("added", "agent\n");
     let r = t.repo();
-    r.restore(
-        &p,
-        Some(&["mod".into(), "added".into()]),
-        &t.cache,
-        &Cancel::new(),
-    )
-    .unwrap();
-    assert_eq!(
-        (t.read("mod"), t.read("keep")),
-        ("2\n".into(), "agent\n".into())
-    );
+    r.restore(&p, Some(&["mod".into(), "added".into()]), &t.cache, &Cancel::new()).unwrap();
+    assert_eq!((t.read("mod"), t.read("keep")), ("2\n".into(), "agent\n".into()));
     assert!(!t.path("added").exists());
 }
 
@@ -173,10 +145,7 @@ fn a_symlink_swap_cannot_make_us_write_outside() {
         symlink(&outside, t.path(d)).unwrap();
     }
     t.restore(&p);
-    assert_eq!(
-        std::fs::read_to_string(outside.join("f")).unwrap(),
-        "precious\n"
-    );
+    assert_eq!(std::fs::read_to_string(outside.join("f")).unwrap(), "precious\n");
     assert!(t.path("d").symlink_metadata().unwrap().is_dir());
     assert_eq!(t.read("e/f"), "mine\n");
 }
@@ -207,11 +176,7 @@ fn changed_ignore_rules_never_delete_or_overwrite_unsaved_files() {
     t.write("notes", "agent\n");
     t.git(&["rm", "-q", "--cached", "notes"]);
     let r = t.restore(&p);
-    assert_eq!(
-        t.read("secret.env"),
-        "KEY=1\n",
-        "it was there before the checkpoint"
-    );
+    assert_eq!(t.read("secret.env"), "KEY=1\n", "it was there before the checkpoint");
     assert_eq!(t.read("notes"), "n\n");
     // The agent's version was saved although it was ignored.
     let saved = t.git(&["show", &format!("{}:notes", r.recovery.commit)]);
@@ -243,11 +208,7 @@ fn points_survive_gc_and_belong_to_one_worktree() {
     t.restore(&p);
     assert_eq!(t.read("untracked/x y"), "u\n");
     let index = p.meta.index.clone().unwrap();
-    assert_eq!(
-        t.git(&["show", &format!("{index}:0/staged")]),
-        "s1",
-        "staged content is kept too"
-    );
+    assert_eq!(t.git(&["show", &format!("{index}:0/staged")]), "s1", "staged content is kept too");
     t.repo().delete_point(&p).unwrap();
     assert!(!t.repo().points().unwrap().contains(&p));
 }
@@ -266,14 +227,7 @@ fn conflicted_files_are_saved_with_all_versions() {
     let p = t.checkpoint();
     let i = p.meta.index.clone().unwrap();
     let show = |s: &str| t.git(&["show", s]);
-    assert_eq!(
-        [
-            show(&format!("{i}:1/f")),
-            show(&format!("{i}:2/f")),
-            show(&format!("{i}:3/f"))
-        ],
-        ["1", "3", "2"]
-    );
+    assert_eq!([show(&format!("{i}:1/f")), show(&format!("{i}:2/f")), show(&format!("{i}:3/f"))], ["1", "3", "2"]);
     t.git(&["merge", "--abort"]);
     t.restore(&p);
     assert_eq!(t.read("f"), "half resolved\n");
@@ -286,10 +240,7 @@ fn an_unreadable_file_stops_a_recovery_but_not_a_checkpoint() {
     std::fs::set_permissions(t.path("locked"), std::fs::Permissions::from_mode(0o000)).unwrap();
     let p = t.checkpoint();
     assert_eq!(p.meta.not_saved, ["locked"]);
-    let e = t
-        .repo()
-        .discard_files(&[t.file("locked")], &t.cache, &Cancel::new())
-        .unwrap_err();
+    let e = t.repo().discard_files(&[t.file("locked")], &t.cache, &Cancel::new()).unwrap_err();
     assert_eq!(e.kind, Kind::RecoveryFailed);
     assert!(t.path("locked").exists());
 }
@@ -304,23 +255,17 @@ fn if_the_recovery_point_cannot_be_saved_nothing_happens() {
     let objects = t.path(".git/objects");
     let set = |m| {
         for d in std::fs::read_dir(&objects).unwrap() {
-            std::fs::set_permissions(d.unwrap().path(), std::fs::Permissions::from_mode(m))
-                .unwrap();
+            std::fs::set_permissions(d.unwrap().path(), std::fs::Permissions::from_mode(m)).unwrap();
         }
         std::fs::set_permissions(&objects, std::fs::Permissions::from_mode(m)).unwrap();
     };
     set(0o555);
     let r = t.repo();
     let a = r.restore(&p, None, &t.cache, &Cancel::new()).unwrap_err();
-    let b = r
-        .discard_files(&[t.file("mod")], &t.cache, &Cancel::new())
-        .unwrap_err();
+    let b = r.discard_files(&[t.file("mod")], &t.cache, &Cancel::new()).unwrap_err();
     let after = t.everything();
     set(0o755);
-    assert_eq!(
-        (a.kind, b.kind),
-        (Kind::RecoveryFailed, Kind::RecoveryFailed)
-    );
+    assert_eq!((a.kind, b.kind), (Kind::RecoveryFailed, Kind::RecoveryFailed));
     assert_eq!(after, before);
 }
 
@@ -332,10 +277,7 @@ fn a_cancelled_restore_changes_nothing_when_early() {
     let before = t.everything();
     let c = Cancel::new();
     c.cancel();
-    assert_eq!(
-        t.repo().restore(&p, None, &t.cache, &c).unwrap_err().kind,
-        Kind::Cancelled
-    );
+    assert_eq!(t.repo().restore(&p, None, &t.cache, &c).unwrap_err().kind, Kind::Cancelled);
     assert_eq!(t.everything(), before);
 }
 
@@ -352,12 +294,7 @@ fn a_crash_halfway_loses_nothing() {
         t.write("agent", "new\n");
         let wild = t.everything();
         let o = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "snapshot::crash_child",
-                "--exact",
-                "--ignored",
-                "--test-threads=1",
-            ])
+            .args(["snapshot::crash_child", "--exact", "--ignored", "--test-threads=1"])
             .env("PERCH_TEST_CRASH_AFTER", after.to_string())
             .env("PERCH_TEST_REPO", &t.root)
             .output()
@@ -367,16 +304,10 @@ fn a_crash_halfway_loses_nothing() {
         assert_ne!(now, wild);
         // Each file is either the old or the new version, never half of one.
         for (path, content) in &now {
-            assert!(
-                Some(content) == wild.get(path) || Some(content) == want.get(path),
-                "{path:?}"
-            );
+            assert!(Some(content) == wild.get(path) || Some(content) == want.get(path), "{path:?}");
         }
         let points = t.repo().points().unwrap();
-        let recovery = points
-            .iter()
-            .find(|p| p.meta.kind == PointKind::Recovery)
-            .unwrap();
+        let recovery = points.iter().find(|p| p.meta.kind == PointKind::Recovery).unwrap();
         t.restore(recovery);
         assert_eq!(t.everything(), wild);
         t.restore(&p);
@@ -392,8 +323,7 @@ fn crash_child() {
     };
     let r = perch_core::Repo::open_ready(root.as_ref()).unwrap();
     let points = r.points().unwrap();
-    r.restore(&points[0], None, &Default::default(), &Cancel::new())
-        .unwrap();
+    r.restore(&points[0], None, &Default::default(), &Cancel::new()).unwrap();
 }
 
 /// The content comes from git-lfs itself, if it is installed.
@@ -404,18 +334,12 @@ fn lfs_files_come_back_without_being_copied_into_git() {
         eprintln!("git-lfs is missing, test skipped");
         return;
     }
-    t.write(
-        ".gitattributes",
-        "*.bin filter=lfs diff=lfs merge=lfs -text\n",
-    );
+    t.write(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n");
     let big = "0123456789".repeat(100_000);
     t.write("a.bin", &big);
     t.commit_all("lfs");
     let p = t.checkpoint();
-    assert!(
-        t.git(&["cat-file", "-p", &format!("{}:a.bin", p.commit)])
-            .starts_with("version https://git-lfs")
-    );
+    assert!(t.git(&["cat-file", "-p", &format!("{}:a.bin", p.commit)]).starts_with("version https://git-lfs"));
     t.write("a.bin", "agent broke it");
     let r = t.restore(&p);
     assert_eq!(t.read("a.bin"), big);

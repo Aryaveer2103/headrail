@@ -63,10 +63,7 @@ pub struct Looker<'a> {
 
 impl<'a> Looker<'a> {
     pub fn new(root: &'a Path) -> Self {
-        Self {
-            root,
-            dirs: HashMap::new(),
-        }
+        Self { root, dirs: HashMap::new() }
     }
 
     fn real_dir(&mut self, dir: &[u8]) -> bool {
@@ -76,13 +73,9 @@ impl<'a> Looker<'a> {
         if let Some(known) = self.dirs.get(dir) {
             return *known;
         }
-        let parent = dir
-            .iter()
-            .rposition(|b| *b == b'/')
-            .map_or(&b""[..], |i| &dir[..i]);
+        let parent = dir.iter().rposition(|b| *b == b'/').map_or(&b""[..], |i| &dir[..i]);
         let ok = self.real_dir(parent)
-            && fs::symlink_metadata(self.root.join(std::ffi::OsStr::from_bytes(dir)))
-                .is_ok_and(|m| m.is_dir());
+            && fs::symlink_metadata(self.root.join(std::ffi::OsStr::from_bytes(dir))).is_ok_and(|m| m.is_dir());
         self.dirs.insert(dir.to_owned(), ok);
         ok
     }
@@ -97,13 +90,8 @@ impl<'a> Looker<'a> {
         }
         match fs::symlink_metadata(p.on_disk(self.root)) {
             Ok(m) => Ok(Some(Stat::of(&m))),
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-                Ok(None)
-            }
-            Err(e) => Err(Error::io(
-                &format!("\u{201c}{p}\u{201d} could not be read"),
-                &e,
-            )),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
+            Err(e) => Err(Error::io(&format!("\u{201c}{p}\u{201d} could not be read"), &e)),
         }
     }
 }
@@ -114,10 +102,7 @@ pub fn stat(root: &Path, p: &RepoPath) -> Result<Option<Stat>> {
 
 /// Opens a regular file for reading and never a symlink or a pipe.
 pub fn open_file(root: &Path, p: &RepoPath) -> std::io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(p.on_disk(root))
+    OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p.on_disk(root))
 }
 
 /// Stops if the file is not what it was when we saved it.
@@ -179,18 +164,10 @@ impl Replacement {
         make_parents(root, path)?;
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let target = path.on_disk(root);
-        let name = format!(
-            ".perch-{}-{}.tmp",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
+        let name = format!(".perch-{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let temp = target.with_file_name(name);
         let exec = git_mode == 0o100755;
-        let open = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(if exec { 0o777 } else { 0o666 })
-            .open(&temp);
+        let open = OpenOptions::new().write(true).create_new(true).mode(if exec { 0o777 } else { 0o666 }).open(&temp);
         let file = io_at(path, open)?;
         // Keep unusual permissions, unless the executable bit must change.
         if let Ok(m) = fs::symlink_metadata(&target)
@@ -199,12 +176,7 @@ impl Replacement {
         {
             let _ = file.set_permissions(Permissions::from_mode(m.mode() & 0o777));
         }
-        Ok(Self {
-            root: root.to_owned(),
-            path: path.clone(),
-            temp,
-            file: Some(file),
-        })
+        Ok(Self { root: root.to_owned(), path: path.clone(), temp, file: Some(file) })
     }
 
     pub fn write(&mut self, data: &[u8]) -> Result<()> {
@@ -218,25 +190,16 @@ impl Replacement {
             io_at(&self.path, f.sync_data())?;
         }
         expect_unchanged(&self.root, &self.path, saved)?;
-        io_at(
-            &self.path,
-            fs::rename(&self.temp, self.path.on_disk(&self.root)),
-        )
+        io_at(&self.path, fs::rename(&self.temp, self.path.on_disk(&self.root)))
     }
 
     /// Like `finish`, but the content is where a symlink points.
     pub fn finish_symlink(mut self, target: &[u8], saved: Option<&Stat>) -> Result<()> {
         self.file.take();
         io_at(&self.path, fs::remove_file(&self.temp))?;
-        io_at(
-            &self.path,
-            std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(target), &self.temp),
-        )?;
+        io_at(&self.path, std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(target), &self.temp))?;
         expect_unchanged(&self.root, &self.path, saved)?;
-        io_at(
-            &self.path,
-            fs::rename(&self.temp, self.path.on_disk(&self.root)),
-        )
+        io_at(&self.path, fs::rename(&self.temp, self.path.on_disk(&self.root)))
     }
 }
 

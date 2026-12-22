@@ -66,11 +66,7 @@ pub struct Error {
 
 impl Error {
     pub fn new(kind: Kind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-            details: String::new(),
-        }
+        Self { kind, message: message.into(), details: String::new() }
     }
 
     pub fn with_details(mut self, details: impl Into<String>) -> Self {
@@ -87,11 +83,7 @@ impl Error {
     }
 
     pub fn io(what: &str, err: &std::io::Error) -> Self {
-        let kind = if err.raw_os_error() == Some(libc::ENOSPC) {
-            Kind::DiskFull
-        } else {
-            Kind::Io
-        };
+        let kind = if err.raw_os_error() == Some(libc::ENOSPC) { Kind::DiskFull } else { Kind::Io };
         Self::new(kind, format!("{what}: {err}"))
     }
 
@@ -130,11 +122,7 @@ fn explain(command: &str, raw: &str) -> (Kind, String) {
             Kind::OtherOwner,
             "This folder belongs to another user, so git will not open it.",
         ),
-        (
-            &["not a git repository"],
-            Kind::NotARepo,
-            "This folder is not a git repo.",
-        ),
+        (&["not a git repository"], Kind::NotARepo, "This folder is not a git repo."),
         (
             &[
                 "Please tell me who you are",
@@ -147,10 +135,7 @@ fn explain(command: &str, raw: &str) -> (Kind, String) {
             "Git needs your name and email before it can make a commit.",
         ),
         (
-            &[
-                "REMOTE HOST IDENTIFICATION HAS CHANGED",
-                "Host key verification failed",
-            ],
+            &["REMOTE HOST IDENTIFICATION HAS CHANGED", "Host key verification failed"],
             Kind::HostKey,
             "Your computer does not recognise this SSH server, or its key has changed. Connect to it once with ssh in a terminal and check the key.",
         ),
@@ -208,7 +193,7 @@ fn explain(command: &str, raw: &str) -> (Kind, String) {
         ),
         (
             &["[rejected]", "(fetch first)", "(non-fast-forward)"],
-            Kind::PushRejected,
+            Kind::Diverged,
             "The server has commits that you do not have yet. Pull them first, then push again.",
         ),
         (
@@ -235,23 +220,12 @@ fn explain(command: &str, raw: &str) -> (Kind, String) {
             "This would overwrite changes that you have not committed. Commit or stash them first.",
         ),
         (
-            &[
-                "Automatic merge failed",
-                "CONFLICT (",
-                "after resolving the conflicts",
-                "needs merge",
-                "unmerged files",
-            ],
+            &["Automatic merge failed", "CONFLICT (", "after resolving the conflicts", "needs merge", "unmerged files"],
             Kind::Conflict,
             "Some files were changed in both places. Choose which version to keep for each one.",
         ),
         (
-            &[
-                "index.lock",
-                "Another git process seems to be running",
-                "cannot lock ref",
-                "could not lock config file",
-            ],
+            &["index.lock", "Another git process seems to be running", "cannot lock ref", "could not lock config file"],
             Kind::Locked,
             "Another git program is using this repo. Wait for it to finish and try again.",
         ),
@@ -266,10 +240,7 @@ fn explain(command: &str, raw: &str) -> (Kind, String) {
             return (*kind, (*message).to_owned());
         }
     }
-    (
-        Kind::Git,
-        format!("Git could not finish \u{201c}{command}\u{201d}."),
-    )
+    (Kind::Git, format!("Git could not finish \u{201c}{command}\u{201d}."))
 }
 
 /// Removes logins from anything that may be shown, copied or logged.
@@ -282,9 +253,8 @@ pub fn redact(text: &str) -> String {
     while let Some(at) = rest.find("://") {
         let (before, after) = rest.split_at(at + 3);
         out.push_str(before);
-        let end = after
-            .find(|c: char| c.is_whitespace() || matches!(c, '/' | '\'' | '"' | '?' | '#'))
-            .unwrap_or(after.len());
+        let end =
+            after.find(|c: char| c.is_whitespace() || matches!(c, '/' | '\'' | '"' | '?' | '#')).unwrap_or(after.len());
         match after[..end].rfind('@') {
             Some(i) => {
                 out.push_str("***");
@@ -294,15 +264,7 @@ pub fn redact(text: &str) -> String {
         }
     }
     out.push_str(rest);
-    for prefix in [
-        "ghp_",
-        "gho_",
-        "ghu_",
-        "ghs_",
-        "ghr_",
-        "github_pat_",
-        "glpat-",
-    ] {
+    for prefix in ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-"] {
         let mut from = 0;
         while let Some(i) = out[from..].find(prefix) {
             let start = from + i + prefix.len();
@@ -331,10 +293,7 @@ mod tests {
         assert!(!e.details.contains("hunter2"), "{}", e.details);
         assert!(e.details.contains("https://***@example.com/a.git/"));
         assert_eq!(redact("token ghp_abc123XYZ end"), "token ghp_*** end");
-        assert_eq!(
-            redact("https://tok@h/x https://b@h"),
-            "https://***@h/x https://***@h"
-        );
+        assert_eq!(redact("https://tok@h/x https://b@h"), "https://***@h/x https://***@h");
         assert_eq!(redact("https://example.com/a@b"), "https://example.com/a@b");
     }
 
@@ -346,22 +305,10 @@ mod tests {
     #[test]
     fn common_failures_get_plain_words() {
         let k = |s: &str| Error::from_git("x", s, "").kind;
-        assert_eq!(
-            k("fatal: not a git repository (or any parent)"),
-            Kind::NotARepo
-        );
-        assert_eq!(
-            k("ssh: Could not resolve hostname github.com"),
-            Kind::Network
-        );
-        assert_eq!(
-            k(" ! [rejected] main -> main (fetch first)"),
-            Kind::PushRejected
-        );
-        assert_eq!(
-            k("fatal: Unable to create '/x/.git/index.lock': File exists."),
-            Kind::Locked
-        );
+        assert_eq!(k("fatal: not a git repository (or any parent)"), Kind::NotARepo);
+        assert_eq!(k("ssh: Could not resolve hostname github.com"), Kind::Network);
+        assert_eq!(k(" ! [rejected] main -> main (fetch first)"), Kind::Diverged);
+        assert_eq!(k("fatal: Unable to create '/x/.git/index.lock': File exists."), Kind::Locked);
         assert_eq!(k("something new"), Kind::Git);
     }
 }

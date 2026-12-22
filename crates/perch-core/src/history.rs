@@ -60,11 +60,7 @@ fn parse(record: &[u8]) -> Option<Commit> {
         author: author.to_owned(),
         email: email.to_owned(),
         when: when.parse().unwrap_or(0),
-        tags: refs
-            .split(", ")
-            .filter_map(|r| r.strip_prefix("tag: "))
-            .map(str::to_owned)
-            .collect(),
+        tags: refs.split(", ").filter_map(|r| r.strip_prefix("tag: ")).map(str::to_owned).collect(),
         subject: subject.to_owned(),
         body: body.trim_end().to_owned(),
     })
@@ -72,13 +68,7 @@ fn parse(record: &[u8]) -> Option<Commit> {
 
 impl Repo {
     /// One page of history, newest first.
-    pub fn log(
-        &self,
-        from: &str,
-        skip: usize,
-        count: usize,
-        cancel: &Cancel,
-    ) -> Result<Vec<Commit>> {
+    pub fn log(&self, from: &str, skip: usize, count: usize, cancel: &Cancel) -> Result<Vec<Commit>> {
         if self.head()?.is_none() && from == "HEAD" {
             return Ok(Vec::new());
         }
@@ -103,45 +93,21 @@ impl Repo {
     }
 
     /// Finds commits by message, author, email or id. Stops after `max`.
-    pub fn search_log(
-        &self,
-        from: &str,
-        text: &str,
-        max: usize,
-        cancel: &Cancel,
-    ) -> Result<Vec<Commit>> {
+    pub fn search_log(&self, from: &str, text: &str, max: usize, cancel: &Cancel) -> Result<Vec<Commit>> {
         let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
         let mut found = Vec::new();
         let mut rest: Vec<u8> = Vec::new();
         let check = |r: &[u8], found: &mut Vec<Commit>| {
             if let Some(c) = parse(r) {
-                let hay = format!(
-                    "{}\n{}\n{}\n{}\n{}",
-                    c.subject,
-                    c.body,
-                    c.author,
-                    c.email,
-                    c.tags.join("\n")
-                )
-                .to_lowercase();
-                if words
-                    .iter()
-                    .all(|w| hay.contains(w) || c.id.starts_with(w.as_str()))
-                {
+                let hay = format!("{}\n{}\n{}\n{}\n{}", c.subject, c.body, c.author, c.email, c.tags.join("\n"))
+                    .to_lowercase();
+                if words.iter().all(|w| hay.contains(w) || c.id.starts_with(w.as_str())) {
                     found.push(c);
                 }
             }
         };
         self.git()
-            .quiet([
-                "log",
-                "-z",
-                "--decorate=short",
-                FORMAT,
-                "--end-of-options",
-                from,
-                "--",
-            ])
+            .quiet(["log", "-z", "--decorate=short", FORMAT, "--end-of-options", from, "--"])
             .cancel(cancel)
             .stream(&mut |b| {
                 rest.extend_from_slice(b);
@@ -160,25 +126,13 @@ impl Repo {
 
     /// The tree a commit is compared with: its first parent, or nothing.
     fn before(&self, c: &Commit) -> String {
-        c.parents
-            .first()
-            .cloned()
-            .unwrap_or_else(|| self.empty_tree())
+        c.parents.first().cloned().unwrap_or_else(|| self.empty_tree())
     }
 
     pub fn commit_files(&self, c: &Commit, cancel: &Cancel) -> Result<Vec<CommitFile>> {
         let out = self
             .git()
-            .quiet([
-                "diff-tree",
-                "-r",
-                "-z",
-                "-M",
-                "--name-status",
-                "--no-ext-diff",
-                &self.before(c),
-                &c.id,
-            ])
+            .quiet(["diff-tree", "-r", "-z", "-M", "--name-status", "--no-ext-diff", &self.before(c), &c.id])
             .cancel(cancel)
             .checked()?
             .stdout;
@@ -192,27 +146,14 @@ impl Repo {
                 b'R' => FileKind::Renamed,
                 _ => FileKind::Modified,
             };
-            let (path, old_path) = if kind == FileKind::Renamed {
-                (parts.next().unwrap_or(p), Some(RepoPath::new(p)))
-            } else {
-                (p, None)
-            };
-            v.push(CommitFile {
-                path: RepoPath::new(path),
-                old_path,
-                kind,
-            });
+            let (path, old_path) =
+                if kind == FileKind::Renamed { (parts.next().unwrap_or(p), Some(RepoPath::new(p))) } else { (p, None) };
+            v.push(CommitFile { path: RepoPath::new(path), old_path, kind });
         }
         Ok(v)
     }
 
-    pub fn commit_diff(
-        &self,
-        c: &Commit,
-        f: &CommitFile,
-        limit: usize,
-        cancel: &Cancel,
-    ) -> Result<Diff> {
+    pub fn commit_diff(&self, c: &Commit, f: &CommitFile, limit: usize, cancel: &Cancel) -> Result<Diff> {
         let mut run = self
             .git()
             .quiet([
@@ -234,11 +175,9 @@ impl Repo {
         }
         match run.limit(limit).cancel(cancel).checked() {
             Ok(o) => parse_patch(o.stdout),
-            Err(e) if e.kind == Kind::Unsupported => Ok(Diff {
-                old_mode: 0,
-                new_mode: 0,
-                content: crate::diff::Content::TooLarge,
-            }),
+            Err(e) if e.kind == Kind::Unsupported => {
+                Ok(Diff { old_mode: 0, new_mode: 0, content: crate::diff::Content::TooLarge })
+            }
             Err(e) => Err(e),
         }
     }
@@ -277,15 +216,7 @@ impl Repo {
             return Err(Error::unsupported("Finish or stop the merge first."));
         }
         let point = self.recovery_if_changed(
-            &format!(
-                "Before {} \u{201c}{}\u{201d}",
-                if how == "revert" {
-                    "reverting"
-                } else {
-                    "copying"
-                },
-                c.subject
-            ),
+            &format!("Before {} \u{201c}{}\u{201d}", if how == "revert" { "reverting" } else { "copying" }, c.subject),
             cache,
             cancel,
         )?;
@@ -311,11 +242,8 @@ impl Repo {
                 }
                 // The commit would be empty: its changes are already here.
                 let _ = self.git().user([how, "--abort"]).output();
-                Err(Error::new(
-                    Kind::Invalid,
-                    "These changes are already in this branch, so there was nothing to do.",
-                )
-                .with_details(e.details))
+                Err(Error::new(Kind::Invalid, "These changes are already in this branch, so there was nothing to do.")
+                    .with_details(e.details))
             }
             Err(e) => Err(e),
         }
@@ -326,41 +254,25 @@ impl Repo {
         if name.starts_with('-') || !self.git().quiet(["check-ref-format", &full]).output()?.ok() {
             return Err(Error::new(Kind::Invalid, "This is not a valid tag name."));
         }
-        if self
-            .git()
-            .quiet(["show-ref", "--verify", "--quiet", &full])
-            .output()?
-            .ok()
-        {
-            return Err(Error::new(
-                Kind::Invalid,
-                "A tag with this name already exists.",
-            ));
+        if self.git().quiet(["show-ref", "--verify", "--quiet", &full]).output()?.ok() {
+            return Err(Error::new(Kind::Invalid, "A tag with this name already exists."));
         }
         let run = if message.trim().is_empty() {
             self.git().user(["tag", "--no-sign", "--", name, commit])
         } else {
-            self.git()
-                .user(["tag", "--annotate", "--file=-", "--", name, commit])
-                .stdin(message)
+            self.git().user(["tag", "--annotate", "--file=-", "--", name, commit]).stdin(message)
         };
         run.checked().map(|_| ())
     }
 
     pub fn delete_tag(&self, name: &str) -> Result<()> {
-        self.git()
-            .user(["tag", "--delete", "--", name])
-            .checked()
-            .map(|_| ())
+        self.git().user(["tag", "--delete", "--", name]).checked().map(|_| ())
     }
 
     pub fn push_tag(&self, name: &str, cancel: &Cancel, on_line: OnLine<'_>) -> Result<()> {
-        let r = self.default_remote()?.ok_or_else(|| {
-            Error::new(
-                Kind::RemoteNotFound,
-                "This repo is not connected to a server yet.",
-            )
-        })?;
+        let r = self
+            .default_remote()?
+            .ok_or_else(|| Error::new(Kind::RemoteNotFound, "This repo is not connected to a server yet."))?;
         self.git()
             .user(["push", "--progress", "--", &r, &format!("refs/tags/{name}")])
             .cancel(cancel)
@@ -372,14 +284,7 @@ impl Repo {
     pub fn is_pushed(&self, commit: &str) -> Result<bool> {
         let out = self
             .git()
-            .quiet([
-                "for-each-ref",
-                "--count=1",
-                "--format=x",
-                "--contains",
-                commit,
-                "refs/remotes/",
-            ])
+            .quiet(["for-each-ref", "--count=1", "--format=x", "--contains", commit, "refs/remotes/"])
             .checked()?;
         Ok(!out.stdout.is_empty())
     }

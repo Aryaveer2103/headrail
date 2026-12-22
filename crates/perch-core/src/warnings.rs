@@ -54,15 +54,11 @@ impl Rule {
             Self::TestsDeleted => {
                 "Deleting a test can make a problem disappear without fixing it. Check that the test was really not needed any more."
             }
-            Self::TestsSkipped => {
-                "A skipped test no longer checks anything, but the test run still passes."
-            }
+            Self::TestsSkipped => "A skipped test no longer checks anything, but the test run still passes.",
             Self::ChecksRemoved => {
                 "A test with fewer checks passes more easily. Make sure it still tests what it should."
             }
-            Self::LargeDeletion => {
-                "Many lines were removed. Check that nothing you need went with them."
-            }
+            Self::LargeDeletion => "Many lines were removed. Check that nothing you need went with them.",
             Self::AutomationChanged => {
                 "This file decides what runs automatically, often with access to your accounts and secrets."
             }
@@ -107,11 +103,7 @@ pub fn check(path: &RepoPath, change: Change, diff: Option<&Diff>) -> Vec<Warnin
 
     if change != Change::Deleted {
         if is_secret_file(name) {
-            add(
-                Rule::PossibleSecret,
-                format!("{name} is a file that usually holds secrets"),
-                None,
-            );
+            add(Rule::PossibleSecret, format!("{name} is a file that usually holds secrets"), None);
         } else if let Some(t) = text
             && let Some((i, kind)) = added(t).find_map(|i| secret_kind(&line(t, i)).map(|k| (i, k)))
         {
@@ -119,56 +111,32 @@ pub fn check(path: &RepoPath, change: Change, diff: Option<&Diff>) -> Vec<Warnin
         }
     }
     if test_file && change == Change::Deleted {
-        add(
-            Rule::TestsDeleted,
-            "The whole test file was deleted".into(),
-            None,
-        );
+        add(Rule::TestsDeleted, "The whole test file was deleted".into(), None);
     } else if let Some(t) = text {
         let count = |k: LineKind, f: &dyn Fn(&str) -> bool| {
-            (0..t.lines.len())
-                .filter(|i| t.lines[*i].kind == k && f(line(t, *i).trim()))
-                .count()
+            (0..t.lines.len()).filter(|i| t.lines[*i].kind == k && f(line(t, *i).trim())).count()
         };
         let first = |k: LineKind, f: &dyn Fn(&str) -> bool| {
             (0..t.lines.len()).find(|i| t.lines[*i].kind == k && f(line(t, *i).trim()))
         };
-        let (gone, new) = (
-            count(LineKind::Delete, &is_test),
-            count(LineKind::Add, &is_test),
-        );
+        let (gone, new) = (count(LineKind::Delete, &is_test), count(LineKind::Add, &is_test));
         if gone > new {
             let n = gone - new;
             add(
                 Rule::TestsDeleted,
-                if n == 1 {
-                    "1 test was removed".into()
-                } else {
-                    format!("{n} tests were removed")
-                },
+                if n == 1 { "1 test was removed".into() } else { format!("{n} tests were removed") },
                 first(LineKind::Delete, &is_test),
             );
         }
         if count(LineKind::Add, &skips_test) > count(LineKind::Delete, &skips_test) {
-            add(
-                Rule::TestsSkipped,
-                "A test is now skipped, or others are".into(),
-                first(LineKind::Add, &skips_test),
-            );
+            add(Rule::TestsSkipped, "A test is now skipped, or others are".into(), first(LineKind::Add, &skips_test));
         }
         if test_file && gone <= new {
-            let (g, n) = (
-                count(LineKind::Delete, &is_check),
-                count(LineKind::Add, &is_check),
-            );
+            let (g, n) = (count(LineKind::Delete, &is_check), count(LineKind::Add, &is_check));
             if g > n {
                 add(
                     Rule::ChecksRemoved,
-                    if g - n == 1 {
-                        "1 check was removed".into()
-                    } else {
-                        format!("{} checks were removed", g - n)
-                    },
+                    if g - n == 1 { "1 check was removed".into() } else { format!("{} checks were removed", g - n) },
                     first(LineKind::Delete, &is_check),
                 );
             }
@@ -177,38 +145,22 @@ pub fn check(path: &RepoPath, change: Change, diff: Option<&Diff>) -> Vec<Warnin
     if let Some(t) = text {
         let (a, d) = (t.added(), t.deleted());
         if d >= a + LARGE_DELETION {
-            add(
-                Rule::LargeDeletion,
-                format!("{} fewer lines than before", d - a),
-                None,
-            );
+            add(Rule::LargeDeletion, format!("{} fewer lines than before", d - a), None);
         }
     }
     if is_automation(&lower) {
-        add(
-            Rule::AutomationChanged,
-            "This runs automatically".into(),
-            None,
-        );
+        add(Rule::AutomationChanged, "This runs automatically".into(), None);
     }
     if let Some(d) = diff
         && d.new_mode & 0o111 != 0
         && d.new_mode & 0o170000 == 0o100000
         && d.old_mode & 0o111 == 0
     {
-        add(
-            Rule::PermissionsChanged,
-            "This file can now be run as a program".into(),
-            None,
-        );
+        add(Rule::PermissionsChanged, "This file can now be run as a program".into(), None);
     } else if let Some(t) = text
         && let Some(i) = added(t).find(|i| grants_permission(&line(t, *i)))
     {
-        add(
-            Rule::PermissionsChanged,
-            "More access is given here".into(),
-            Some(i),
-        );
+        add(Rule::PermissionsChanged, "More access is given here".into(), Some(i));
     }
     if is_lock_file(name) {
         add(Rule::LockFile, "Exact versions changed".into(), None);
@@ -233,8 +185,7 @@ pub fn check(path: &RepoPath, change: Change, diff: Option<&Diff>) -> Vec<Warnin
     let marked = text.is_some_and(|t| {
         (0..t.lines.len().min(12)).any(|i| {
             let l = line(t, i);
-            t.lines[i].new.max(t.lines[i].old) <= 12
-                && (l.contains("@generated") || l.contains("DO NOT EDIT"))
+            t.lines[i].new.max(t.lines[i].old) <= 12 && (l.contains("@generated") || l.contains("DO NOT EDIT"))
         })
     });
     if !is_lock_file(name) && (marked || is_generated(&lower)) {
@@ -259,28 +210,21 @@ pub fn is_test_file(path: &str) -> bool {
     let name = parts.pop().unwrap_or("");
     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
     let code = [
-        "rs", "py", "js", "jsx", "ts", "tsx", "mjs", "cjs", "go", "java", "kt", "rb", "php", "cs",
-        "c", "cc", "cpp", "swift", "scala", "ex", "exs", "dart", "sh", "lua", "vue", "svelte",
+        "rs", "py", "js", "jsx", "ts", "tsx", "mjs", "cjs", "go", "java", "kt", "rb", "php", "cs", "c", "cc", "cpp",
+        "swift", "scala", "ex", "exs", "dart", "sh", "lua", "vue", "svelte",
     ];
     if !code.contains(&ext) {
         return false;
     }
     let original = path.rsplit('/').next().unwrap_or("");
-    parts.iter().any(|p| {
-        matches!(
-            *p,
-            "test" | "tests" | "__tests__" | "spec" | "specs" | "e2e"
-        )
-    }) || stem.starts_with("test_")
+    parts.iter().any(|p| matches!(*p, "test" | "tests" | "__tests__" | "spec" | "specs" | "e2e"))
+        || stem.starts_with("test_")
         || stem.ends_with("_test")
         || stem.ends_with("_spec")
         || stem.ends_with(".test")
         || stem.ends_with(".spec")
         || ["java", "kt", "cs", "php", "swift", "scala"].contains(&ext)
-            && original
-                .split('.')
-                .next()
-                .is_some_and(|s| s.ends_with("Test") || s.ends_with("Tests"))
+            && original.split('.').next().is_some_and(|s| s.ends_with("Test") || s.ends_with("Tests"))
 }
 
 fn starts_with_any(l: &str, any: &[&str]) -> bool {
@@ -317,16 +261,7 @@ fn is_test(l: &str) -> bool {
     starts_test(l)
         || starts_with_any(
             l,
-            &[
-                "it.skip(",
-                "test.skip(",
-                "it.only(",
-                "test.only(",
-                "it.todo(",
-                "test.todo(",
-                "xit(",
-                "xtest(",
-            ],
+            &["it.skip(", "test.skip(", "it.only(", "test.only(", "it.todo(", "test.todo(", "xit(", "xtest("],
         )
 }
 
@@ -381,9 +316,7 @@ fn is_check(l: &str) -> bool {
 }
 
 fn is_secret_file(name: &str) -> bool {
-    let example = ["example", "sample", "template", "dist"]
-        .iter()
-        .any(|e| name.contains(e));
+    let example = ["example", "sample", "template", "dist"].iter().any(|e| name.contains(e));
     !example
         && (name == ".env"
             || name.starts_with(".env.")
@@ -409,10 +342,7 @@ fn secret_kind(l: &str) -> Option<&'static str> {
     // A known start followed by enough characters of the right sort.
     let shape = |start: &str, min: usize| {
         l.match_indices(start).any(|(i, _)| {
-            let alone = l[..i]
-                .chars()
-                .next_back()
-                .is_none_or(|c| !c.is_ascii_alphanumeric());
+            let alone = l[..i].chars().next_back().is_none_or(|c| !c.is_ascii_alphanumeric());
             alone
                 && l[i + start.len()..]
                     .chars()
@@ -444,24 +374,10 @@ fn secret_kind(l: &str) -> Option<&'static str> {
     }
     // name = "value" with a telling name and a value that is not a placeholder.
     let at = l.find(['=', ':'])?;
-    let key: String = l[..at]
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect();
-    if ![
-        "password",
-        "passwd",
-        "secret",
-        "secretkey",
-        "apikey",
-        "accesstoken",
-        "authtoken",
-        "privatekey",
-        "token",
-    ]
-    .iter()
-    .any(|k| key.ends_with(k))
+    let key: String = l[..at].to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if !["password", "passwd", "secret", "secretkey", "apikey", "accesstoken", "authtoken", "privatekey", "token"]
+        .iter()
+        .any(|k| key.ends_with(k))
     {
         return None;
     }
@@ -564,12 +480,8 @@ fn is_lock_file(name: &str) -> bool {
 /// The dependency that a line in a well-known project file adds.
 fn dependency(file: &str, l: &str) -> Option<String> {
     let t = l.trim();
-    let fine = |s: &str| {
-        !s.is_empty()
-            && s.len() < 100
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_./@".contains(c))
-    };
+    let fine =
+        |s: &str| !s.is_empty() && s.len() < 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./@".contains(c));
     let name = match file {
         "package.json" | "composer.json" => {
             let (k, v) = t.trim_end_matches(',').split_once(':')?;
@@ -587,22 +499,11 @@ fn dependency(file: &str, l: &str) -> Option<String> {
         "cargo.toml" => {
             let (k, v) = t.split_once('=')?;
             let (k, v) = (k.trim(), v.trim());
-            let own = [
-                "version",
-                "edition",
-                "rust-version",
-                "name",
-                "resolver",
-                "license",
-            ]
-            .contains(&k);
-            let version = v.strip_prefix('"').is_some_and(|v| {
-                v.starts_with(|c: char| c.is_ascii_digit() || "^~=><*".contains(c))
-            });
-            let table = v.starts_with('{')
-                && ["version", "git", "path", "workspace"]
-                    .iter()
-                    .any(|w| v.contains(w));
+            let own = ["version", "edition", "rust-version", "name", "resolver", "license"].contains(&k);
+            let version = v
+                .strip_prefix('"')
+                .is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit() || "^~=><*".contains(c)));
+            let table = v.starts_with('{') && ["version", "git", "path", "workspace"].iter().any(|w| v.contains(w));
             (!own && (version || table)).then_some(k)?
         }
         "go.mod" => {
@@ -610,17 +511,9 @@ fn dependency(file: &str, l: &str) -> Option<String> {
             let (k, v) = t.split_once(' ')?;
             (v.starts_with('v') && k.contains('.')).then_some(k)?
         }
-        "gemfile" => t
-            .strip_prefix("gem ")?
-            .split(',')
-            .next()?
-            .trim()
-            .trim_matches(['"', '\'']),
+        "gemfile" => t.strip_prefix("gem ")?.split(',').next()?.trim().trim_matches(['"', '\'']),
         "pyproject.toml" => {
-            let q = t
-                .trim_end_matches(',')
-                .strip_prefix('"')?
-                .strip_suffix('"')?;
+            let q = t.trim_end_matches(',').strip_prefix('"')?.strip_suffix('"')?;
             let end = q.find(['>', '=', '<', '~', '!', '[', ' ', ';'])?;
             &q[..end]
         }
@@ -628,8 +521,7 @@ fn dependency(file: &str, l: &str) -> Option<String> {
             if t.starts_with(['#', '-']) {
                 return None;
             }
-            t.split(['>', '=', '<', '~', '!', '[', ' ', ';', '#'])
-                .next()?
+            t.split(['>', '=', '<', '~', '!', '[', ' ', ';', '#']).next()?
         }
         _ => return None,
     };
@@ -637,23 +529,13 @@ fn dependency(file: &str, l: &str) -> Option<String> {
 }
 
 fn is_generated(p: &str) -> bool {
-    p.split('/').rev().skip(1).any(|d| {
-        matches!(
-            d,
-            "node_modules" | "dist" | "__pycache__" | ".next" | "target" | "__generated__"
-        )
-    }) || [
-        ".min.js",
-        ".min.css",
-        ".pb.go",
-        "_pb2.py",
-        ".g.dart",
-        ".generated.ts",
-        ".js.map",
-        ".css.map",
-    ]
-    .iter()
-    .any(|e| p.ends_with(e))
+    p.split('/')
+        .rev()
+        .skip(1)
+        .any(|d| matches!(d, "node_modules" | "dist" | "__pycache__" | ".next" | "target" | "__generated__"))
+        || [".min.js", ".min.css", ".pb.go", "_pb2.py", ".g.dart", ".generated.ts", ".js.map", ".css.map"]
+            .iter()
+            .any(|e| p.ends_with(e))
 }
 
 #[cfg(test)]
@@ -669,53 +551,24 @@ mod tests {
         } else {
             Change::Modified
         };
-        let d = Diff {
-            old_mode: 0o100644,
-            new_mode: 0o100644,
-            content: compare(old.as_bytes(), new.as_bytes()),
-        };
-        check(&path.into(), change, Some(&d))
-            .into_iter()
-            .map(|w| w.rule)
-            .collect()
+        let d = Diff { old_mode: 0o100644, new_mode: 0o100644, content: compare(old.as_bytes(), new.as_bytes()) };
+        check(&path.into(), change, Some(&d)).into_iter().map(|w| w.rule).collect()
     }
 
     #[test]
     fn deleted_skipped_and_weakened_tests() {
+        assert_eq!(rules("tests/pay.rs", "fn a() {}\n", ""), [Rule::TestsDeleted]);
         assert_eq!(
-            rules("tests/pay.rs", "fn a() {}\n", ""),
+            rules("src/lib.rs", "#[test]\nfn a() {}\n#[test]\nfn b() {}\n", "#[test]\nfn b() {}\n"),
             [Rule::TestsDeleted]
         );
+        assert_eq!(rules("a.test.ts", "it('x', () => {})\n", "it.skip('x', () => {})\n"), [Rule::TestsSkipped]);
         assert_eq!(
-            rules(
-                "src/lib.rs",
-                "#[test]\nfn a() {}\n#[test]\nfn b() {}\n",
-                "#[test]\nfn b() {}\n"
-            ),
-            [Rule::TestsDeleted]
-        );
-        assert_eq!(
-            rules(
-                "a.test.ts",
-                "it('x', () => {})\n",
-                "it.skip('x', () => {})\n"
-            ),
-            [Rule::TestsSkipped]
-        );
-        assert_eq!(
-            rules(
-                "test_a.py",
-                "def test_a():\n    assert f() == 1\n",
-                "def test_a():\n    f()\n"
-            ),
+            rules("test_a.py", "def test_a():\n    assert f() == 1\n", "def test_a():\n    f()\n"),
             [Rule::ChecksRemoved]
         );
         assert_eq!(
-            rules(
-                "test_a.py",
-                "def test_a():\n    assert f() == 1\n",
-                "def test_a():\n    assert f() == 2\n"
-            ),
+            rules("test_a.py", "def test_a():\n    assert f() == 1\n", "def test_a():\n    assert f() == 2\n"),
             []
         );
         assert_eq!(rules("tests/README.md", "x\n", ""), [], "not a test");
@@ -732,14 +585,8 @@ mod tests {
         let w = check(&"a.rs".into(), Change::New, Some(&d));
         assert_eq!((w[0].rule, w[0].line), (Rule::PossibleSecret, Some(1)));
         assert!(!w[0].what.contains(&key));
-        assert_eq!(
-            rules("c.py", "", "DB_PASSWORD = 'hunter2hunter2'\n"),
-            [Rule::PossibleSecret]
-        );
-        assert_eq!(
-            rules("k", "", "-----BEGIN OPENSSH PRIVATE KEY-----\n"),
-            [Rule::PossibleSecret]
-        );
+        assert_eq!(rules("c.py", "", "DB_PASSWORD = 'hunter2hunter2'\n"), [Rule::PossibleSecret]);
+        assert_eq!(rules("k", "", "-----BEGIN OPENSSH PRIVATE KEY-----\n"), [Rule::PossibleSecret]);
         assert_eq!(rules(".env", "", "A=1\n"), [Rule::PossibleSecret]);
         for fine in [
             "password = \"your-password-here\"\n",
@@ -756,55 +603,27 @@ mod tests {
     #[test]
     fn dependencies_lock_files_automation_and_generated_files() {
         assert_eq!(
-            rules(
-                "package.json",
-                "{\n \"name\": \"x\"\n}\n",
-                "{\n \"name\": \"x\",\n \"left-pad\": \"^1.0.0\"\n}\n"
-            ),
+            rules("package.json", "{\n \"name\": \"x\"\n}\n", "{\n \"name\": \"x\",\n \"left-pad\": \"^1.0.0\"\n}\n"),
             [Rule::NewDependency]
         );
-        assert_eq!(
-            rules("package.json", "\"a\": \"^1.0.0\"\n", "\"a\": \"^2.0.0\"\n"),
-            [],
-            "only a new version"
-        );
-        assert_eq!(
-            rules(
-                "a/Cargo.toml",
-                "[dependencies]\n",
-                "[dependencies]\nserde = \"1\"\n"
-            ),
-            [Rule::NewDependency]
-        );
-        assert_eq!(
-            rules("requirements.txt", "a\n", "a\nrequests==2.0\n"),
-            [Rule::NewDependency]
-        );
+        assert_eq!(rules("package.json", "\"a\": \"^1.0.0\"\n", "\"a\": \"^2.0.0\"\n"), [], "only a new version");
+        assert_eq!(rules("a/Cargo.toml", "[dependencies]\n", "[dependencies]\nserde = \"1\"\n"), [Rule::NewDependency]);
+        assert_eq!(rules("requirements.txt", "a\n", "a\nrequests==2.0\n"), [Rule::NewDependency]);
         assert_eq!(rules("Cargo.lock", "a\n", "b\n"), [Rule::LockFile]);
         assert_eq!(
             rules(".github/workflows/ci.yml", "a\n", "a\n  contents: write\n"),
             [Rule::AutomationChanged, Rule::PermissionsChanged]
         );
         assert_eq!(rules("web/dist/app.js", "", "x\n"), [Rule::Generated]);
-        assert_eq!(
-            rules("a.go", "", "// Code generated by x. DO NOT EDIT.\n"),
-            [Rule::Generated]
-        );
+        assert_eq!(rules("a.go", "", "// Code generated by x. DO NOT EDIT.\n"), [Rule::Generated]);
     }
 
     #[test]
     fn size_and_mode() {
         let old = "x\n".repeat(150);
         assert_eq!(rules("a.rs", &old, "y\n"), [Rule::LargeDeletion]);
-        let d = Diff {
-            old_mode: 0o100644,
-            new_mode: 0o100755,
-            content: Content::Same,
-        };
-        assert_eq!(
-            check(&"run".into(), Change::Modified, Some(&d))[0].rule,
-            Rule::PermissionsChanged
-        );
+        let d = Diff { old_mode: 0o100644, new_mode: 0o100755, content: Content::Same };
+        assert_eq!(check(&"run".into(), Change::Modified, Some(&d))[0].rule, Rule::PermissionsChanged);
         assert_eq!(check(&"run".into(), Change::Modified, None), []);
     }
 }

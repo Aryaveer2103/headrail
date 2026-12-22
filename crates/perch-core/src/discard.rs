@@ -12,18 +12,10 @@ use std::io::Read;
 
 impl Repo {
     /// Takes whole files back to the last commit. New files are deleted.
-    pub fn discard_files(
-        &self,
-        chosen: &[FileChange],
-        cache: &IdCache,
-        cancel: &Cancel,
-    ) -> Result<Point> {
+    pub fn discard_files(&self, chosen: &[FileChange], cache: &IdCache, cancel: &Cancel) -> Result<Point> {
         for f in chosen {
             if let Some(why) = f.unsupported {
-                return Err(Error::unsupported(format!(
-                    "\u{201c}{}\u{201d}: {why}",
-                    f.path
-                )));
+                return Err(Error::unsupported(format!("\u{201c}{}\u{201d}: {why}", f.path)));
             }
             match f.change {
                 Change::Submodule => {
@@ -51,16 +43,9 @@ impl Repo {
             files::remove(self.root(), &f.path, scan.stats.get(&f.path))?;
             crash_point();
         }
-        let tracked: Vec<&RepoPath> = new
-            .iter()
-            .filter(|f| !f.untracked)
-            .map(|f| &f.path)
-            .collect();
+        let tracked: Vec<&RepoPath> = new.iter().filter(|f| !f.untracked).map(|f| &f.path).collect();
         if !tracked.is_empty() {
-            self.git()
-                .quiet(["update-index", "--force-remove", "-z", "--stdin"])
-                .stdin(nul_list(tracked))
-                .checked()?;
+            self.git().quiet(["update-index", "--force-remove", "-z", "--stdin"]).stdin(nul_list(tracked)).checked()?;
         }
         if !old.is_empty() {
             for f in &old {
@@ -97,17 +82,10 @@ impl Repo {
             ));
         }
         let title = format!("Before discarding lines in {}", f.path.file_name());
-        let (point, scan) =
-            self.save_recovery(&title, std::slice::from_ref(&f.path), cache, cancel)?;
-        let stat = *scan
-            .stats
-            .get(&f.path)
-            .filter(|s| s.is_file())
-            .ok_or_else(|| {
-                Error::new(
-                    Kind::ChangedMeanwhile,
-                    "The file is no longer there, so nothing was done.",
-                )
+        let (point, scan) = self.save_recovery(&title, std::slice::from_ref(&f.path), cache, cancel)?;
+        let stat =
+            *scan.stats.get(&f.path).filter(|s| s.is_file()).ok_or_else(|| {
+                Error::new(Kind::ChangedMeanwhile, "The file is no longer there, so nothing was done.")
             })?;
         let mut work = Vec::new();
         files::open_file(self.root(), &f.path)

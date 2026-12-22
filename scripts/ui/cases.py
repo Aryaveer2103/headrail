@@ -60,7 +60,7 @@ def test_commit_some_files_and_lines():
         assert d.git("show", "--name-only", "--format=", "HEAD", cwd=r).split() == ["public/style.css"]
         assert before == {p: (r / p).read_bytes() for p in before}, "working files must not change"
         # Undo brings the message and the changes back.
-        d.press("Undo")
+        d.press("Undo commit")
         d.see("The commit was taken back")
         assert d.text_of("Summary of the commit") == "Round the corners"
         assert "border-radius" not in d.git("show", "HEAD:public/style.css", cwd=r)
@@ -204,3 +204,151 @@ def test_folders_that_cannot_be_opened():
         d.press("Open it anyway")
         d.see("Current repo: tea-shop")
         assert not (d.dir / "ran").exists()
+
+
+def friend(d, change, message, name="tea-shop"):
+    """Someone else commits to main on the server."""
+    f = d.dir / "friend"
+    if not f.exists():
+        d.git("clone", "-q", str(d.dir / f"server/{name}.git"), str(f), cwd=d.dir)
+    d.git("pull", "-q", cwd=f)
+    change(f)
+    d.git("add", "-A", cwd=f)
+    d.git("commit", "-qm", message, cwd=f)
+    d.git("push", "-q", cwd=f)
+
+
+def head(d, where, ref="HEAD"):
+    return d.git("rev-parse", ref, cwd=where).strip()
+
+
+def test_send_and_get():
+    with Desk() as d:
+        r = demo.shop(d)
+        server = d.dir / "server/tea-shop.git"
+        d.start(r, wait="Check for news (fetch)")
+        d.shot("sync-fetch")
+        demo.write(r, "a.txt", "mine\n")
+        d.see("a.txt")
+        commit(d, "Mine")
+        d.see("Send 1 commit (push)")
+        d.shot("sync-push")
+        d.click("Send 1 commit (push)")
+        d.see("Everything is on the server now")
+        assert head(d, r) == head(d, server, "main")
+        friend(d, lambda f: demo.write(f, "b.txt", "theirs\n"), "Theirs")
+        d.click("Check for news (fetch)")
+        d.see("1 new commit to get")
+        d.click("Get 1 commit (pull)")
+        d.see("Got the new commits")
+        assert (r / "b.txt").read_text() == "theirs\n"
+        # Both sides move on. A push explains itself and offers to pull.
+        friend(d, lambda f: demo.write(f, "c.txt", "theirs\n"), "More")
+        demo.write(r, "d.txt", "mine\n")
+        d.see("d.txt")
+        commit(d, "Also mine")
+        d.click("Send 1 commit (push)")
+        d.see("The server has commits that you do not have")
+        d.shot("push-diverged")
+        d.press("Get them (pull)")
+        d.see("Got the new commits")
+        d.do("push")
+        d.see("Everything is on the server now")
+        assert head(d, r) == head(d, server, "main")
+
+
+def test_publish_and_force_push():
+    with Desk() as d:
+        r = demo.shop(d, server=False)
+        server = d.dir / "new.git"
+        d.git("init", "-q", "--bare", str(server), cwd=d.dir)
+        d.start(r, wait="Put it on a server (publish)")
+        d.click("Put it on a server (publish)")
+        d.see("Address")
+        d.type(str(server))
+        d.press("Send it there")
+        d.see("Everything is on the server now")
+        assert head(d, r) == head(d, server, "main")
+        d.git("commit", "--amend", "-qm", "Rewritten", cwd=r)
+        d.see("Get 1 commit (pull)")
+        d.do("force-push")
+        d.see("Replace the server's version?")
+        d.shot("force-push")
+        d.press("Replace it")
+        d.see("The server has your version now")
+        assert head(d, r) == head(d, server, "main")
+
+
+def test_branches():
+    with Desk() as d:
+        r = demo.shop(d)
+        d.start(r, wait="Current branch: main")
+        now = lambda: d.git("branch", "--show-current", cwd=r).strip()
+        d.do("switch-branch")
+        d.see("gift-cards")
+        d.shot("branch-switcher")
+        d.type("gift")
+        d.key("enter")
+        d.see("Current branch: gift-cards")
+        d.do("new-branch")
+        d.see("It starts at")
+        d.type("try this out")
+        d.shot("new-branch")
+        d.press("Create")
+        d.see("Current branch: try-this-out")
+        demo.write(r, "work.txt", "work\n")
+        d.see("work.txt")
+        commit(d, "Work")
+        d.see("Committed just now")
+        d.do("switch-branch")
+        d.see("fix-rounding")
+        d.type("main")
+        d.key("enter")
+        d.see("Current branch: main")
+        assert not (r / "work.txt").exists()
+        d.do("merge")
+        d.see("Merge into main")
+        d.type("try")
+        d.key("enter")
+        d.see("Merged")
+        assert (r / "work.txt").exists()
+        d.do("delete-branch")
+        d.see("on this computer only")
+        d.type("try")
+        d.key("enter")
+        d.see("All its commits are also on another branch")
+        d.press("Delete", exact=True)
+        d.see("Deleted")
+        assert "try-this-out" not in d.git("branch", cwd=r)
+        d.press("Undo", exact=True)
+        d.see("The branch is back")
+        assert "try-this-out" in d.git("branch", cwd=r) and now() == "main"
+
+
+def test_switch_with_changes():
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.edit(r)
+        css = (r / "public/style.css").read_bytes()
+        d.start(r, wait="style.css")
+
+        def switch(to, how):
+            d.do("switch-branch")
+            d.see("fix-rounding")
+            d.type(to)
+            d.key("enter")
+            d.see("You have changes in 3 files")
+            d.shot("switch-with-changes")
+            d.press(how)
+            d.see(f"Current branch: {to}")
+
+        switch("gift-cards", "Bring them along")
+        assert (r / "public/style.css").read_bytes() == css and (r / "src/coupon.ts").exists()
+        switch("main", "Leave them here")
+        d.see("Put aside: 1 set of changes")
+        assert (r / "public/style.css").read_bytes() != css and not (r / "src/coupon.ts").exists()
+        d.do("stashes")
+        d.see("Changes on gift-cards")
+        d.press("Bring them back")
+        d.see("Your changes are back")
+        assert (r / "public/style.css").read_bytes() == css and (r / "src/coupon.ts").exists()

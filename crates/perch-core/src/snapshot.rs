@@ -107,9 +107,7 @@ pub struct Restored {
 }
 
 fn now_ns() -> i128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as i128)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i128)
 }
 
 fn encode(p: &RepoPath) -> String {
@@ -122,9 +120,8 @@ fn encode(p: &RepoPath) -> String {
 fn decode(s: &str) -> RepoPath {
     match s.strip_prefix("hex:") {
         Some(h) => {
-            let b: Vec<u8> = (0..h.len() / 2)
-                .filter_map(|i| u8::from_str_radix(h.get(i * 2..i * 2 + 2)?, 16).ok())
-                .collect();
+            let b: Vec<u8> =
+                (0..h.len() / 2).filter_map(|i| u8::from_str_radix(h.get(i * 2..i * 2 + 2)?, 16).ok()).collect();
             RepoPath::new(&b)
         }
         None => RepoPath::from(s),
@@ -166,10 +163,7 @@ impl Repo {
         self.index_entries_of(None)
     }
 
-    pub(crate) fn index_entries_of(
-        &self,
-        index: Option<&std::path::Path>,
-    ) -> Result<Vec<IndexEntry>> {
+    pub(crate) fn index_entries_of(&self, index: Option<&std::path::Path>) -> Result<Vec<IndexEntry>> {
         let mut run = self.git().quiet(["ls-files", "-s", "-z"]);
         if let Some(i) = index {
             run = run.index(i);
@@ -178,19 +172,10 @@ impl Repo {
         let mut v = Vec::new();
         for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
             let tab = rec.iter().position(|b| *b == b'\t');
-            let parts: Vec<_> = tab
-                .map(|t| {
-                    rec[..t]
-                        .split(|b| *b == b' ')
-                        .map(String::from_utf8_lossy)
-                        .collect()
-                })
-                .unwrap_or_default();
+            let parts: Vec<_> =
+                tab.map(|t| rec[..t].split(|b| *b == b' ').map(String::from_utf8_lossy).collect()).unwrap_or_default();
             let [mode, oid, stage] = &parts[..] else {
-                return Err(Error::new(
-                    Kind::Git,
-                    "Git gave a file list that Perch does not understand.",
-                ));
+                return Err(Error::new(Kind::Git, "Git gave a file list that Perch does not understand."));
             };
             v.push(IndexEntry {
                 mode: u32::from_str_radix(mode, 8).unwrap_or(0),
@@ -205,12 +190,7 @@ impl Repo {
     /// Reads the exact state of every file that is not ignored, plus `extra`.
     pub fn scan(&self, cache: &IdCache, extra: &[RepoPath], cancel: &Cancel) -> Result<Scan> {
         let index = self.index_entries()?;
-        let others = self
-            .git()
-            .quiet(["ls-files", "-z", "-o", "--exclude-standard"])
-            .cancel(cancel)
-            .checked()?
-            .stdout;
+        let others = self.git().quiet(["ls-files", "-z", "-o", "--exclude-standard"]).cancel(cancel).checked()?.stdout;
         let mut in_index: HashMap<&RepoPath, &IndexEntry> = HashMap::new();
         let mut scan = Scan {
             entries: Entries::new(),
@@ -223,13 +203,7 @@ impl Repo {
         for e in &index {
             if e.mode == 0o160000 {
                 if e.stage == 0 {
-                    scan.entries.insert(
-                        e.path.clone(),
-                        Entry {
-                            mode: e.mode,
-                            oid: e.oid.clone(),
-                        },
-                    );
+                    scan.entries.insert(e.path.clone(), Entry { mode: e.mode, oid: e.oid.clone() });
                 }
                 scan.not_saved.push(e.path.clone());
             } else {
@@ -259,9 +233,7 @@ impl Repo {
         }
         let known = std::mem::take(&mut *cache.0.lock().unwrap_or_else(|e| e.into_inner()));
         let next = AtomicUsize::new(0);
-        let threads = std::thread::available_parallelism()
-            .map_or(2, |n| n.get())
-            .clamp(1, 6);
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 6);
         type Id = Option<(Stat, String, i128)>;
         let ids: Vec<Mutex<Id>> = work.iter().map(|_| Mutex::new(None)).collect();
         std::thread::scope(|s| {
@@ -286,8 +258,7 @@ impl Repo {
         let mut fresh = HashMap::with_capacity(work.len());
         let mut differs = Vec::new();
         for ((p, _), id) in work.into_iter().zip(ids) {
-            let Some((stat, oid, read_at)) = id.into_inner().unwrap_or_else(|e| e.into_inner())
-            else {
+            let Some((stat, oid, read_at)) = id.into_inner().unwrap_or_else(|e| e.into_inner()) else {
                 scan.extra.remove(&p);
                 scan.not_saved.push(p);
                 continue;
@@ -300,13 +271,7 @@ impl Repo {
             if stat.is_file() && in_index.get(&p).is_some_and(|e| e.oid != oid) {
                 differs.push(p.clone());
             }
-            scan.entries.insert(
-                p.clone(),
-                Entry {
-                    mode: stat.git_mode(),
-                    oid,
-                },
-            );
+            scan.entries.insert(p.clone(), Entry { mode: stat.git_mode(), oid });
             scan.stats.insert(p, stat);
         }
         *cache.0.lock().unwrap_or_else(|e| e.into_inner()) = fresh;
@@ -320,11 +285,7 @@ impl Repo {
             let at = now_ns();
             let oid = if st.is_symlink() {
                 let t = fs::read_link(p.on_disk(self.root())).ok()?;
-                Some(object::id(
-                    self.is_sha256(),
-                    "blob",
-                    t.as_os_str().as_bytes(),
-                ))
+                Some(object::id(self.is_sha256(), "blob", t.as_os_str().as_bytes()))
             } else {
                 let mut f = files::open_file(self.root(), p).ok()?;
                 object::id_of_file(self.is_sha256(), &mut f, st.size).ok()
@@ -352,12 +313,8 @@ impl Repo {
         if differs.is_empty() || !store.is_dir() {
             return Ok(());
         }
-        let out = self
-            .git()
-            .quiet(["check-attr", "-z", "--stdin", "filter"])
-            .stdin(nul_list(differs))
-            .checked()?
-            .stdout;
+        let out =
+            self.git().quiet(["check-attr", "-z", "--stdin", "filter"]).stdin(nul_list(differs)).checked()?.stdout;
         let fields: Vec<&[u8]> = out.split(|b| *b == 0).collect();
         for f in fields.as_chunks::<3>().0.iter().filter(|f| f[2] == b"lfs") {
             let p = RepoPath::new(f[0]);
@@ -367,13 +324,8 @@ impl Repo {
             let Some(sum) = sha256_of(self, &p) else {
                 continue;
             };
-            let pointer = format!(
-                "version https://git-lfs.github.com/spec/v1\noid sha256:{sum}\nsize {}\n",
-                stat.size
-            );
-            if object::id(self.is_sha256(), "blob", pointer.as_bytes()) == e.oid
-                && lfs_object(&store, &sum).is_file()
-            {
+            let pointer = format!("version https://git-lfs.github.com/spec/v1\noid sha256:{sum}\nsize {}\n", stat.size);
+            if object::id(self.is_sha256(), "blob", pointer.as_bytes()) == e.oid && lfs_object(&store, &sum).is_file() {
                 if let Some(entry) = scan.entries.get_mut(&p) {
                     entry.oid.clone_from(&e.oid);
                 }
@@ -384,13 +336,7 @@ impl Repo {
     }
 
     /// Saves the state of all files.
-    pub fn save_point(
-        &self,
-        kind: PointKind,
-        title: &str,
-        cache: &IdCache,
-        cancel: &Cancel,
-    ) -> Result<Point> {
+    pub fn save_point(&self, kind: PointKind, title: &str, cache: &IdCache, cancel: &Cancel) -> Result<Point> {
         let scan = self.scan(cache, &[], cancel)?;
         self.store(kind, title, &scan, cancel)
     }
@@ -416,14 +362,10 @@ impl Repo {
         if let Some(p) = touched.iter().find(|p| scan.not_saved.contains(p)) {
             return Err(Error::new(
                 Kind::RecoveryFailed,
-                format!(
-                    "Perch could not save a copy of \u{201c}{p}\u{201d}, so it changed nothing."
-                ),
+                format!("Perch could not save a copy of \u{201c}{p}\u{201d}, so it changed nothing."),
             ));
         }
-        let point = self
-            .store(PointKind::Recovery, title, &scan, cancel)
-            .map_err(wrap)?;
+        let point = self.store(PointKind::Recovery, title, &scan, cancel).map_err(wrap)?;
         self.prune_recovery(&point);
         Ok((point, scan))
     }
@@ -437,9 +379,8 @@ impl Repo {
                 continue;
             }
             if e.mode == 0o120000 {
-                let target = fs::read_link(p.on_disk(self.root())).map_err(|e| {
-                    Error::io(&format!("\u{201c}{p}\u{201d} could not be read"), &e)
-                })?;
+                let target = fs::read_link(p.on_disk(self.root()))
+                    .map_err(|e| Error::io(&format!("\u{201c}{p}\u{201d} could not be read"), &e))?;
                 let id = self
                     .git()
                     .quiet(["hash-object", "-w", "--stdin"])
@@ -472,40 +413,26 @@ impl Repo {
         }
         cancel.check()?;
         let head = self.head()?;
-        let tree = self.write_tree(
-            scan.entries
-                .iter()
-                .map(|(p, e)| (e.mode, e.oid.as_str(), p.as_bytes().to_vec())),
-        )?;
+        let tree =
+            self.write_tree(scan.entries.iter().map(|(p, e)| (e.mode, e.oid.as_str(), p.as_bytes().to_vec())))?;
         let staged = !self
             .git()
-            .quiet([
-                "diff-index",
-                "--cached",
-                "--quiet",
-                "--ignore-submodules=dirty",
-            ])
+            .quiet(["diff-index", "--cached", "--quiet", "--ignore-submodules=dirty"])
             .arg(self.head_tree()?)
             .arg("--")
             .output()?
             .ok();
         let index_commit = if staged {
-            let t = self.write_tree(index.iter().map(|e| {
-                (
-                    e.mode,
-                    e.oid.as_str(),
-                    [format!("{}/", e.stage).as_bytes(), e.path.as_bytes()].concat(),
-                )
-            }))?;
+            let t =
+                self.write_tree(index.iter().map(|e| {
+                    (e.mode, e.oid.as_str(), [format!("{}/", e.stage).as_bytes(), e.path.as_bytes()].concat())
+                }))?;
             Some(self.commit_tree(&t, &[], "Index saved by Perch")?)
         } else {
             None
         };
         let created = (now_ns() / 1_000_000) as u64;
-        let branch = self
-            .git()
-            .quiet(["symbolic-ref", "--quiet", "--short", "HEAD"])
-            .output()?;
+        let branch = self.git().quiet(["symbolic-ref", "--quiet", "--short", "HEAD"]).output()?;
         let meta = Meta {
             kind,
             created,
@@ -517,36 +444,17 @@ impl Repo {
             index: index_commit.clone(),
         };
         let title = title.lines().next().unwrap_or("").trim();
-        let title = if title.is_empty() {
-            "Saved point"
-        } else {
-            title
-        };
+        let title = if title.is_empty() { "Saved point" } else { title };
         let json = serde_json::to_string(&meta).map_err(|e| Error::new(Kind::Io, e.to_string()))?;
-        let parents: Vec<&str> = head
-            .iter()
-            .chain(&index_commit)
-            .map(String::as_str)
-            .collect();
+        let parents: Vec<&str> = head.iter().chain(&index_commit).map(String::as_str).collect();
         let commit = self.commit_tree(&tree, &parents, &format!("{title}\n\nperch: {json}"))?;
         self.flush_to_disk()?;
         let reference = format!("refs/perch/{}/{}-{}", kind.folder(), created, &commit[..8]);
-        self.git()
-            .quiet(["update-ref", "--", &reference, &commit, &self.null_oid()])
-            .checked()?;
-        Ok(Point {
-            reference,
-            commit,
-            tree,
-            title: title.to_owned(),
-            meta,
-        })
+        self.git().quiet(["update-ref", "--", &reference, &commit, &self.null_oid()]).checked()?;
+        Ok(Point { reference, commit, tree, title: title.to_owned(), meta })
     }
 
-    pub(crate) fn write_tree<'a>(
-        &self,
-        entries: impl Iterator<Item = (u32, &'a str, Vec<u8>)>,
-    ) -> Result<String> {
+    pub(crate) fn write_tree<'a>(&self, entries: impl Iterator<Item = (u32, &'a str, Vec<u8>)>) -> Result<String> {
         let (_dir, index) = temp_index()?;
         let mut list = Vec::new();
         for (mode, oid, path) in entries {
@@ -555,24 +463,10 @@ impl Repo {
             list.push(0);
         }
         if list.is_empty() {
-            return Ok(self
-                .git()
-                .quiet(["mktree"])
-                .stdin(Vec::new())
-                .checked()?
-                .text());
+            return Ok(self.git().quiet(["mktree"]).stdin(Vec::new()).checked()?.text());
         }
-        self.git()
-            .quiet(["update-index", "-z", "--index-info"])
-            .index(&index)
-            .stdin(list)
-            .checked()?;
-        Ok(self
-            .git()
-            .quiet(["write-tree"])
-            .index(&index)
-            .checked()?
-            .text())
+        self.git().quiet(["update-index", "-z", "--index-info"]).index(&index).stdin(list).checked()?;
+        Ok(self.git().quiet(["write-tree"]).index(&index).checked()?.text())
     }
 
     fn commit_tree(&self, tree: &str, parents: &[&str], message: &str) -> Result<String> {
@@ -581,23 +475,17 @@ impl Repo {
             r = r.args(["-p", p]);
         }
         for who in ["AUTHOR", "COMMITTER"] {
-            r = r
-                .env(format!("GIT_{who}_NAME"), "Perch")
-                .env(format!("GIT_{who}_EMAIL"), "perch@localhost");
+            r = r.env(format!("GIT_{who}_NAME"), "Perch").env(format!("GIT_{who}_EMAIL"), "perch@localhost");
         }
         Ok(r.args(["-F", "-"]).stdin(message).checked()?.text())
     }
 
     /// A recovery point must survive a power cut.
     fn flush_to_disk(&self) -> Result<()> {
-        let d = fs::File::open(self.common_dir())
-            .map_err(|e| Error::io("The repo could not be read", &e))?;
+        let d = fs::File::open(self.common_dir()).map_err(|e| Error::io("The repo could not be read", &e))?;
         // SAFETY: plain system call on an open descriptor.
         if unsafe { libc::syncfs(d.as_raw_fd()) } != 0 {
-            return Err(Error::io(
-                "The disk did not accept the data",
-                &std::io::Error::last_os_error(),
-            ));
+            return Err(Error::io("The disk did not accept the data", &std::io::Error::last_os_error()));
         }
         Ok(())
     }
@@ -606,18 +494,11 @@ impl Repo {
     pub fn points(&self) -> Result<Vec<Point>> {
         let out = self
             .git()
-            .quiet([
-                "for-each-ref",
-                "--format=%(refname)%00%(objectname)%00%(tree)%00%(contents)%00",
-                "refs/perch/",
-            ])
+            .quiet(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(tree)%00%(contents)%00", "refs/perch/"])
             .checked()?
             .stdout;
         let here = encode(&RepoPath::new(self.root().as_os_str().as_bytes()));
-        let f: Vec<_> = out
-            .split(|b| *b == 0)
-            .map(String::from_utf8_lossy)
-            .collect();
+        let f: Vec<_> = out.split(|b| *b == 0).map(String::from_utf8_lossy).collect();
         let mut v: Vec<Point> = f
             .as_chunks::<4>()
             .0
@@ -640,23 +521,14 @@ impl Repo {
     }
 
     pub fn delete_point(&self, p: &Point) -> Result<()> {
-        self.git()
-            .quiet(["update-ref", "-d", "--", &p.reference, &p.commit])
-            .checked()
-            .map(|_| ())
+        self.git().quiet(["update-ref", "-d", "--", &p.reference, &p.commit]).checked().map(|_| ())
     }
 
     /// Drops recovery points older than 60 days, but always keeps the last 20.
     /// Checkpoints are only ever deleted by the user.
     fn prune_recovery(&self, newest: &Point) {
         let old = newest.meta.created.saturating_sub(60 * 24 * 3600 * 1000);
-        for p in self
-            .points()
-            .unwrap_or_default()
-            .iter()
-            .filter(|p| p.meta.kind == PointKind::Recovery)
-            .skip(20)
-        {
+        for p in self.points().unwrap_or_default().iter().filter(|p| p.meta.kind == PointKind::Recovery).skip(20) {
             if p.meta.created < old {
                 let _ = self.delete_point(p);
             }
@@ -664,11 +536,7 @@ impl Repo {
     }
 
     pub fn entries_of(&self, tree: &str) -> Result<Entries> {
-        let out = self
-            .git()
-            .quiet(["ls-tree", "-r", "-z", tree])
-            .checked()?
-            .stdout;
+        let out = self.git().quiet(["ls-tree", "-r", "-z", tree]).checked()?.stdout;
         let mut m = Entries::new();
         for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
             let Some(tab) = rec.iter().position(|b| *b == b'\t') else {
@@ -681,10 +549,7 @@ impl Repo {
             };
             m.insert(
                 RepoPath::new(&rec[tab + 1..]),
-                Entry {
-                    mode: u32::from_str_radix(mode, 8).unwrap_or(0),
-                    oid: oid.to_owned(),
-                },
+                Entry { mode: u32::from_str_radix(mode, 8).unwrap_or(0), oid: oid.to_owned() },
             );
         }
         Ok(m)
@@ -703,50 +568,34 @@ impl Repo {
         let wanted = |p: &RepoPath| paths.is_none_or(|l| l.contains(p));
         let then = self.entries_of(&point.tree)?;
         // Files that are ignored now can still be in the way, so save them too.
-        let targets: Vec<RepoPath> = then
-            .iter()
-            .filter(|(p, e)| wanted(p) && e.mode != 0o160000)
-            .map(|(p, _)| p.clone())
-            .collect();
+        let targets: Vec<RepoPath> =
+            then.iter().filter(|(p, e)| wanted(p) && e.mode != 0o160000).map(|(p, _)| p.clone()).collect();
         let title = match paths {
             None => format!("Before going back to \u{201c}{}\u{201d}", point.title),
             Some([one]) => format!("Before restoring {}", one.file_name()),
             Some(l) => format!("Before restoring {} files", l.len()),
         };
         let (recovery, now) = self.save_recovery(&title, &targets, cache, cancel)?;
-        let mut done = Restored {
-            recovery,
-            written: 0,
-            deleted: 0,
-            skipped: Vec::new(),
-        };
+        let mut done = Restored { recovery, written: 0, deleted: 0, skipped: Vec::new() };
 
-        let writes: Vec<(&RepoPath, &Entry)> = then
-            .iter()
-            .filter(|(p, e)| wanted(p) && e.mode != 0o160000 && now.entries.get(*p) != Some(*e))
-            .collect();
+        let writes: Vec<(&RepoPath, &Entry)> =
+            then.iter().filter(|(p, e)| wanted(p) && e.mode != 0o160000 && now.entries.get(*p) != Some(*e)).collect();
         let deletes: Vec<&RepoPath> = now
             .entries
             .iter()
-            .filter(|(p, e)| {
-                wanted(p) && e.mode != 0o160000 && !then.contains_key(*p) && !now.extra.contains(*p)
-            })
+            .filter(|(p, e)| wanted(p) && e.mode != 0o160000 && !then.contains_key(*p) && !now.extra.contains(*p))
             .map(|(p, _)| p)
             .collect();
         let under = |a: &RepoPath, b: &RepoPath| {
-            a.as_bytes()
-                .strip_prefix(b.as_bytes())
-                .is_some_and(|r| r.first() == Some(&b'/'))
+            a.as_bytes().strip_prefix(b.as_bytes()).is_some_and(|r| r.first() == Some(&b'/'))
         };
         let write_set: BTreeSet<&RepoPath> = writes.iter().map(|(p, _)| *p).collect();
         let in_the_way = |d: &RepoPath| {
-            write_set
-                .range(RepoPath::new(&[d.as_bytes(), b"/"].concat())..)
-                .next()
-                .is_some_and(|w| under(w, d))
-                || d.as_bytes().iter().enumerate().any(|(i, b)| {
-                    *b == b'/' && write_set.contains(&RepoPath::new(&d.as_bytes()[..i]))
-                })
+            write_set.range(RepoPath::new(&[d.as_bytes(), b"/"].concat())..).next().is_some_and(|w| under(w, d))
+                || d.as_bytes()
+                    .iter()
+                    .enumerate()
+                    .any(|(i, b)| *b == b'/' && write_set.contains(&RepoPath::new(&d.as_bytes()[..i])))
         };
         let (first, last): (Vec<_>, Vec<_>) = deletes.into_iter().partition(|d| in_the_way(d));
         for p in first {
@@ -781,22 +630,19 @@ impl Repo {
         let (large, plain): (Vec<_>, Vec<_>) = writes.iter().partition(|(p, _)| lfs.contains(*p));
         for (p, e) in large {
             let pointer = String::from_utf8_lossy(&self.blob(&e.oid, 4096)?).into_owned();
-            let sum = pointer
-                .lines()
-                .find_map(|l| l.strip_prefix("oid sha256:"))
-                .unwrap_or("");
+            let sum = pointer.lines().find_map(|l| l.strip_prefix("oid sha256:")).unwrap_or("");
             let src = lfs_object(&self.common_dir().join("lfs/objects"), sum);
             let Ok(mut f) = fs::File::open(&src) else {
-                done.skipped.push(((*p).clone(), "Its content is no longer in the LFS store. Run \u{201c}git lfs pull\u{201d} to get it.".into()));
+                done.skipped.push((
+                    (*p).clone(),
+                    "Its content is no longer in the LFS store. Run \u{201c}git lfs pull\u{201d} to get it.".into(),
+                ));
                 continue;
             };
             let mut r = Replacement::new(self.root(), p, e.mode)?;
             let mut buf = vec![0u8; 128 * 1024];
             loop {
-                match f
-                    .read(&mut buf)
-                    .map_err(|e| Error::io("The LFS store could not be read", &e))?
-                {
+                match f.read(&mut buf).map_err(|e| Error::io("The LFS store could not be read", &e))? {
                     0 => break,
                     n => r.write(&buf[..n])?,
                 }
@@ -828,8 +674,7 @@ impl Repo {
                         header.clear();
                         let size = text.split(' ').nth(2).and_then(|s| s.parse().ok());
                         left = Some(size.ok_or_else(|| {
-                            Error::new(Kind::Git, "A saved file is missing from the repo.")
-                                .with_details(text.clone())
+                            Error::new(Kind::Git, "A saved file is missing from the repo.").with_details(text.clone())
                         })?);
                         let (p, e) = plain[at];
                         match Replacement::new(root, p, e.mode) {
@@ -848,10 +693,8 @@ impl Repo {
                             let saved = now.stats.get(p);
                             let target = p.on_disk(root);
                             if fs::symlink_metadata(&target).is_ok_and(|m| m.is_dir()) {
-                                done.skipped.push((
-                                    (*p).clone(),
-                                    "A folder with ignored files is in its place.".into(),
-                                ));
+                                done.skipped
+                                    .push(((*p).clone(), "A folder with ignored files is in its place.".into()));
                             } else {
                                 if e.mode == 0o120000 {
                                     r.finish_symlink(&link, saved)?
@@ -879,16 +722,13 @@ impl Repo {
             }
             Ok(())
         };
-        self.git()
-            .quiet(["cat-file", "--batch"])
-            .stdin(list)
-            .stream(&mut |b| match feed(b) {
-                Ok(()) => true,
-                Err(e) => {
-                    problem = Some(e);
-                    false
-                }
-            })?;
+        self.git().quiet(["cat-file", "--batch"]).stdin(list).stream(&mut |b| match feed(b) {
+            Ok(()) => true,
+            Err(e) => {
+                problem = Some(e);
+                false
+            }
+        })?;
         match problem {
             Some(e) => Err(e),
             None if at < plain.len() => Err(Error::new(
@@ -903,9 +743,7 @@ impl Repo {
 fn moved_on(p: &RepoPath) -> Error {
     Error::new(
         Kind::ChangedMeanwhile,
-        format!(
-            "\u{201c}{p}\u{201d} changed while it was being saved. Wait a moment and try again."
-        ),
+        format!("\u{201c}{p}\u{201d} changed while it was being saved. Wait a moment and try again."),
     )
 }
 
@@ -929,13 +767,8 @@ pub(crate) fn crash_point() {
     #[cfg(debug_assertions)]
     {
         static LEFT: std::sync::OnceLock<Option<AtomicUsize>> = std::sync::OnceLock::new();
-        let left = LEFT.get_or_init(|| {
-            std::env::var("PERCH_TEST_CRASH_AFTER")
-                .ok()?
-                .parse()
-                .ok()
-                .map(AtomicUsize::new)
-        });
+        let left =
+            LEFT.get_or_init(|| std::env::var("PERCH_TEST_CRASH_AFTER").ok()?.parse().ok().map(AtomicUsize::new));
         if let Some(n) = left
             && n.fetch_sub(1, Ordering::SeqCst) == 1
         {

@@ -43,12 +43,10 @@ impl RepoPath {
     pub fn is_safe(&self) -> bool {
         !self.0.is_empty()
             && !self.0.contains(&0)
-            && self.0.split(|b| *b == b'/').all(|part| {
-                !part.is_empty()
-                    && part != b"."
-                    && part != b".."
-                    && !part.eq_ignore_ascii_case(b".git")
-            })
+            && self
+                .0
+                .split(|b| *b == b'/')
+                .all(|part| !part.is_empty() && part != b"." && part != b".." && !part.eq_ignore_ascii_case(b".git"))
     }
 }
 
@@ -105,26 +103,14 @@ mod tests {
     #[test]
     fn names_that_could_mislead_are_made_visible() {
         assert_eq!(RepoPath::from("a\nb").to_string(), "a\u{240a}b");
-        assert_eq!(
-            RepoPath::from("cod\u{202e}exe.txt").to_string(),
-            "cod<U+202E>exe.txt"
-        );
+        assert_eq!(RepoPath::from("cod\u{202e}exe.txt").to_string(), "cod<U+202E>exe.txt");
         assert_eq!(RepoPath::new(b"x/\xff").file_name(), "\u{fffd}");
         assert_eq!(RepoPath::from("a/b/c.rs").folder(), "a/b");
     }
 
     #[test]
     fn paths_cannot_leave_the_repo() {
-        for bad in [
-            "",
-            "/etc/passwd",
-            "../x",
-            "a/../../x",
-            "a//b",
-            ".git/config",
-            "a/.GIT/x",
-            "./a",
-        ] {
+        for bad in ["", "/etc/passwd", "../x", "a/../../x", "a//b", ".git/config", "a/.GIT/x", "./a"] {
             assert!(!RepoPath::from(bad).is_safe(), "{bad}");
         }
         for good in ["a", "-rf", "a/..b", ".gitignore", " ", "a\nb"] {

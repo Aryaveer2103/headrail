@@ -20,14 +20,7 @@ impl TestRepo {
             .map(|file| Pick { file, lines: None })
             .collect();
         assert_eq!(picks.len(), names.len(), "{:?}", s.files);
-        self.repo().commit(
-            &picks,
-            message,
-            amend,
-            &self.cache,
-            &Cancel::new(),
-            &mut |_| {},
-        )
+        self.repo().commit(&picks, message, amend, &self.cache, &Cancel::new(), &mut |_| {})
     }
     /// Commits the lines of one file for which `want` is true.
     pub fn commit_lines(
@@ -41,21 +34,10 @@ impl TestRepo {
         let d = d.text().unwrap();
         let on: Vec<bool> = (0..d.lines.len())
             .map(|i| {
-                d.lines[i].kind != LineKind::Context
-                    && want(d.lines[i].kind, &String::from_utf8_lossy(d.bytes(i)))
+                d.lines[i].kind != LineKind::Context && want(d.lines[i].kind, &String::from_utf8_lossy(d.bytes(i)))
             })
             .collect();
-        r.commit(
-            &[Pick {
-                file: &f,
-                lines: Some((d, &on)),
-            }],
-            "part",
-            false,
-            &self.cache,
-            &Cancel::new(),
-            &mut |_| {},
-        )
+        r.commit(&[Pick { file: &f, lines: Some((d, &on)) }], "part", false, &self.cache, &Cancel::new(), &mut |_| {})
     }
     pub fn hook(&self, name: &str, script: &str) {
         let p = format!(".git/hooks/{name}");
@@ -74,26 +56,12 @@ fn only_picked_files_are_committed() {
     std::fs::remove_file(t.path("swap")).unwrap();
     t.write("swap/inner", "1\n");
     let before = t.everything();
-    t.commit_files(
-        &["a", "gone", "new", "swap", "swap/inner"],
-        "  picked\n\nbody\n\n",
-        false,
-    )
-    .unwrap();
+    t.commit_files(&["a", "gone", "new", "swap", "swap/inner"], "  picked\n\nbody\n\n", false).unwrap();
     assert_eq!(t.everything(), before);
     assert_eq!(t.names(), ["b"]);
-    assert_eq!(
-        t.git(&["log", "-1", "--format=%B"]),
-        "picked\n\nbody\n".trim_end()
-    );
-    assert_eq!(
-        t.git(&["ls-tree", "-r", "--name-only", "HEAD"]),
-        "a\nb\nnew\nswap/inner"
-    );
-    assert_eq!(
-        t.git(&["status", "--porcelain"]),
-        "M b".to_owned().replacen("M", " M", 1)
-    );
+    assert_eq!(t.git(&["log", "-1", "--format=%B"]), "picked\n\nbody\n".trim_end());
+    assert_eq!(t.git(&["ls-tree", "-r", "--name-only", "HEAD"]), "a\nb\nnew\nswap/inner");
+    assert_eq!(t.git(&["status", "--porcelain"]), "M b".to_owned().replacen("M", " M", 1));
 }
 
 #[test]
@@ -102,10 +70,7 @@ fn single_lines_are_committed_and_the_rest_stays_byte_for_byte() {
     t.write("f", b"one\r\n=\nTWO\nnew caf\xe9\n=\nthree");
     t.write("other", "y\n");
     let before = t.everything();
-    t.commit_lines("f", |k, s| {
-        matches!((k, s), (LineKind::Delete, "two") | (LineKind::Add, "TWO"))
-    })
-    .unwrap();
+    t.commit_lines("f", |k, s| matches!((k, s), (LineKind::Delete, "two") | (LineKind::Add, "TWO"))).unwrap();
     assert_eq!(t.everything(), before);
     assert_eq!(t.git(&["show", "HEAD:f"]), "one\n=\nTWO\n=\nthree");
     assert_eq!(t.git(&["show", "HEAD:other"]), "x");
@@ -118,8 +83,7 @@ fn single_lines_are_committed_and_the_rest_stays_byte_for_byte() {
 fn choosing_inside_one_block_keeps_the_order_of_the_diff() {
     let t = TestRepo::with(&[("f", "one\ntwo\nthree\n")]);
     t.write("f", "ONE\nTWO\nTHREE\n");
-    t.commit_lines("f", |_, s| s.eq_ignore_ascii_case("two"))
-        .unwrap();
+    t.commit_lines("f", |_, s| s.eq_ignore_ascii_case("two")).unwrap();
     assert_eq!(t.git(&["show", "HEAD:f"]), "one\nthree\nTWO");
 }
 
@@ -173,10 +137,7 @@ fn things_staged_elsewhere_stay_staged_and_out_of_the_commit() {
     let c = t.commit_files(&["a"], "only a", false).unwrap();
     assert!(c.recovery.is_none());
     assert_eq!(t.git(&["show", "--name-only", "--format=", "HEAD"]), "a");
-    assert_eq!(
-        t.git(&["diff", "--cached", "--name-status"]),
-        "D\td\nA\tn\nM\ts"
-    );
+    assert_eq!(t.git(&["diff", "--cached", "--name-status"]), "D\td\nA\tn\nM\ts");
 }
 
 #[test]
@@ -228,21 +189,7 @@ fn cancelling_during_a_hook_commits_nothing() {
         c2.cancel();
     });
     let f = t.file("a");
-    let e = t
-        .repo()
-        .commit(
-            &[Pick {
-                file: &f,
-                lines: None,
-            }],
-            "x",
-            false,
-            &t.cache,
-            &c,
-            &mut |_| {},
-        )
-        .err()
-        .unwrap();
+    let e = t.repo().commit(&[Pick { file: &f, lines: None }], "x", false, &t.cache, &c, &mut |_| {}).err().unwrap();
     assert_eq!(e.kind, Kind::Cancelled);
     assert_eq!(t.git(&["ls-files", "-s"]), index);
     assert_eq!(t.git(&["rev-list", "--count", "HEAD"]), "1");
@@ -274,33 +221,15 @@ fn amend_and_undo() {
 fn mistakes_are_explained() {
     let t = TestRepo::with(&[("a", "1\n")]);
     t.write("a", "2\n");
-    assert_eq!(
-        t.commit_files(&["a"], " \n", false).err().unwrap().kind,
-        Kind::Invalid
-    );
-    assert_eq!(
-        t.commit_files(&[], "x", false).err().unwrap().kind,
-        Kind::Invalid
-    );
-    assert_eq!(
-        t.commit_lines("a", |_, _| false).err().unwrap().kind,
-        Kind::Invalid
-    );
+    assert_eq!(t.commit_files(&["a"], " \n", false).err().unwrap().kind, Kind::Invalid);
+    assert_eq!(t.commit_files(&[], "x", false).err().unwrap().kind, Kind::Invalid);
+    assert_eq!(t.commit_lines("a", |_, _| false).err().unwrap().kind, Kind::Invalid);
     t.git(&["config", "user.useConfigOnly", "true"]);
     t.git(&["config", "user.name", ""]);
-    assert_eq!(
-        t.commit_files(&["a"], "x", false).err().unwrap().kind,
-        Kind::IdentityMissing
-    );
-    t.repo()
-        .set_identity("Me", "me@example.com", false)
-        .unwrap();
-    t.commit_files(&["a"], "-m x\n# not a comment", false)
-        .unwrap();
-    assert_eq!(
-        t.git(&["log", "-1", "--format=%an %B"]),
-        "Me -m x\n# not a comment"
-    );
+    assert_eq!(t.commit_files(&["a"], "x", false).err().unwrap().kind, Kind::IdentityMissing);
+    t.repo().set_identity("Me", "me@example.com", false).unwrap();
+    t.commit_files(&["a"], "-m x\n# not a comment", false).unwrap();
+    assert_eq!(t.git(&["log", "-1", "--format=%an %B"]), "Me -m x\n# not a comment");
 }
 
 #[test]
@@ -313,18 +242,7 @@ fn a_file_edited_after_the_diff_commits_what_was_shown() {
     let d = d.text().unwrap();
     let on: Vec<bool> = (0..d.lines.len()).map(|i| d.bytes(i) != b"also").collect();
     t.write("a", "1\nsneaky\n");
-    r.commit(
-        &[Pick {
-            file: &f,
-            lines: Some((d, &on)),
-        }],
-        "x",
-        false,
-        &t.cache,
-        &Cancel::new(),
-        &mut |_| {},
-    )
-    .unwrap();
+    r.commit(&[Pick { file: &f, lines: Some((d, &on)) }], "x", false, &t.cache, &Cancel::new(), &mut |_| {}).unwrap();
     assert_eq!(t.git(&["show", "HEAD:a"]), "1\nshown");
     assert_eq!(t.read("a"), "1\nsneaky\n");
 }
@@ -338,12 +256,7 @@ fn a_crash_while_committing_loses_nothing() {
         t.write("new", "n\n");
         let before = t.everything();
         let o = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "commit::crash_child",
-                "--exact",
-                "--ignored",
-                "--test-threads=1",
-            ])
+            .args(["commit::crash_child", "--exact", "--ignored", "--test-threads=1"])
             .env("PERCH_TEST_CRASH_AFTER", after.to_string())
             .env("PERCH_TEST_REPO", &t.root)
             .output()
@@ -371,20 +284,9 @@ fn crash_child() {
     };
     let r = perch_core::Repo::open_ready(root.as_ref()).unwrap();
     let s = r.status(&Cancel::new()).unwrap();
-    let picks: Vec<_> = s
-        .files
-        .iter()
-        .filter(|f| f.path.as_bytes() != b"b")
-        .map(|file| Pick { file, lines: None })
-        .collect();
-    let _ = r.commit(
-        &picks,
-        "x",
-        false,
-        &Default::default(),
-        &Cancel::new(),
-        &mut |_| {},
-    );
+    let picks: Vec<_> =
+        s.files.iter().filter(|f| f.path.as_bytes() != b"b").map(|file| Pick { file, lines: None }).collect();
+    let _ = r.commit(&picks, "x", false, &Default::default(), &Cancel::new(), &mut |_| {});
 }
 
 #[test]

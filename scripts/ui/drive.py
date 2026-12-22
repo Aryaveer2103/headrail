@@ -2,7 +2,7 @@
 """Runs Perch on its own virtual display with its own HOME, and uses it like a
 person would: through the screen, the keyboard and the accessibility tree."""
 
-import contextlib, ctypes, fcntl, os, pathlib, shutil, signal, subprocess, sys, tempfile, time
+import ctypes, fcntl, os, pathlib, shutil, signal, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP_ID = "io.github.perch_git.Perch"
@@ -52,22 +52,22 @@ class Desk:
         self.x = X(self.display)
 
     def _xvfb(self):
-        # Two servers that start together can pick the same number, so take
-        # turns while one starts.
-        with self._turn():
-            r, w = os.pipe()
-            self.server = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", f"{self.size[0]}x{self.size[1]}x24", "-nolisten", "tcp"], pass_fds=[w], stderr=subprocess.DEVNULL)
-            os.close(w)
-            n = os.read(r, 20).decode().strip()
-            os.close(r)
-            assert n, "Xvfb did not start"
-            return f":{n}"
-
-    @contextlib.contextmanager
-    def _turn(self):
-        with open(pathlib.Path(tempfile.gettempdir()) / "perch-ui.lock", "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            yield
+        # Each run keeps its own display number for as long as it lives.
+        for n in range(90, 190):
+            self.number = open(pathlib.Path(tempfile.gettempdir()) / f"perch-ui-{n}.lock", "w")
+            try:
+                fcntl.flock(self.number, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            if os.path.exists(f"/tmp/.X11-unix/X{n}"):
+                continue
+            size = f"{self.size[0]}x{self.size[1]}x24"
+            self.server = subprocess.Popen(["Xvfb", f":{n}", "-screen", "0", size, "-nolisten", "tcp", "-noreset"], stderr=subprocess.DEVNULL)
+            for _ in range(100):
+                if os.path.exists(f"/tmp/.X11-unix/X{n}"):
+                    return f":{n}"
+                time.sleep(0.05)
+        raise SystemExit("Xvfb did not start")
 
     def git(self, *args, cwd):
         env = self.env | {"GIT_AUTHOR_DATE": getattr(self, "date", ""), "GIT_COMMITTER_DATE": getattr(self, "date", "")} if getattr(self, "date", "") else self.env
@@ -100,11 +100,8 @@ class Desk:
         for p in reversed(self.helpers):
             p.terminate()
             p.wait()
-        # A closing server deletes the socket of its number, also if a new one
-        # has just taken that number.
-        with self._turn():
-            self.server.terminate()
-            self.server.wait()
+        self.server.terminate()
+        self.server.wait()
         os.kill(self.bus, signal.SIGTERM)
         text = (self.dir / "log").read_text() if (self.dir / "log").exists() else ""
         shutil.rmtree(self.dir, ignore_errors=True)

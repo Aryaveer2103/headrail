@@ -57,19 +57,11 @@ impl Shown {
             let mut i = hunk.lines.start;
             while i < hunk.lines.end {
                 if diff.lines[i].kind == LineKind::Context {
-                    rows.push(if split {
-                        RowKind::Pair(i as u32, i as u32)
-                    } else {
-                        RowKind::Line(i as u32)
-                    });
+                    rows.push(if split { RowKind::Pair(i as u32, i as u32) } else { RowKind::Line(i as u32) });
                     i += 1;
                     continue;
                 }
-                let run = |from: usize, k| {
-                    (from..hunk.lines.end)
-                        .take_while(|j| diff.lines[*j].kind == k)
-                        .count()
-                };
+                let run = |from: usize, k| (from..hunk.lines.end).take_while(|j| diff.lines[*j].kind == k).count();
                 let gone = run(i, LineKind::Delete);
                 let new = run(i + gone, LineKind::Add);
                 let (a, b) = (i, i + gone);
@@ -81,19 +73,14 @@ impl Shown {
                     let side = |from: usize, n: usize, k: usize| {
                         if k < n { (from + k) as u32 } else { NONE }
                     };
-                    rows.extend(
-                        (0..gone.max(new))
-                            .map(|k| RowKind::Pair(side(a, gone, k), side(b, new, k))),
-                    );
+                    rows.extend((0..gone.max(new)).map(|k| RowKind::Pair(side(a, gone, k), side(b, new, k))));
                 } else {
                     rows.extend((a..b + new).map(|k| RowKind::Line(k as u32)));
                 }
                 i = b + new;
             }
         }
-        let last = diff.hunks.last().map_or(1, |h| {
-            (h.old_start + h.old_count).max(h.new_start + h.new_count)
-        });
+        let last = diff.hunks.last().map_or(1, |h| (h.old_start + h.old_count).max(h.new_start + h.new_count));
         Self {
             lang: highlight::language(name),
             states: diff.hunks.iter().map(|_| OnceCell::new()).collect(),
@@ -177,11 +164,7 @@ fn clipped(b: &[u8]) -> String {
             '\r' => '\u{240d}',
             '\0'..='\x1f' => char::from_u32(0x2400 + c as u32).unwrap_or('?'),
             // Characters that reorder text could hide what code really does.
-            '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{200b}'
-            | '\u{2028}'
-            | '\u{2029}' => '\u{fffd}',
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200b}' | '\u{2028}' | '\u{2029}' => '\u{fffd}',
             c => c,
         })
         .collect();
@@ -250,23 +233,9 @@ fn palette(dark: bool, other: bool) -> Palette {
     };
     // Comment, Text, Number, Keyword, Type, Name
     let classes = if dark {
-        [
-            p(0x8f98a3),
-            p(0x9ecbff),
-            p(0xf2b880),
-            p(0xd8a6ff),
-            p(0x7fdbca),
-            p(0x82b7ff),
-        ]
+        [p(0x8f98a3), p(0x9ecbff), p(0xf2b880), p(0xd8a6ff), p(0x7fdbca), p(0x82b7ff)]
     } else {
-        [
-            p(0x5f6873),
-            p(0x0a4c8c),
-            p(0x8a4b00),
-            p(0x7a2aa8),
-            p(0x0b6b5d),
-            p(0x1d4fa8),
-        ]
+        [p(0x5f6873), p(0x0a4c8c), p(0x8a4b00), p(0x7a2aa8), p(0x0b6b5d), p(0x1d4fa8)]
     };
     let (a, d) = match (dark, other) {
         (false, false) => (0x1a9c5b, 0xd6453d),
@@ -282,16 +251,8 @@ fn palette(dark: bool, other: bool) -> Palette {
         del_strong: rgb(d, strong),
         add_mark: rgb(a, 1.0),
         del_mark: rgb(d, 1.0),
-        empty: if dark {
-            rgb(0xffffff, 0.025)
-        } else {
-            rgb(0x000000, 0.025)
-        },
-        number: if dark {
-            rgb(0xffffff, 0.50)
-        } else {
-            rgb(0x000000, 0.55)
-        },
+        empty: if dark { rgb(0xffffff, 0.025) } else { rgb(0x000000, 0.025) },
+        number: if dark { rgb(0xffffff, 0.50) } else { rgb(0x000000, 0.55) },
         classes,
     }
 }
@@ -355,20 +316,11 @@ impl Row {
     #[cfg(debug_assertions)]
     pub fn first_text(&self) -> String {
         let l = self.imp().layouts.borrow();
-        l.iter()
-            .flatten()
-            .map(|l| l.text().to_string())
-            .collect::<Vec<_>>()
-            .join(" | ")
+        l.iter().flatten().map(|l| l.text().to_string()).collect::<Vec<_>>().join(" | ")
     }
 
     fn kind(&self, v: &Inner) -> Option<RowKind> {
-        v.shown
-            .borrow()
-            .as_ref()?
-            .rows
-            .get(self.imp().position.get() as usize)
-            .copied()
+        v.shown.borrow().as_ref()?.rows.get(self.imp().position.get() as usize).copied()
     }
 
     fn is_split(&self, v: &Inner) -> bool {
@@ -415,12 +367,9 @@ impl Row {
         let text = match self.kind(v) {
             Some(RowKind::Line(i)) => one(i),
             Some(RowKind::Pair(a, b)) if a == b => one(a),
-            Some(RowKind::Pair(a, b)) => [a, b]
-                .into_iter()
-                .filter(|i| *i != NONE)
-                .map(one)
-                .collect::<Vec<_>>()
-                .join(". "),
+            Some(RowKind::Pair(a, b)) => {
+                [a, b].into_iter().filter(|i| *i != NONE).map(one).collect::<Vec<_>>().join(". ")
+            }
             _ => return,
         };
         self.update_property(&[gtk::accessible::Property::Label(&text)]);
@@ -435,12 +384,7 @@ impl Row {
         let p = palette(adw::StyleManager::default().is_dark(), v.other_colors.get());
         let layouts = self.imp().layouts.borrow();
         let g = v.gutter();
-        let one = |s: &gtk::Snapshot,
-                   i: u32,
-                   x: f32,
-                   w: f32,
-                   layout: &Option<pango::Layout>,
-                   both: bool| {
+        let one = |s: &gtk::Snapshot, i: u32, x: f32, w: f32, layout: &Option<pango::Layout>, both: bool| {
             if i == NONE {
                 s.append_color(&p.empty, &graphene::Rect::new(x, 0.0, w, h));
                 return;
@@ -463,11 +407,7 @@ impl Row {
                     v.text(s, self, "\u{2713}", x, g.tick, 1, &rgb(0xffffff, 1.0));
                 } else {
                     let mut faint = *m;
-                    faint.set_alpha(if self.imp().hover_gutter.get() {
-                        0.45
-                    } else {
-                        0.22
-                    });
+                    faint.set_alpha(if self.imp().hover_gutter.get() { 0.45 } else { 0.22 });
                     s.append_color(&faint, &r);
                 }
             } else if let Some(m) = mark {
@@ -480,11 +420,7 @@ impl Row {
                 at += g.number;
                 v.text(s, self, &number(l.new), at, g.number, 2, &p.number);
             } else {
-                let n = if l.kind == LineKind::Add || (l.kind == LineKind::Context && x > 0.0) {
-                    l.new
-                } else {
-                    l.old
-                };
+                let n = if l.kind == LineKind::Add || (l.kind == LineKind::Context && x > 0.0) { l.new } else { l.old };
                 v.text(s, self, &number(n), at, g.number, 2, &p.number);
             }
             at += g.number;
@@ -605,40 +541,19 @@ impl Inner {
     fn gutter(&self) -> Gutter {
         let c = self.char_size().0 as f32;
         let digits = self.shown.borrow().as_ref().map_or(3, |s| s.digits) as f32;
-        let tick = if self.purpose.get() == Purpose::Commit {
-            20.0
-        } else {
-            6.0
-        };
-        Gutter {
-            tick,
-            number: c * digits + 10.0,
-            sign: c + 10.0,
-        }
+        let tick = if self.purpose.get() == Purpose::Commit { 20.0 } else { 6.0 };
+        Gutter { tick, number: c * digits + 10.0, sign: c + 10.0 }
     }
 
     fn text_width(&self, width: i32, split: bool) -> i32 {
         let g = self.gutter();
-        let (w, numbers) = if split {
-            (width / 2, 1.0)
-        } else {
-            (width, 2.0)
-        };
+        let (w, numbers) = if split { (width / 2, 1.0) } else { (width, 2.0) };
         (w - (g.tick + g.number * numbers + g.sign) as i32 - 8).max(40)
     }
 
     /// Draws a short text. `align` is 1 for the middle and 2 for the right.
     #[allow(clippy::too_many_arguments)]
-    fn text(
-        &self,
-        s: &gtk::Snapshot,
-        row: &Row,
-        text: &str,
-        x: f32,
-        w: f32,
-        align: u8,
-        color: &gdk::RGBA,
-    ) {
+    fn text(&self, s: &gtk::Snapshot, row: &Row, text: &str, x: f32, w: f32, align: u8, color: &gdk::RGBA) {
         if text.is_empty() {
             return;
         }
@@ -656,14 +571,9 @@ impl Inner {
 
     fn layout(&self, row: &Row, i: usize) -> pango::Layout {
         let shown = self.shown.borrow();
-        let s = shown
-            .as_ref()
-            .expect("rows exist only while a diff is shown");
+        let s = shown.as_ref().expect("rows exist only while a diff is shown");
         let text = clipped(s.diff.bytes(i));
-        let p = palette(
-            adw::StyleManager::default().is_dark(),
-            self.other_colors.get(),
-        );
+        let p = palette(adw::StyleManager::default().is_dark(), self.other_colors.get());
         let attrs = pango::AttrList::new();
         if let Some(lang) = s.lang {
             let mut spans = Vec::new();
@@ -687,14 +597,9 @@ impl Inner {
         if s.partner[i] != NONE
             && let Some(r) = different(&text, &clipped(s.diff.bytes(s.partner[i] as usize)))
         {
-            let c = if s.diff.lines[i].kind == LineKind::Add {
-                p.add_strong
-            } else {
-                p.del_strong
-            };
+            let c = if s.diff.lines[i].kind == LineKind::Add { p.add_strong } else { p.del_strong };
             let part = |v: f32| (v * 65535.0) as u16;
-            let mut a =
-                pango::AttrColor::new_background(part(c.red()), part(c.green()), part(c.blue()));
+            let mut a = pango::AttrColor::new_background(part(c.red()), part(c.green()), part(c.blue()));
             a.set_start_index(r.start as u32);
             a.set_end_index(r.end as u32);
             attrs.insert(a);
@@ -719,23 +624,13 @@ impl Inner {
 
     fn each_row(&self, f: impl Fn(&Row)) {
         self.rows.borrow_mut().retain(|r| r.upgrade().is_some());
-        let rows: Vec<Row> = self
-            .rows
-            .borrow()
-            .iter()
-            .filter_map(glib::WeakRef::upgrade)
-            .collect();
+        let rows: Vec<Row> = self.rows.borrow().iter().filter_map(glib::WeakRef::upgrade).collect();
         rows.iter().for_each(f);
     }
 
     fn each_bar(&self) {
         self.bars.borrow_mut().retain(|b| b.strong_count() > 0);
-        let bars: Vec<_> = self
-            .bars
-            .borrow()
-            .iter()
-            .filter_map(Weak::upgrade)
-            .collect();
+        let bars: Vec<_> = self.bars.borrow().iter().filter_map(Weak::upgrade).collect();
         bars.iter().for_each(|b| self.load_bar(b));
     }
 
@@ -745,11 +640,7 @@ impl Inner {
         let i = b.index.get() as usize;
         let Some(h) = s.diff.hunks.get(i) else { return };
         b.updating.set(true);
-        let (from, count) = if h.new_count > 0 {
-            (h.new_start, h.new_count)
-        } else {
-            (h.old_start, h.old_count)
-        };
+        let (from, count) = if h.new_count > 0 { (h.new_start, h.new_count) } else { (h.old_start, h.old_count) };
         let mut text = if count == 1 {
             format!("Line {from}")
         } else {
@@ -762,16 +653,11 @@ impl Inner {
         b.label.set_text(&text);
         let commit = self.purpose.get() == Purpose::Commit;
         b.check.set_visible(commit);
-        b.discard
-            .set_visible(commit && self.on_discard.borrow().is_some());
-        b.reviewed
-            .set_visible(self.purpose.get() == Purpose::Review);
+        b.discard.set_visible(commit && self.on_discard.borrow().is_some());
+        b.reviewed.set_visible(self.purpose.get() == Purpose::Review);
         if commit {
-            let mut changed = h
-                .lines
-                .clone()
-                .filter(|i| s.diff.lines[*i].kind != LineKind::Context)
-                .map(|i| self.is_on(i));
+            let mut changed =
+                h.lines.clone().filter(|i| s.diff.lines[*i].kind != LineKind::Context).map(|i| self.is_on(i));
             let first = changed.next().unwrap_or(true);
             let mixed = changed.any(|x| x != first);
             b.check.set_inconsistent(mixed);
@@ -779,11 +665,7 @@ impl Inner {
         }
         let done = self.reviewed.borrow().get(i).copied().unwrap_or(false);
         b.reviewed.set_active(done);
-        b.reviewed.set_label(if done {
-            "\u{2713} Reviewed"
-        } else {
-            "Mark as reviewed"
-        });
+        b.reviewed.set_label(if done { "\u{2713} Reviewed" } else { "Mark as reviewed" });
         b.updating.set(false);
     }
 
@@ -816,11 +698,7 @@ impl Inner {
     }
 
     fn block_lines(&self, block: usize) -> std::ops::Range<usize> {
-        self.shown
-            .borrow()
-            .as_ref()
-            .and_then(|s| s.diff.hunks.get(block).map(|h| h.lines.clone()))
-            .unwrap_or(0..0)
+        self.shown.borrow().as_ref().and_then(|s| s.diff.hunks.get(block).map(|h| h.lines.clone())).unwrap_or(0..0)
     }
 
     fn selected_lines(&self) -> Vec<usize> {
@@ -833,12 +711,7 @@ impl Inner {
         for k in 0..bits.size() {
             match s.rows.get(bits.nth(k as u32) as usize) {
                 Some(RowKind::Line(i)) => v.push(*i as usize),
-                Some(RowKind::Pair(a, b)) => v.extend(
-                    [a, b]
-                        .into_iter()
-                        .filter(|i| **i != NONE)
-                        .map(|i| *i as usize),
-                ),
+                Some(RowKind::Pair(a, b)) => v.extend([a, b].into_iter().filter(|i| **i != NONE).map(|i| *i as usize)),
                 _ => {}
             }
         }
@@ -850,10 +723,8 @@ impl Inner {
         let lines = self.selected_lines();
         let shown = self.shown.borrow();
         let Some(s) = shown.as_ref() else { return };
-        let mut text: Vec<String> = lines
-            .iter()
-            .map(|i| String::from_utf8_lossy(s.diff.bytes(*i)).into_owned())
-            .collect();
+        let mut text: Vec<String> =
+            lines.iter().map(|i| String::from_utf8_lossy(s.diff.bytes(*i)).into_owned()).collect();
         if !text.is_empty() {
             text.push(String::new());
             self.list.clipboard().set_text(&text.join("\n"));
@@ -864,12 +735,7 @@ impl Inner {
 /// The part between the common start and the common end of two lines.
 /// `None` when most of the line is different, as colour would not help then.
 fn different(a: &str, b: &str) -> Option<std::ops::Range<usize>> {
-    let start: usize = a
-        .chars()
-        .zip(b.chars())
-        .take_while(|(x, y)| x == y)
-        .map(|(x, _)| x.len_utf8())
-        .sum();
+    let start: usize = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).map(|(x, _)| x.len_utf8()).sum();
     let end: usize = a[start..]
         .chars()
         .rev()
@@ -886,10 +752,7 @@ impl DiffView {
     pub fn new() -> Self {
         let lines: Lines = glib::Object::new();
         let selection = gtk::MultiSelection::new(Some(lines.clone()));
-        let list = gtk::ListView::builder()
-            .model(&selection)
-            .css_classes(["diff", "monospace"])
-            .build();
+        let list = gtk::ListView::builder().model(&selection).css_classes(["diff", "monospace"]).build();
         list.update_property(&[gtk::accessible::Property::Label("Changes in this file")]);
         let root = gtk::ScrolledWindow::builder()
             .child(&list)
@@ -1029,9 +892,7 @@ impl DiffView {
                 (Some(o), Some(n)) if keep_place => {
                     let most = a.min(b);
                     let start = (0..most).take_while(|i| o.same_row(*i, n, *i)).count();
-                    let end = (0..most - start)
-                        .take_while(|i| o.same_row(a - 1 - i, n, b - 1 - i))
-                        .count();
+                    let end = (0..most - start).take_while(|i| o.same_row(a - 1 - i, n, b - 1 - i)).count();
                     (start, a - start - end, b - start - end)
                 }
                 _ => (0, a, b),
@@ -1043,8 +904,7 @@ impl DiffView {
         *self.shown.borrow_mut() = new;
         self.lines.imp().count.set(total);
         if gone > 0 || added > 0 {
-            self.lines
-                .items_changed(start as u32, gone as u32, added as u32);
+            self.lines.items_changed(start as u32, gone as u32, added as u32);
         }
         // Rows that stayed may have new line numbers or colours.
         self.each_row(|r| r.load(&self.0));
@@ -1064,12 +924,7 @@ impl DiffView {
         let Some(s) = shown.as_ref() else {
             return Vec::new();
         };
-        s.diff
-            .lines
-            .iter()
-            .enumerate()
-            .map(|(i, l)| l.kind != LineKind::Context && self.is_on(i))
-            .collect()
+        s.diff.lines.iter().enumerate().map(|(i, l)| l.kind != LineKind::Context && self.is_on(i)).collect()
     }
 
     pub fn set_chosen(&self, on: Vec<bool>) {
@@ -1088,14 +943,13 @@ impl DiffView {
 
     pub fn scroll_to_line(&self, line: usize) {
         let at = self.shown.borrow().as_ref().and_then(|s| {
-            s.rows.iter().position(|r| matches!(r, RowKind::Line(i) if *i as usize == line) || matches!(r, RowKind::Pair(a, b) if *a as usize == line || *b as usize == line))
+            s.rows.iter().position(|r| {
+                matches!(r, RowKind::Line(i) if *i as usize == line)
+                    || matches!(r, RowKind::Pair(a, b) if *a as usize == line || *b as usize == line)
+            })
         });
         if let Some(at) = at {
-            self.list.scroll_to(
-                at as u32,
-                gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
-                None,
-            );
+            self.list.scroll_to(at as u32, gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT, None);
         }
     }
 
@@ -1109,11 +963,7 @@ fn bind(v: &Rc<Inner>, item: &gtk::ListItem) {
         return;
     };
     let at = item.position();
-    let kind = v
-        .shown
-        .borrow()
-        .as_ref()
-        .and_then(|s| s.rows.get(at as usize).copied());
+    let kind = v.shown.borrow().as_ref().and_then(|s| s.rows.get(at as usize).copied());
     let is_block = matches!(kind, Some(RowKind::Block(_)));
     item.set_selectable(!is_block);
     if let Some(RowKind::Block(i)) = kind {
@@ -1161,9 +1011,7 @@ fn row_of(holder: &gtk::Box) -> Option<Row> {
 }
 
 fn new_row(v: &Rc<Inner>) -> Row {
-    let r: Row = glib::Object::builder()
-        .property("accessible-role", gtk::AccessibleRole::Label)
-        .build();
+    let r: Row = glib::Object::builder().property("accessible-role", gtk::AccessibleRole::Label).build();
     *r.imp().view.borrow_mut() = Rc::downgrade(v);
     v.rows.borrow_mut().push(r.downgrade());
 
@@ -1208,42 +1056,22 @@ fn new_row(v: &Rc<Inner>) -> Row {
 }
 
 fn new_bar(v: &Rc<Inner>) -> Rc<Bar> {
-    let root = gtk::Box::builder()
-        .spacing(8)
-        .css_classes(["block-bar"])
-        .build();
-    let check = gtk::CheckButton::builder()
-        .tooltip_text("Put this block into the commit")
-        .build();
-    check.update_property(&[gtk::accessible::Property::Label(
-        "Put this block into the commit",
-    )]);
+    let root = gtk::Box::builder().spacing(8).css_classes(["block-bar"]).build();
+    let check = gtk::CheckButton::builder().tooltip_text("Put this block into the commit").build();
+    check.update_property(&[gtk::accessible::Property::Label("Put this block into the commit")]);
     let label = gtk::Label::builder()
         .xalign(0.0)
         .hexpand(true)
         .ellipsize(pango::EllipsizeMode::End)
         .css_classes(["caption", "dim-label"])
         .build();
-    let discard = gtk::Button::builder()
-        .label("Discard block\u{2026}")
-        .css_classes(["flat", "caption"])
-        .build();
-    let reviewed = gtk::ToggleButton::builder()
-        .css_classes(["flat", "caption", "review-toggle"])
-        .build();
+    let discard = gtk::Button::builder().label("Discard block\u{2026}").css_classes(["flat", "caption"]).build();
+    let reviewed = gtk::ToggleButton::builder().css_classes(["flat", "caption", "review-toggle"]).build();
     root.append(&check);
     root.append(&label);
     root.append(&discard);
     root.append(&reviewed);
-    let b = Rc::new(Bar {
-        root,
-        check,
-        label,
-        discard,
-        reviewed,
-        index: Cell::new(0),
-        updating: Cell::new(false),
-    });
+    let b = Rc::new(Bar { root, check, label, discard, reviewed, index: Cell::new(0), updating: Cell::new(false) });
 
     let (w, bar) = (Rc::downgrade(v), Rc::downgrade(&b));
     b.check.connect_toggled(move |c| {
@@ -1295,13 +1123,7 @@ mod tests {
         let two = Shown::new(d, "x.rs", true);
         assert_eq!(
             two.rows,
-            [
-                RowKind::Block(0),
-                RowKind::Pair(0, 0),
-                RowKind::Pair(1, 2),
-                RowKind::Pair(NONE, 3),
-                RowKind::Pair(4, 4)
-            ]
+            [RowKind::Block(0), RowKind::Pair(0, 0), RowKind::Pair(1, 2), RowKind::Pair(NONE, 3), RowKind::Pair(4, 4)]
         );
         assert_eq!(two.partner[1], 2);
     }

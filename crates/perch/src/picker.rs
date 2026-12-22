@@ -49,10 +49,7 @@ impl Picker {
             w.borrow().iter().all(|w| e.find.contains(w))
         });
         let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
-        let selection = gtk::SingleSelection::builder()
-            .model(&filtered)
-            .autoselect(true)
-            .build();
+        let selection = gtk::SingleSelection::builder().model(&filtered).autoselect(true).build();
         let list = gtk::ListView::builder()
             .model(&selection)
             .factory(&factory())
@@ -60,15 +57,9 @@ impl Picker {
             .css_classes(["picker"])
             .build();
         list.update_property(&[gtk::accessible::Property::Label(label)]);
-        let search = gtk::SearchEntry::builder()
-            .placeholder_text(placeholder)
-            .hexpand(true)
-            .build();
+        let search = gtk::SearchEntry::builder().placeholder_text(placeholder).hexpand(true).build();
         search.update_property(&[gtk::accessible::Property::Label(placeholder)]);
-        let empty = adw::StatusPage::builder()
-            .title("Nothing found")
-            .css_classes(["compact"])
-            .build();
+        let empty = adw::StatusPage::builder().title("Nothing found").css_classes(["compact"]).build();
         let scroll = gtk::ScrolledWindow::builder()
             .child(&list)
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -89,22 +80,11 @@ impl Picker {
 
         let show = {
             let (stack, filtered) = (stack.clone(), filtered.clone());
-            move || {
-                stack.set_visible_child_name(if filtered.n_items() == 0 {
-                    "empty"
-                } else {
-                    "list"
-                })
-            }
+            move || stack.set_visible_child_name(if filtered.n_items() == 0 { "empty" } else { "list" })
         };
         filtered.connect_items_changed(move |_, _, _, _| show());
         search.connect_search_changed(move |s| {
-            *words.borrow_mut() = s
-                .text()
-                .to_lowercase()
-                .split_whitespace()
-                .map(str::to_owned)
-                .collect();
+            *words.borrow_mut() = s.text().to_lowercase().split_whitespace().map(str::to_owned).collect();
             filter.changed(gtk::FilterChange::Different);
         });
 
@@ -139,22 +119,12 @@ impl Picker {
         });
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         search.add_controller(keys);
-        Self {
-            root,
-            search,
-            footer,
-            list,
-            store,
-            selection,
-            empty,
-            chosen,
-        }
+        Self { root, search, footer, list, store, selection, empty, chosen }
     }
 
     pub fn set_empty(&self, title: &str, text: &str) {
         self.empty.set_title(title);
-        self.empty
-            .set_description(Some(&glib::markup_escape_text(text)));
+        self.empty.set_description(Some(&glib::markup_escape_text(text)));
     }
 
     pub fn set_items(&self, items: Vec<Item>) {
@@ -207,30 +177,17 @@ fn factory() -> gtk::SignalListItemFactory {
         let Some(item) = o.downcast_ref::<gtk::ListItem>() else {
             return;
         };
-        let (Some(line), Some(o)) = (
-            item.child(),
-            item.item().and_downcast::<glib::BoxedAnyObject>(),
-        ) else {
+        let (Some(line), Some(o)) = (item.child(), item.item().and_downcast::<glib::BoxedAnyObject>()) else {
             return;
         };
         let e: std::cell::Ref<Entry> = o.borrow();
         let image = line.first_child().and_downcast::<gtk::Image>();
         let texts = image.as_ref().and_then(|i| i.next_sibling());
-        let title = texts
-            .as_ref()
-            .and_then(|t| t.first_child())
-            .and_downcast::<gtk::Label>();
-        let detail = texts
-            .as_ref()
-            .and_then(|t| t.last_child())
-            .and_downcast::<gtk::Label>();
+        let title = texts.as_ref().and_then(|t| t.first_child()).and_downcast::<gtk::Label>();
+        let detail = texts.as_ref().and_then(|t| t.last_child()).and_downcast::<gtk::Label>();
         let note = line.last_child().and_downcast::<gtk::Label>();
         if let (Some(image), Some(title), Some(detail), Some(note)) = (image, title, detail, note) {
-            image.set_icon_name(Some(if e.item.current {
-                "object-select-symbolic"
-            } else {
-                e.item.icon
-            }));
+            image.set_icon_name(Some(if e.item.current { "object-select-symbolic" } else { e.item.icon }));
             title.set_text(&e.item.title);
             title.set_css_classes(if e.item.current { &["heading"] } else { &[] });
             detail.set_text(&e.item.detail);

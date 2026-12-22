@@ -39,11 +39,7 @@ impl Cancel {
         Arc::ptr_eq(&self.0, &other.0)
     }
     pub fn check(&self) -> Result<()> {
-        if self.is_cancelled() {
-            Err(Error::cancelled())
-        } else {
-            Ok(())
-        }
+        if self.is_cancelled() { Err(Error::cancelled()) } else { Ok(()) }
     }
 }
 
@@ -83,10 +79,7 @@ pub struct Git {
 
 impl Git {
     pub fn at(dir: impl Into<PathBuf>) -> Self {
-        Self {
-            dir: dir.into(),
-            program: OsString::from("git"),
-        }
+        Self { dir: dir.into(), program: OsString::from("git") }
     }
 
     pub fn dir(&self) -> &Path {
@@ -138,13 +131,11 @@ impl Run<'_> {
         self
     }
     pub fn args<S: AsRef<OsStr>>(mut self, a: impl IntoIterator<Item = S>) -> Self {
-        self.args
-            .extend(a.into_iter().map(|a| a.as_ref().to_owned()));
+        self.args.extend(a.into_iter().map(|a| a.as_ref().to_owned()));
         self
     }
     pub fn env(mut self, k: impl AsRef<OsStr>, v: impl AsRef<OsStr>) -> Self {
-        self.envs
-            .push((k.as_ref().to_owned(), v.as_ref().to_owned()));
+        self.envs.push((k.as_ref().to_owned(), v.as_ref().to_owned()));
         self
     }
     /// Uses another index file, so the real one is not touched.
@@ -172,14 +163,8 @@ impl Run<'_> {
     }
 
     fn name(&self) -> String {
-        let first = self
-            .args
-            .iter()
-            .find(|a| !a.as_encoded_bytes().starts_with(b"-"));
-        format!(
-            "git {}",
-            first.map(|a| a.to_string_lossy()).unwrap_or_default()
-        )
+        let first = self.args.iter().find(|a| !a.as_encoded_bytes().starts_with(b"-"));
+        format!("git {}", first.map(|a| a.to_string_lossy()).unwrap_or_default())
     }
 
     fn command(&self) -> Command {
@@ -234,8 +219,7 @@ impl Run<'_> {
             c.arg("--literal-pathspecs");
         }
         if self.mode == Mode::Quiet {
-            c.env("GIT_OPTIONAL_LOCKS", "0")
-                .env("GIT_NO_LAZY_FETCH", "1");
+            c.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_NO_LAZY_FETCH", "1");
             c.args([
                 "-c",
                 "core.hooksPath=/dev/null",
@@ -255,15 +239,10 @@ impl Run<'_> {
                 "gc.auto=0",
             ]);
         }
-        c.args(&self.args)
-            .envs(self.envs.iter().map(|(k, v)| (k, v)));
-        c.stdin(if self.stdin.is_empty() {
-            Stdio::null()
-        } else {
-            Stdio::piped()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        c.args(&self.args).envs(self.envs.iter().map(|(k, v)| (k, v)));
+        c.stdin(if self.stdin.is_empty() { Stdio::null() } else { Stdio::piped() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         // A session of its own: ssh cannot ask questions on a terminal the user
         // is not looking at, and cancel can stop every helper at once.
         // SAFETY: setsid is async-signal-safe and touches no memory of ours.
@@ -305,11 +284,7 @@ impl Run<'_> {
         fail_unless_ok(&name, o).map(|_| ())
     }
 
-    fn execute(
-        self,
-        mut on_line: Option<OnLine<'_>>,
-        mut sink: Option<Sink<'_>>,
-    ) -> Result<Output> {
+    fn execute(self, mut on_line: Option<OnLine<'_>>, mut sink: Option<Sink<'_>>) -> Result<Output> {
         if let Some(c) = &self.cancel {
             c.check()?;
         }
@@ -400,25 +375,15 @@ impl Run<'_> {
             (out, err, stopped, too_big)
         });
 
-        let status = child
-            .wait()
-            .map_err(|e| Error::io("Git stopped in an unexpected way", &e))?;
+        let status = child.wait().map_err(|e| Error::io("Git stopped in an unexpected way", &e))?;
         if self.cancel.as_ref().is_some_and(Cancel::is_cancelled) && !status.success() {
             return Err(Error::cancelled());
         }
         if too_big {
             return Err(Error::unsupported("This is too large to show."));
         }
-        let code = if stopped {
-            0
-        } else {
-            status.code().unwrap_or(-1)
-        };
-        Ok(Output {
-            code,
-            stdout: out,
-            stderr: clean_progress(&err_text),
-        })
+        let code = if stopped { 0 } else { status.code().unwrap_or(-1) };
+        Ok(Output { code, stdout: out, stderr: clean_progress(&err_text) })
     }
 }
 
@@ -428,12 +393,7 @@ fn wait_for_exit(pid: i32) {
     // SAFETY: siginfo_t is plain data and `info` outlives the call.
     unsafe {
         let mut info: libc::siginfo_t = std::mem::zeroed();
-        while libc::waitid(
-            libc::P_PID,
-            pid as libc::id_t,
-            &mut info,
-            libc::WEXITED | libc::WNOWAIT,
-        ) == -1
+        while libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT) == -1
             && std::io::Error::last_os_error().kind() == ErrorKind::Interrupted
         {}
     }
@@ -453,11 +413,7 @@ impl<R: Read + AsRawFd> Pipe<R> {
     fn read(&mut self, buf: &mut [u8], exited: &AtomicBool) -> Option<usize> {
         loop {
             let ended = exited.load(Ordering::SeqCst);
-            let mut p = libc::pollfd {
-                fd: self.0.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
+            let mut p = libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLIN, revents: 0 };
             // SAFETY: `p` is one valid pollfd for an open descriptor.
             let n = unsafe { libc::poll(&mut p, 1, 50) };
             if n == 0 {
@@ -499,21 +455,14 @@ fn stop(pid: i32, exited: &AtomicBool) {
 /// Keeps the last state of each progress line, as a terminal would show it.
 fn clean_progress(raw: &[u8]) -> String {
     let text = String::from_utf8_lossy(raw);
-    text.split('\n')
-        .map(|l| l.trim_end_matches('\r').rsplit('\r').next().unwrap_or(""))
-        .collect::<Vec<_>>()
-        .join("\n")
+    text.split('\n').map(|l| l.trim_end_matches('\r').rsplit('\r').next().unwrap_or("")).collect::<Vec<_>>().join("\n")
 }
 
 fn fail_unless_ok(name: &str, o: Output) -> Result<Output> {
     if o.ok() {
         Ok(o)
     } else {
-        Err(Error::from_git(
-            name,
-            &o.stderr,
-            &String::from_utf8_lossy(&o.stdout[..o.stdout.len().min(64 * 1024)]),
-        ))
+        Err(Error::from_git(name, &o.stderr, &String::from_utf8_lossy(&o.stdout[..o.stdout.len().min(64 * 1024)])))
     }
 }
 
@@ -528,10 +477,7 @@ mod tests {
         let p = dir.join("fake-git");
         std::fs::write(&p, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Git {
-            dir: dir.to_owned(),
-            program: p.into(),
-        }
+        Git { dir: dir.to_owned(), program: p.into() }
     }
 
     #[test]
@@ -569,20 +515,14 @@ mod tests {
         let g = fake(t.path(), "trap '' TERM; while :; do sleep 0.1; done");
         let c = Cancel::new();
         c.clone().cancel();
-        assert_eq!(
-            g.user(["x"]).cancel(&c).checked().unwrap_err().kind,
-            Kind::Cancelled
-        );
+        assert_eq!(g.user(["x"]).cancel(&c).checked().unwrap_err().kind, Kind::Cancelled);
         let c = Cancel::new();
         let c2 = c.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(100));
             c2.cancel();
         });
-        assert_eq!(
-            g.user(["x"]).cancel(&c).checked().unwrap_err().kind,
-            Kind::Cancelled
-        );
+        assert_eq!(g.user(["x"]).cancel(&c).checked().unwrap_err().kind, Kind::Cancelled);
     }
 
     #[test]
@@ -596,15 +536,9 @@ mod tests {
     #[test]
     fn progress_lines_arrive_and_logins_are_hidden() {
         let t = tempfile::tempdir().unwrap();
-        let g = fake(
-            t.path(),
-            r"printf 'a 1%%\ra 2%%\nto https://u:pw@h/x\n' >&2",
-        );
+        let g = fake(t.path(), r"printf 'a 1%%\ra 2%%\nto https://u:pw@h/x\n' >&2");
         let mut seen = Vec::new();
-        let o = g
-            .user(["push"])
-            .with_progress(&mut |l| seen.push(l.to_owned()))
-            .unwrap();
+        let o = g.user(["push"]).with_progress(&mut |l| seen.push(l.to_owned())).unwrap();
         assert_eq!(seen, ["a 1%", "a 2%", "to https://***@h/x"]);
         assert!(o.stderr.starts_with("a 2%\n"));
     }
@@ -614,10 +548,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let g = fake(t.path(), r#"for a; do :; done; printf '%s' "$a""#);
         let evil = "$(touch pwned);`touch pwned`\n-rf *";
-        assert_eq!(
-            g.user(["add", "--", evil]).checked().unwrap().stdout,
-            evil.as_bytes()
-        );
+        assert_eq!(g.user(["add", "--", evil]).checked().unwrap().stdout, evil.as_bytes());
         assert!(!t.path().join("pwned").exists());
     }
 }

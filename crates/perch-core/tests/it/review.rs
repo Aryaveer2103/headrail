@@ -18,12 +18,7 @@ fn lines(n: usize) -> Vec<String> {
 
 #[test]
 fn only_changes_after_the_checkpoint_are_shown() {
-    let t = TestRepo::with(&[
-        ("mine", "1\n"),
-        ("gone", "1\n"),
-        ("same", "1\n"),
-        (".gitignore", "x.log\n"),
-    ]);
+    let t = TestRepo::with(&[("mine", "1\n"), ("gone", "1\n"), ("same", "1\n"), (".gitignore", "x.log\n")]);
     t.write("mine", "my own edit\n");
     t.write("draft", "untracked\n");
     t.write("x.log", "1\n");
@@ -40,11 +35,7 @@ fn only_changes_after_the_checkpoint_are_shown() {
     let got: Vec<_> = f.iter().map(|f| (f.path.to_string(), f.change)).collect();
     assert_eq!(
         got,
-        [
-            ("draft".into(), Change::Modified),
-            ("gone".into(), Change::Deleted),
-            ("new".into(), Change::New)
-        ]
+        [("draft".into(), Change::Modified), ("gone".into(), Change::Deleted), ("new".into(), Change::New)]
     );
     assert_eq!((s[0].added, s[0].deleted), (1, 1));
 }
@@ -56,10 +47,7 @@ fn a_file_that_becomes_ignored_is_not_called_deleted() {
     let p = t.checkpoint();
     t.write(".gitignore", "notes\n");
     let (f, _) = look(&t, &p, &mut Default::default());
-    assert_eq!(
-        f.iter().map(|f| f.path.to_string()).collect::<Vec<_>>(),
-        [".gitignore"]
-    );
+    assert_eq!(f.iter().map(|f| f.path.to_string()).collect::<Vec<_>>(), [".gitignore"]);
 }
 
 #[test]
@@ -88,35 +76,19 @@ fn reviewed_blocks_stay_until_they_change() {
     assert_eq!(l[last], "agent B\n");
     t.write("f", l.concat());
     let (_, s) = look(&t, &p, &mut c);
-    let on: Vec<bool> = s[0]
-        .blocks
-        .iter()
-        .map(|b| r.is_reviewed(&path, b))
-        .collect();
+    let on: Vec<bool> = s[0].blocks.iter().map(|b| r.is_reviewed(&path, b)).collect();
     assert_eq!(on, [true, false, true]);
 
     l[last] = "agent B again\n".into();
     t.write("f", l.concat());
     let (_, s) = look(&t, &p, &mut c);
-    assert_eq!(
-        s[0].blocks
-            .iter()
-            .filter(|b| r.is_reviewed(&path, b))
-            .count(),
-        1
-    );
+    assert_eq!(s[0].blocks.iter().filter(|b| r.is_reviewed(&path, b)).count(), 1);
     assert!(r.keep_only(&[(&path, &s[0].blocks)]));
     // Going back to what was read once still needs another look.
     l[last] = "agent B\n".into();
     t.write("f", l.concat());
     let (_, s) = look(&t, &p, &mut c);
-    assert_eq!(
-        s[0].blocks
-            .iter()
-            .filter(|b| r.is_reviewed(&path, b))
-            .count(),
-        1
-    );
+    assert_eq!(s[0].blocks.iter().filter(|b| r.is_reviewed(&path, b)).count(), 1);
 }
 
 #[test]
@@ -160,12 +132,7 @@ fn compared_with_the_last_commit_when_there_is_no_checkpoint() {
     std::fs::remove_file(t.path("tests/a_test.go")).unwrap();
     t.write("n", "1\n");
     let mut c = SummaryCache::default();
-    let f: Vec<_> = t
-        .status()
-        .files
-        .iter()
-        .map(ReviewFile::from_status)
-        .collect();
+    let f: Vec<_> = t.status().files.iter().map(ReviewFile::from_status).collect();
     let s = t.repo().summaries(&f, &mut c, &Cancel::new()).unwrap();
     assert_eq!(s[1].warnings[0].rule, Rule::TestsDeleted);
     let before = s[0].blocks.clone();
@@ -179,13 +146,7 @@ fn damaged_progress_is_ignored() {
     let t = TestRepo::with(&[("a", "1\n")]);
     let state = t.path("../state");
     std::fs::create_dir_all(state.join("reviewed")).unwrap();
-    std::fs::write(
-        state
-            .join("reviewed")
-            .join(format!("{}.json", t.repo().id())),
-        "{oops",
-    )
-    .unwrap();
+    std::fs::write(state.join("reviewed").join(format!("{}.json", t.repo().id())), "{oops").unwrap();
     let r = Reviewed::load(&state, &t.repo());
     assert_eq!(r.progress(&"a".into(), &["x".into()]), Progress::None);
 }

@@ -13,23 +13,11 @@ impl TestRepo {
             .find(|b| b.name == name)
             .unwrap_or_else(|| panic!("no branch {name}"))
     }
-    fn switch(
-        &self,
-        name: &str,
-        c: Changes,
-    ) -> perch_core::Result<Option<perch_core::snapshot::Point>> {
-        self.repo().switch(
-            &self.branch(name),
-            c,
-            &self.cache,
-            &Cancel::new(),
-            &mut |_| {},
-        )
+    fn switch(&self, name: &str, c: Changes) -> perch_core::Result<Option<perch_core::snapshot::Point>> {
+        self.repo().switch(&self.branch(name), c, &self.cache, &Cancel::new(), &mut |_| {})
     }
     fn merge(&self, name: &str) -> perch_core::Result<Merged> {
-        self.repo()
-            .merge(&self.branch(name), &self.cache, &Cancel::new(), &mut |_| {})
-            .map(|(m, _)| m)
+        self.repo().merge(&self.branch(name), &self.cache, &Cancel::new(), &mut |_| {}).map(|(m, _)| m)
     }
     /// main has f=3, other has f=2, both from f=1.
     fn conflicting() -> Self {
@@ -53,33 +41,21 @@ fn create_rename_delete_and_bring_back() {
     let r = t.repo();
     t.write("a", "2\n");
     let c = Cancel::new();
-    assert!(
-        r.create_branch("feature/x", None, &t.cache, &c)
-            .unwrap()
-            .is_some()
-    );
+    assert!(r.create_branch("feature/x", None, &t.cache, &c).unwrap().is_some());
     assert_eq!(t.read("a"), "2\n");
     t.commit_all("only here");
     for bad in ["-x", "a..b", "HEAD", "a b", "feature/x", ""] {
-        assert_eq!(
-            r.create_branch(bad, None, &t.cache, &c).unwrap_err().kind,
-            Kind::Invalid,
-            "{bad}"
-        );
+        assert_eq!(r.create_branch(bad, None, &t.cache, &c).unwrap_err().kind, Kind::Invalid, "{bad}");
     }
     r.rename_branch("feature/x", "y").unwrap();
-    assert!(
-        r.delete_branch(&t.branch("y")).is_err(),
-        "it is checked out"
-    );
+    assert!(r.delete_branch(&t.branch("y")).is_err(), "it is checked out");
     t.switch("main", Changes::Bring).unwrap();
     assert!(!r.is_merged("y").unwrap());
     let tip = t.branch("y").commit;
     r.delete_branch(&t.branch("y")).unwrap();
     t.git(&["reflog", "expire", "--expire=now", "--all"]);
     t.git(&["gc", "-q", "--prune=now"]);
-    r.bring_back_branch(&r.deleted_branches().unwrap()[0])
-        .unwrap();
+    r.bring_back_branch(&r.deleted_branches().unwrap()[0]).unwrap();
     assert_eq!(t.branch("y").commit, tip);
     assert!(r.deleted_branches().unwrap().is_empty());
     r.create_branch("z", Some("main"), &t.cache, &c).unwrap();
@@ -90,9 +66,7 @@ fn create_rename_delete_and_bring_back() {
 fn a_branch_in_a_repo_without_commits() {
     let t = TestRepo::empty();
     t.write("a", "1");
-    t.repo()
-        .create_branch("start", None, &t.cache, &Cancel::new())
-        .unwrap();
+    t.repo().create_branch("start", None, &t.cache, &Cancel::new()).unwrap();
     assert_eq!(t.status().branch(), Some("start"));
     assert_eq!(t.read("a"), "1");
 }
@@ -128,25 +102,16 @@ fn a_switch_that_would_overwrite_does_nothing() {
     t.git(&["switch", "-q", "main"]);
     // An ignored file is overwritten by plain git without a word.
     t.write("local.env", "my secret\n");
-    assert_eq!(
-        t.switch("other", Changes::Bring).unwrap_err().kind,
-        Kind::WouldOverwrite
-    );
+    assert_eq!(t.switch("other", Changes::Bring).unwrap_err().kind, Kind::WouldOverwrite);
     assert_eq!(t.read("local.env"), "my secret\n");
     assert_eq!(t.merge("other").unwrap_err().kind, Kind::WouldOverwrite);
     assert_eq!(t.read("local.env"), "my secret\n");
 
     t.write("a", "mine\n");
-    assert_eq!(
-        t.switch("other", Changes::Bring).unwrap_err().kind,
-        Kind::WouldOverwrite
-    );
+    assert_eq!(t.switch("other", Changes::Bring).unwrap_err().kind, Kind::WouldOverwrite);
     // Stashing first cannot help with the ignored file. The stash comes back.
     assert!(t.switch("other", Changes::Stash).is_err());
-    assert_eq!(
-        (t.read("a"), t.status().branch()),
-        ("mine\n".into(), Some("main"))
-    );
+    assert_eq!((t.read("a"), t.status().branch()), ("mine\n".into(), Some("main")));
     assert!(t.repo().stashes().unwrap().is_empty());
 }
 
@@ -162,10 +127,7 @@ fn merging_without_conflicts() {
     t.write("dirty", "keep\n");
     assert_eq!(t.merge("other").unwrap(), Merged::Done);
     assert_eq!(t.merge("other").unwrap(), Merged::AlreadyUpToDate);
-    assert_eq!(
-        t.git(&["log", "-1", "--format=%s"]),
-        "Merge other into main"
-    );
+    assert_eq!(t.git(&["log", "-1", "--format=%s"]), "Merge other into main");
     assert_eq!(t.read("dirty"), "keep\n");
 }
 
@@ -176,20 +138,12 @@ fn conflicts_are_solved_and_committed() {
     let c = Cancel::new();
     assert_eq!(t.merge("other").unwrap(), Merged::Conflicts);
     let s = r.sides();
-    assert_eq!(
-        (s.first.as_str(), s.second.as_str()),
-        ("main (yours)", "other (theirs)")
-    );
+    assert_eq!((s.first.as_str(), s.second.as_str()), ("main (yours)", "other (theirs)"));
     assert!(r.has_conflict_marks(&t.file("f")).unwrap());
-    assert_eq!(
-        r.continue_operation(&c, &mut |_| {}).unwrap_err().kind,
-        Kind::Conflict
-    );
-    r.choose_side(&t.file("f"), Side::Second, &t.cache, &c)
-        .unwrap();
+    assert_eq!(r.continue_operation(&c, &mut |_| {}).unwrap_err().kind, Kind::Conflict);
+    r.choose_side(&t.file("f"), Side::Second, &t.cache, &c).unwrap();
     assert_eq!(t.read("f"), "2\n");
-    r.choose_side(&t.file("g"), Side::Second, &t.cache, &c)
-        .unwrap();
+    r.choose_side(&t.file("g"), Side::Second, &t.cache, &c).unwrap();
     assert!(!t.path("g").exists());
     assert!(r.continue_operation(&c, &mut |_| {}).unwrap());
     assert_eq!(t.git(&["rev-list", "--count", "--merges", "HEAD"]), "1");
@@ -203,9 +157,7 @@ fn a_merge_can_be_committed_from_the_changes_view_with_everything_in_it() {
     t.merge("other").unwrap();
     t.write("f", "both\n");
     t.repo().mark_solved(&t.file("f")).unwrap();
-    t.repo()
-        .choose_side(&t.file("g"), Side::First, &t.cache, &Cancel::new())
-        .unwrap();
+    t.repo().choose_side(&t.file("g"), Side::First, &t.cache, &Cancel::new()).unwrap();
     // "clean" came from the other branch and must not be lost.
     t.commit_files(&["f"], "merged", false).unwrap();
     assert_eq!(t.git(&["ls-tree", "--name-only", "HEAD"]), "clean\nf\ng");
@@ -234,19 +186,11 @@ fn revert_and_cherry_pick() {
     r.revert(&ours, &t.cache, &c, &mut |_| {}).unwrap();
     assert_eq!(t.read("f"), "1\n");
     let theirs = log("other")[0].clone();
-    assert_eq!(
-        r.cherry_pick(&theirs, &t.cache, &c, &mut |_| {}).unwrap().0,
-        Merged::Done
-    );
+    assert_eq!(r.cherry_pick(&theirs, &t.cache, &c, &mut |_| {}).unwrap().0, Merged::Done);
     assert_eq!(t.read("f"), "2\n");
-    let e = r
-        .cherry_pick(&theirs, &t.cache, &c, &mut |_| {})
-        .unwrap_err();
+    let e = r.cherry_pick(&theirs, &t.cache, &c, &mut |_| {}).unwrap_err();
     assert_eq!((e.kind, r.operation()), (Kind::Invalid, None));
-    assert_eq!(
-        r.revert(&ours, &t.cache, &c, &mut |_| {}).unwrap().0,
-        Merged::Conflicts
-    );
+    assert_eq!(r.revert(&ours, &t.cache, &c, &mut |_| {}).unwrap().0, Merged::Conflicts);
     assert_eq!(r.operation(), Some(Operation::Revert));
     r.abort_operation(&t.cache, &c).unwrap();
     assert_eq!(t.read("f"), "2\n");
@@ -258,33 +202,15 @@ fn history_search_files_and_tags() {
     t.git(&["mv", "a.txt", "b.txt"]);
     t.write("n", "1\n");
     t.git(&["-c", "user.name=Zoë", "add", "-A"]);
-    t.git(&[
-        "-c",
-        "user.name=Zoë",
-        "commit",
-        "-qm",
-        "Rename it\n\nBecause of [x]",
-    ]);
+    t.git(&["-c", "user.name=Zoë", "commit", "-qm", "Rename it\n\nBecause of [x]"]);
     let r = t.repo();
     let c = Cancel::new();
     let l = r.log("HEAD", 0, 10, &c).unwrap();
-    assert_eq!(
-        (l.len(), l[0].author.as_str(), l[0].body.as_str()),
-        (2, "Zoë", "Because of [x]")
-    );
+    assert_eq!((l.len(), l[0].author.as_str(), l[0].body.as_str()), (2, "Zoë", "Because of [x]"));
     let files = r.commit_files(&l[0], &c).unwrap();
     assert_eq!(files[0].old_path, Some("a.txt".into()));
-    assert!(
-        r.commit_diff(&l[0], &files[1], 1 << 20, &c)
-            .unwrap()
-            .text()
-            .is_some()
-    );
-    assert_eq!(
-        r.commit_files(&l[1], &c).unwrap().len(),
-        1,
-        "the first commit has files too"
-    );
+    assert!(r.commit_diff(&l[0], &files[1], 1 << 20, &c).unwrap().text().is_some());
+    assert_eq!(r.commit_files(&l[1], &c).unwrap().len(), 1, "the first commit has files too");
     for q in ["rename", "ZOË", "[X]", &l[0].id[..8]] {
         assert_eq!(r.search_log("HEAD", q, 50, &c).unwrap(), l[..1], "{q}");
     }
