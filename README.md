@@ -10,7 +10,7 @@ Perch is a simple git app for Linux, written in Rust with GTK 4 and libadwaita. 
 
 ## Install
 
-You need git, GTK 4.16 and libadwaita 1.6 or newer. Debian 13, Fedora 41 and Ubuntu 24.10 or newer should have them. So far it has only been run on Arch.
+You need git, GTK 4.16 and libadwaita 1.6 or newer. Debian 13, Fedora 41 and Ubuntu 24.10 or newer have them. The tarball also needs glibc 2.39, which those have too. So far it has only been run on Arch.
 
 **From the tarball**, without root:
 
@@ -64,12 +64,13 @@ It works with any agent, because it only looks at files. There is no AI in Perch
 
 - Before a discard, a reset, a revert, a branch switch with changes or a stopped merge, Perch saves a recovery point. If saving fails, it does not go on. You find them under *Checkpoints and recovery*.
 - A partial commit does not touch your files.
+- A repo that says its files are in some other folder, such as your home folder, is not opened.
 - Force push needs your OK, and stops if someone pushed since you last looked (`--force-with-lease`).
 - Opening a repo runs nothing from it. If its settings could start programs, Perch asks first.
 - It uses the git on your computer, with arguments and never through a shell.
 - It uses the network only for what you ask: git, and `gh` for pull requests. Your login stays with them.
 
-The tests crash the engine halfway through a restore and through a commit, and check that nothing is lost. The reasons behind these choices are in [DECISIONS.md](DECISIONS.md).
+The tests crash the engine halfway through a restore and through a commit, and check that nothing is lost. [One file of tests](crates/perch-core/tests/it/hostile.rs) plays a repo that wants to do harm. The reasons behind these choices are in [DECISIONS.md](DECISIONS.md).
 
 ## Numbers
 
@@ -77,9 +78,9 @@ Measured with the release build on a laptop (Core i5-12450H) and a virtual displ
 
 | | |
 |---|---|
-| Start until your changes are on the screen | 0.38 s |
+| Start until your changes are on the screen | 0.39 s |
 | Memory with a normal repo | 126 MB |
-| Memory with 10,000 files, 50,000 commits and a 10,000-line diff | 151 MB |
+| Memory with 10,000 files, 50,000 commits and a 10,000-line diff | 148 MB |
 | Refresh with 10,000 files | 0.1 s |
 | Processor use when idle | 0 % |
 
@@ -94,6 +95,8 @@ I did not measure other apps, so I don't claim to be faster than any.
 - A repo inside your repo is not part of a checkpoint.
 - You can't push back to someone else's fork from a pull request.
 - Perch keeps its checkpoints in the repo under `refs/perch`. `git log --all` and `git push --mirror` include them.
+- A merge can't be taken back with *Undo commit*. Revert it in History instead.
+- If another program writes to a file in the few milliseconds while Perch is discarding it, that last write can be lost.
 - English only.
 
 ## Other apps

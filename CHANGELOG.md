@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha (2026-12-24)
+## 0.1.0-alpha (not released yet)
 
 First public test version.
 

@@ -28,26 +28,26 @@ Measured on 2026-12-23 with 12th Gen Intel(R) Core(TM) i5-12450H, Linux 7.3.6-17
 
 | What | Result | Target | Met |
 |---|---|---|---|
-| window on the screen, warm start | 311 ms | 500 ms | yes |
-| repo open with its changes listed, warm start | 381 ms | 500 ms | yes |
+| window on the screen, warm start | 320 ms | 500 ms | yes |
+| repo open with its changes listed, warm start | 392 ms | 500 ms | yes |
 | memory with a normal repo (PSS) | 126 MB | 150 MB | yes |
 | memory after 500 switches and refreshes | 129 MB | 150 MB | yes |
-| growth between switch 100 and 500 | 0.0 MB | 5 MB | yes |
+| growth between switch 100 and 500 | 1.6 MB | 5 MB | yes |
 | processor time when idle | 0.0 % | 1 % | yes |
-| open the repo with 10,000 files and 50,000 commits | 254 ms |  |  |
-| refresh in the app, 10,000 files | 96 ms | 200 ms | yes |
-| 10,000-line diff: frames per second while scrolling | 53 fps |  |  |
-| 10,000-line diff: time per frame, 95% of frames | 10.0 ms | 16 ms | yes |
-| 10,000-line diff: slowest frame | 12 ms |  |  |
+| open the repo with 10,000 files and 50,000 commits | 265 ms |  |  |
+| refresh in the app, 10,000 files | 102 ms | 200 ms | yes |
+| 10,000-line diff: frames per second while scrolling | 54 fps |  |  |
+| 10,000-line diff: time per frame, 95% of frames | 9.9 ms | 16 ms | yes |
+| 10,000-line diff: slowest frame | 15 ms |  |  |
 | history of 50,000: frames per second while scrolling | 53 fps |  |  |
-| history of 50,000: time per frame, 95% of frames | 10 ms | 16 ms | yes |
-| history of 50,000: slowest frame | 42 ms |  |  |
-| memory with the big repo, after scrolling (PSS) | 151 MB | 150 MB | NO |
-| engine: status | 54 ms | 200 ms | yes |
-| engine: history: first page of 300 | 8.5 ms |  |  |
-| engine: history: page at commit 40000 | 24 ms |  |  |
-| engine: history: search everything | 408 ms |  |  |
-| engine: diff of 10000 lines | 9.8 ms |  |  |
-| engine: checkpoint, first one | 122 ms |  |  |
-| engine: checkpoint, later ones | 92 ms |  |  |
-| engine: what changed since a checkpoint | 72 ms |  |  |
+| history of 50,000: time per frame, 95% of frames | 11 ms | 16 ms | yes |
+| history of 50,000: slowest frame | 47 ms |  |  |
+| memory with the big repo, after scrolling (PSS) | 148 MB | 150 MB | yes |
+| engine: status | 53 ms | 200 ms | yes |
+| engine: history: first page of 300 | 8.2 ms |  |  |
+| engine: history: page at commit 40000 | 22 ms |  |  |
+| engine: history: search everything | 426 ms |  |  |
+| engine: diff of 10000 lines | 12 ms |  |  |
+| engine: checkpoint, first one | 127 ms |  |  |
+| engine: checkpoint, later ones | 96 ms |  |  |
+| engine: what changed since a checkpoint | 76 ms |  |  |
