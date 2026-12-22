@@ -272,10 +272,26 @@ fn key(p: &RepoPath) -> String {
     hex(p.as_bytes())
 }
 
+/// Marks that nobody touched for longer than checkpoints live.
+fn forget_old(dir: &Path) {
+    let old = std::time::Duration::from_secs(90 * 24 * 3600);
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if age.is_some_and(|a| a > old) && e.path().extension().is_some_and(|x| x == "json") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 impl Reviewed {
-    /// Loads the marks for a repo. A damaged file counts as nothing reviewed.
-    pub fn load(state_dir: &Path, repo: &Repo) -> Self {
-        let file = state_dir.join("reviewed").join(format!("{}.json", repo.id()));
+    /// Loads the marks for a repo compared with `base`, a commit or a word.
+    /// Each base has its own marks, so looking at another one loses nothing.
+    /// A damaged file counts as nothing reviewed.
+    pub fn load(state_dir: &Path, repo: &Repo, base: &str) -> Self {
+        let dir = state_dir.join("reviewed");
+        forget_old(&dir);
+        let base = &mark(&[base.as_bytes()])[..12];
+        let file = dir.join(format!("{}-{base}.json", repo.id()));
         let marks = std::fs::read(&file)
             .ok()
             .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())

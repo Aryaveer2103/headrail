@@ -4,6 +4,7 @@ use crate::branches::BranchPicker;
 use crate::changes::{self, Changes};
 use crate::dialogs::{self, Tone, short};
 use crate::picker::{Item, Picker};
+use crate::review_view::Review;
 use crate::settings::{Settings, Theme};
 use crate::sync_view::SyncButton;
 use crate::ui;
@@ -111,6 +112,7 @@ pub struct App {
     pub changes: Changes,
     pub branches: BranchPicker,
     pub sync: SyncButton,
+    pub review: Review,
 }
 
 pub struct Command {
@@ -134,6 +136,11 @@ pub static COMMANDS: &[Command] = &[
     cmd("switch-repo", "Switch to another repo", &["<Ctrl>t"], false),
     cmd("forget-repo", "Remove this repo from the list", &["<Ctrl>BackSpace"], true),
     cmd("show-changes", "Show changes", &["<Ctrl>1"], true),
+    cmd("show-review", "Review what changed since a checkpoint", &["<Ctrl>3"], true),
+    cmd("checkpoint", "Save a checkpoint", &["<Ctrl><Shift>c"], true),
+    cmd("restore-all", "Restore all files to the checkpoint", &[], true),
+    cmd("mark-reviewed", "Mark this file as reviewed and go to the next", &["<Ctrl>m"], true),
+    cmd("saved-states", "Checkpoints and recovery", &["<Ctrl><Shift>z"], true),
     cmd("commit-message", "Write a commit message", &["<Ctrl>g"], true),
     cmd("undo-commit", "Undo the last commit", &[], true),
     cmd("sync", "Send or get commits, whatever is next", &[], true),
@@ -200,6 +207,7 @@ impl App {
         bar.append(&top);
         let menu = gio::Menu::new();
         let part = gio::Menu::new();
+        part.append(Some("Checkpoints and recovery\u{2026}"), Some("win.saved-states"));
         part.append(Some("Put all changes aside (stash)"), Some("win.stash-all"));
         part.append(Some("Put all changes aside (stash)"), Some("win.stash-all"));
         part.append(Some("Discard all changes\u{2026}"), Some("win.discard-all"));
@@ -227,6 +235,9 @@ impl App {
         let views = gtk::Stack::new();
         sides.add_named(&changes.side, Some("changes"));
         views.add_named(&changes.pane.root, Some("changes"));
+        let review = Review::new();
+        sides.add_named(&review.side, Some("review"));
+        views.add_named(&review.pane.root, Some("review"));
         let tabs_box = ui::row(4);
         tabs_box.set_homogeneous(true);
         tabs_box.add_css_class("side-tabs");
@@ -300,11 +311,13 @@ impl App {
             changes,
             branches: BranchPicker::new(),
             sync,
+            review,
         });
-        app.add_tabs(&tabs_box, &[("changes", "Changes")]);
+        app.add_tabs(&tabs_box, &[("changes", "Changes"), ("review", "Review")]);
         app.connect(&paned, &pop, &file);
         app.connect_changes();
         app.connect_branches();
+        app.connect_review();
         app.keep_times_fresh();
         let style = adw::StyleManager::default();
         let w = app.window.clone();
@@ -358,6 +371,19 @@ impl App {
         self.views.set_visible_child_name(name);
         if let Some((_, b)) = self.tabs.get().and_then(|t| t.iter().find(|t| t.0 == name)) {
             b.set_active(true);
+        }
+        if name == "review" {
+            self.refresh_review();
+        }
+    }
+
+    pub fn is_showing(&self, name: &str) -> bool {
+        self.sides.visible_child_name().as_deref() == Some(name)
+    }
+
+    pub fn set_tab(&self, name: &str, text: String) {
+        if let Some((_, b)) = self.tabs.get().and_then(|t| t.iter().find(|t| t.0 == name)) {
+            b.set_label(&text);
         }
     }
 
@@ -474,6 +500,8 @@ impl App {
         });
         self.changes.pane.view.set_other_colors(s.other_colors);
         self.changes.pane.view.set_split(s.side_by_side);
+        self.review.pane.view.set_other_colors(s.other_colors);
+        self.review.pane.view.set_split(s.side_by_side);
     }
 
     fn add_actions(self: &Rc<Self>) {
@@ -484,7 +512,7 @@ impl App {
             }
             self.action(c.name);
         }
-        for name in ["file-discard", "file-edit", "file-folder", "file-copy-path"] {
+        for name in ["restore-file", "file-discard", "file-edit", "file-folder", "file-copy-path"] {
             self.action(name);
         }
         #[cfg(debug_assertions)]
@@ -530,6 +558,12 @@ impl App {
             "switch-repo" => self.repo_button.button.popup(),
             "forget-repo" => ui::spawn(async move { app.forget_repo().await }),
             "show-changes" => self.show_view("changes"),
+            "show-review" => self.show_view("review"),
+            "checkpoint" => ui::spawn(app.checkpoint()),
+            "restore-all" => ui::spawn(app.restore_all()),
+            "restore-file" => ui::spawn(app.restore_file()),
+            "mark-reviewed" => self.toggle_mark(),
+            "saved-states" => ui::spawn(app.saved_states()),
             "commit-message" => {
                 self.show_view("changes");
                 self.changes.summary.grab_focus();
@@ -560,7 +594,8 @@ impl App {
             }
             "file-discard" => ui::spawn(app.discard_file()),
             "file-edit" | "file-folder" | "file-copy-path" => {
-                if let (Some(p), Some(s)) = (self.changes.target(), self.session()) {
+                let file = if self.is_showing("review") { self.review.pane.shown() } else { self.changes.target() };
+                if let (Some(p), Some(s)) = (file, self.session()) {
                     self.file_action(name, &p, &s);
                 }
             }
@@ -602,12 +637,20 @@ impl App {
     }
 
     pub fn file_menu(self: &Rc<Self>, at: &gtk::Widget, place: gdk::Rectangle) {
+        self.menu_with("Discard changes\u{2026}", "win.file-discard", at, place);
+    }
+
+    pub fn review_menu(self: &Rc<Self>, at: &gtk::Widget, place: gdk::Rectangle) {
+        self.menu_with("Put this file back\u{2026}", "win.restore-file", at, place);
+    }
+
+    fn menu_with(self: &Rc<Self>, last: &str, action: &str, at: &gtk::Widget, place: gdk::Rectangle) {
         let m = gio::Menu::new();
         m.append(Some("Open in your editor"), Some("win.file-edit"));
         m.append(Some("Show in the file manager"), Some("win.file-folder"));
         m.append(Some("Copy the path"), Some("win.file-copy-path"));
         let danger = gio::Menu::new();
-        danger.append(Some("Discard changes\u{2026}"), Some("win.file-discard"));
+        danger.append(Some(last), Some(action));
         m.append_section(None, &danger);
         let p = gtk::PopoverMenu::from_model(Some(&m));
         p.set_parent(at);
@@ -690,7 +733,7 @@ impl App {
         self.session.borrow().clone()
     }
 
-    fn is_current(&self, s: &Rc<Session>) -> bool {
+    pub fn is_current(&self, s: &Rc<Session>) -> bool {
         self.session.borrow().as_ref().is_some_and(|c| Rc::ptr_eq(c, s))
     }
 
@@ -772,6 +815,7 @@ impl App {
             old.closed.cancel();
         }
         self.changes.reset();
+        self.review.reset();
     }
 
     pub fn install(self: &Rc<Self>, repo: Repo, st: Status, facts: Facts, agreed: Option<String>) {
@@ -804,6 +848,7 @@ impl App {
         self.update_actions();
         self.pages.set_visible_child_name("repo");
         self.show_facts(&s);
+        self.load_review(&s);
         self.watch(&s, rx);
         // Starts watching, and catches anything that changed since.
         self.refresh();
@@ -1053,12 +1098,11 @@ impl App {
                 .map_or_else(|| format!("No branch ({})", st.commit.as_deref().map_or("", |c| &c[..7])), str::to_owned)
         };
         self.branch_button.set(&name);
-        if let Some((_, b)) = self.tabs.get().and_then(|t| t.first()) {
-            let n = s.files().len();
-            b.set_label(&if n == 0 { "Changes".to_owned() } else { format!("Changes ({n})") });
-        }
+        let n = s.files().len();
+        self.set_tab("changes", if n == 0 { "Changes".to_owned() } else { format!("Changes ({n})") });
         self.show_sync();
         self.refresh_changes(s);
+        self.refresh_review();
     }
 
     // ----------------------------------------------------------------- actions

@@ -32,6 +32,8 @@ pub struct Settings {
     pub editor: String,
     pub terminal: String,
     pub clone_folder: Option<PathBuf>,
+    /// For each repo: the checkpoint that Review compares with.
+    pub compare_with: BTreeMap<PathBuf, String>,
 }
 
 impl Default for Settings {
@@ -50,6 +52,7 @@ impl Default for Settings {
             editor: String::new(),
             terminal: String::new(),
             clone_folder: None,
+            compare_with: BTreeMap::new(),
         }
     }
 }
@@ -92,6 +95,7 @@ impl Settings {
     pub fn forget(&mut self, repo: &Path) {
         self.repos.retain(|r| r != repo);
         self.trusted.remove(repo);
+        self.compare_with.remove(repo);
         if self.last_repo.as_deref() == Some(repo) {
             self.last_repo = None;
         }

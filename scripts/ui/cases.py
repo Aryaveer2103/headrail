@@ -352,3 +352,84 @@ def test_switch_with_changes():
         d.press("Bring them back")
         d.see("Your changes are back")
         assert (r / "public/style.css").read_bytes() == css and (r / "src/coupon.ts").exists()
+
+
+def test_review_an_agent():
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.write(r, "notes.txt", "my own notes, never committed\n")
+        d.start(r, wait="notes.txt")
+        d.do("show-review")
+        d.see("The last commit")
+        d.shot("review-start")
+        status = d.git("status", "--porcelain", "-uall", cwd=r)
+        d.press("Save checkpoint")
+        d.see("Checkpoint saved")
+        d.see("Nothing has changed since the checkpoint")
+        d.shot("review-waiting")
+        assert d.git("status", "--porcelain", "-uall", cwd=r) == status
+        demo.agent(r)
+        d.see("0 of 4 reviewed")
+        d.see("New dependency: Adds zod")
+        d.shot("review-dependency")
+        d.click("cart.test.ts")
+        d.see("Tests deleted: 1 test was removed")
+        d.see("Deleting a test can make a problem disappear without fixing it")
+        d.shot("review-deleted-test")
+        d.click("discount.ts")
+        d.see("Possible secret: A secret API key")
+        d.shot("review-secret")
+        # Mark a file, and see it come back when the agent touches it again.
+        d.click("package.json")
+        d.see("New dependency: Adds zod")
+        d.click("Mark as reviewed")
+        d.see("1 of 4 reviewed")
+
+
+def test_review_marks_and_restore():
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.write(r, "notes.txt", "my own notes, never committed\n")
+        d.start(r, wait="notes.txt")
+        d.do("checkpoint")
+        d.see("Nothing has changed since the checkpoint")
+        files = lambda: {str(p.relative_to(r)): p.read_bytes() for p in r.rglob("*") if p.is_file() and ".git/" not in str(p)}
+        before = files()
+        demo.agent(r)
+        d.see("0 of 4 reviewed")
+        for n in range(1, 5):
+            d.do("mark-reviewed")
+            d.see("All 4 reviewed" if n == 4 else f"{n} of 4 reviewed")
+        d.shot("review-done")
+        # Marks survive a restart.
+        d.app.terminate()
+        d.app.wait()
+        d.start(wait="notes.txt")
+        d.do("show-review")
+        d.see("All 4 reviewed")
+        demo.write(r, "src/discount.ts", (r / "src/discount.ts").read_text() + "\nexport const late = true;\n")
+        d.see("3 of 4 reviewed")
+        # Commits by the agent change nothing about the comparison.
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "agent", cwd=r)
+        d.see("3 of 4 reviewed")
+        d.click("cart.test.ts")
+        d.see("Tests deleted")
+        d.do("restore-file")
+        d.see("It becomes exactly how it was then")
+        d.press("Put it back")
+        d.see("Restored 1 file")
+        assert (r / "tests/cart.test.ts").read_bytes() == before["tests/cart.test.ts"]
+        assert (r / "src/discount.ts").exists()
+        d.do("restore-all")
+        d.see("Go back to")
+        d.shot("restore-all")
+        d.press("Restore all", exact=True)
+        d.see("Nothing has changed since the checkpoint")
+        assert files() == before
+        d.press("Undo", exact=True)
+        d.see("discount.ts")
+        assert (r / "src/discount.ts").exists() and (r / "notes.txt").exists()
+        d.do("saved-states")
+        d.see("Saved by you on main")
+        d.shot("saved-states")

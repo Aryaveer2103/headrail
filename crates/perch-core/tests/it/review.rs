@@ -63,11 +63,11 @@ fn reviewed_blocks_stay_until_they_change() {
     t.write("f", l.concat());
     let (_, s) = look(&t, &p, &mut c);
     assert_eq!(s[0].blocks.len(), 2);
-    let mut r = Reviewed::load(&state, &t.repo());
+    let mut r = Reviewed::load(&state, &t.repo(), "b");
     assert_eq!(r.progress(&path, &s[0].blocks), Progress::None);
     r.set(&path, &s[0].blocks, true);
     r.save().unwrap();
-    let mut r = Reviewed::load(&state, &t.repo());
+    let mut r = Reviewed::load(&state, &t.repo(), "b");
     assert_eq!(r.progress(&path, &s[0].blocks), Progress::All);
 
     // Lines added above move the block but do not change it.
@@ -103,7 +103,7 @@ fn a_third_equal_block_is_never_reviewed_by_accident() {
         look(&t, &p, &mut Default::default()).1[0].blocks.clone()
     };
     let path: RepoPath = "f".into();
-    let mut r = Reviewed::load(&t.path("../state"), &t.repo());
+    let mut r = Reviewed::load(&t.path("../state"), &t.repo(), "b");
     r.set(&path, &with(&[20, 50]), true);
     assert_eq!(r.progress(&path, &with(&[20, 50, 80])), Progress::None);
 }
@@ -114,7 +114,7 @@ fn binary_and_mode_changes_can_be_reviewed_and_reset() {
     let t = TestRepo::with(&[("b", "\0one"), ("run", "x\n")]);
     let p = t.checkpoint();
     let mut c = SummaryCache::default();
-    let mut r = Reviewed::load(&t.path("../state"), &t.repo());
+    let mut r = Reviewed::load(&t.path("../state"), &t.repo(), "b");
     t.write("b", "\0two");
     std::fs::set_permissions(t.path("run"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let (f, s) = look(&t, &p, &mut c);
@@ -146,7 +146,13 @@ fn damaged_progress_is_ignored() {
     let t = TestRepo::with(&[("a", "1\n")]);
     let state = t.path("../state");
     std::fs::create_dir_all(state.join("reviewed")).unwrap();
-    std::fs::write(state.join("reviewed").join(format!("{}.json", t.repo().id())), "{oops").unwrap();
-    let r = Reviewed::load(&state, &t.repo());
+    let mut r = Reviewed::load(&state, &t.repo(), "b");
+    r.set(&"a".into(), &["x".into()], true);
+    r.save().unwrap();
+    let other = Reviewed::load(&state, &t.repo(), "other");
+    assert_eq!(other.progress(&"a".into(), &["x".into()]), Progress::None);
+    let file = std::fs::read_dir(state.join("reviewed")).unwrap().next().unwrap().unwrap().path();
+    std::fs::write(file, "{oops").unwrap();
+    let r = Reviewed::load(&state, &t.repo(), "b");
     assert_eq!(r.progress(&"a".into(), &["x".into()]), Progress::None);
 }

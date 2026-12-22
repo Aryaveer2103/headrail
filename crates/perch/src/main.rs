@@ -10,6 +10,7 @@ mod diff_view;
 mod file_list;
 mod highlight;
 mod picker;
+mod review_view;
 mod settings;
 mod sync_view;
 #[cfg(debug_assertions)]

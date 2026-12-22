@@ -30,10 +30,10 @@
 listview.files, listview.picker, listview.commits { background: transparent; }
 listview.files > row { padding: 5px 10px; margin: 1px 6px; border-radius: 8px; }
 listview.files > row.activatable:hover { background: var(--soft); }
-listview.files > row:selected { background: color-mix(in srgb, var(--accent-bg-color) 18%, transparent); color: inherit; }
+listview.files > row:selected, listview.files > row.activatable:selected:hover { background: color-mix(in srgb, var(--accent-bg-color) 18%, transparent); color: inherit; }
 listview.picker > row { padding: 7px 10px; border-radius: 8px; }
 listview.commits > row { padding: 8px 12px; margin: 1px 6px; border-radius: 8px; }
-listview.commits > row:selected { background: color-mix(in srgb, var(--accent-bg-color) 18%, transparent); color: inherit; }
+listview.commits > row:selected, listview.commits > row.activatable:selected:hover { background: color-mix(in srgb, var(--accent-bg-color) 18%, transparent); color: inherit; }
 .done .file-name { color: var(--quiet); }
 
 .kind { font-size: 0.75em; font-weight: 700; min-width: 17px; min-height: 17px; border-radius: 5px; background: var(--soft); }
@@ -49,6 +49,13 @@ listview.commits > row:selected { background: color-mix(in srgb, var(--accent-bg
 .commit-box .message { padding: 7px 9px; }
 .undo-bar { padding: 7px 8px 7px 12px; border-top: 1px solid var(--line); }
 
+.review-card { padding: 6px 10px 10px 10px; }
+.review-card .base-button > button { background: var(--view-bg-color); border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; }
+.review-progress { padding: 8px 12px 6px 12px; border-top: 1px solid var(--line); }
+.review-progress trough, .review-progress progress { min-height: 5px; border-radius: 3px; }
+.review-progress button { min-height: 20px; padding: 0 8px; }
+.review-note { padding: 8px 12px; border-top: 1px solid var(--line); }
+
 /* Right side */
 .file-header { padding: 6px 10px 6px 14px; min-height: 36px; border-bottom: 1px solid var(--line); }
 .main { background: var(--view-bg-color); }
@@ -57,7 +64,7 @@ listview.diff > row { padding: 0; margin: 0; min-height: 0; border-radius: 0; }
 listview.diff > row:hover { background: transparent; }
 listview.diff > row:selected { background: color-mix(in srgb, var(--accent-bg-color) 20%, transparent); }
 listview.diff > row:focus-visible { outline: 1px solid var(--accent-bg-color); outline-offset: -1px; }
-.block-bar { padding: 2px 8px; min-height: 30px; background: var(--soft); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-family: var(--document-font-family, sans-serif); }
+.block-bar { padding: 2px 8px 2px 14px; min-height: 30px; background: var(--soft); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-family: var(--document-font-family, sans-serif); }
 .block-bar button { min-height: 22px; padding: 1px 9px; }
 .block-bar check { margin: 0; }
 .review-toggle:checked { color: #14713f; }

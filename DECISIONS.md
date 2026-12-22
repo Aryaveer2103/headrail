@@ -24,3 +24,5 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: When a file changes while only some lines are ticked, the ticks move along and new lines stay out, because nobody has seen them yet.
 - 2026-12-23: Click-through tests run in the system temp folder and refuse to start inside any repo.
 - 2026-12-23: The app ID is io.github.perch_git.Perch, a placeholder. scripts/set-id.sh will change it everywhere.
+- 2026-12-23: Review marks are kept separately for each checkpoint. "Mark as reviewed" marks what is on the screen, never a newer version that arrived a moment ago.
+- 2026-12-23: Review compares with a checkpoint that the user picks, or with the last commit. Commits made by an agent do not hide anything.
