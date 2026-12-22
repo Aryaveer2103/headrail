@@ -23,7 +23,6 @@ pub struct Picker {
     pub root: gtk::Box,
     pub search: gtk::SearchEntry,
     pub footer: gtk::Box,
-    pub list: gtk::ListView,
     store: gio::ListStore,
     selection: gtk::SingleSelection,
     empty: adw::StatusPage,
@@ -119,7 +118,7 @@ impl Picker {
         });
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         search.add_controller(keys);
-        Self { root, search, footer, list, store, selection, empty, chosen }
+        Self { root, search, footer, store, selection, empty, chosen }
     }
 
     pub fn set_empty(&self, title: &str, text: &str) {

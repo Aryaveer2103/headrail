@@ -1,7 +1,7 @@
 //! History: commits, what they changed, and what can be done with them.
 
 use crate::dialogs::{self, Question, Tone};
-use crate::diff_pane::DiffPane;
+use crate::diff_pane::{DiffPane, images};
 use crate::diff_view::Purpose;
 use crate::file_list::{FileList, FileRow};
 use crate::ui;
@@ -30,7 +30,6 @@ pub struct History {
     pub side: gtk::Box,
     pub main: gtk::Box,
     pub pane: DiffPane,
-    pub paned: gtk::Paned,
     pub search: gtk::SearchEntry,
     files: FileList,
     store: gio::ListStore,
@@ -216,7 +215,6 @@ impl History {
             side,
             main,
             pane,
-            paned,
             search,
             files,
             store,
@@ -522,14 +520,22 @@ impl App {
             self,
             async move {
                 let old = f.old_path.clone();
-                let r = ui::blocking(move || repo.commit_diff(&c, &f, limit, &stop)).await;
+                let r = ui::blocking(move || {
+                    let d = repo.commit_diff(&c, &f, limit, &stop)?;
+                    let i = images(&f.path, &d, || repo.commit_pictures(&c, &f));
+                    Ok((d, i))
+                })
+                .await;
                 if cancel.is_cancelled() {
                     return;
                 }
                 let pane = &app.history.pane;
                 match r {
-                    Ok(d) => {
+                    Ok((d, i)) => {
                         pane.show(&p, d);
+                        if let Some(i) = i {
+                            pane.show_images(i);
+                        }
                         pane.clear_notes();
                         if let Some(o) = old {
                             let l = ui::label(&format!("Renamed from {o}"), &["note", "calm"]);

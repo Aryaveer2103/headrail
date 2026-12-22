@@ -33,6 +33,9 @@ pub struct Facts {
     pub can_undo: bool,
     pub no_identity: bool,
     pub remote: Option<String>,
+    /// The page of this repo on the web.
+    pub web: Option<String>,
+    pub github: bool,
     pub last_fetch: Option<SystemTime>,
     /// Names for both sides, only while there are conflicts.
     pub sides: Option<Sides>,
@@ -167,6 +170,9 @@ pub static COMMANDS: &[Command] = &[
     cmd("delete-branch", "Delete a branch", &["<Ctrl><Shift>d"], true),
     cmd("deleted-branches", "Bring back a deleted branch", &[], true),
     cmd("merge", "Merge a branch into this one", &["<Ctrl><Shift>m"], true),
+    cmd("pull-requests", "Pull requests on GitHub", &[], true),
+    cmd("new-pull-request", "Open a pull request on GitHub", &["<Ctrl>r"], true),
+    cmd("view-online", "Show this repo in the browser", &["<Ctrl><Shift>g"], true),
     cmd("continue", "Finish the merge", &[], true),
     cmd("abort", "Stop the merge", &[], true),
     cmd("stash-all", "Put all changes aside (stash)", &["<Ctrl><Shift>s"], true),
@@ -174,6 +180,14 @@ pub static COMMANDS: &[Command] = &[
     cmd("discard-all", "Discard all changes", &["<Ctrl><Shift>BackSpace"], true),
     cmd("filter", "Filter the list", &["<Ctrl>l", "<Ctrl>f"], true),
     cmd("refresh", "Look for changes again", &["F5"], true),
+    cmd("side-by-side", "Show old and new side by side, or in one column", &[], true),
+    cmd("open-editor", "Open this repo in your editor", &["<Ctrl><Shift>a"], true),
+    cmd("open-terminal", "Open this repo in a terminal", &["<Ctrl>grave"], true),
+    cmd("open-folder", "Show this repo in the file manager", &["<Ctrl><Shift>f"], true),
+    cmd("palette", "Find any action", &["<Ctrl>k"], false),
+    cmd("settings", "Settings", &["<Ctrl>comma"], false),
+    cmd("shortcuts", "Keyboard shortcuts", &["<Ctrl>question", "F1"], false),
+    cmd("about", "About Perch", &[], false),
     cmd("quit", "Quit", &["<Ctrl>q"], false),
 ];
 
@@ -221,13 +235,26 @@ impl App {
         bar.append(&gtk::WindowControls::new(gtk::PackType::Start));
         bar.append(&top);
         let menu = gio::Menu::new();
-        let part = gio::Menu::new();
-        part.append(Some("Checkpoints and recovery\u{2026}"), Some("win.saved-states"));
-        part.append(Some("Put all changes aside (stash)"), Some("win.stash-all"));
-        part.append(Some("Put all changes aside (stash)"), Some("win.stash-all"));
-        part.append(Some("Discard all changes\u{2026}"), Some("win.discard-all"));
-        part.append(Some("Remove this repo from the list"), Some("win.forget-repo"));
-        menu.append_section(None, &part);
+        for part in [
+            &[("Find any action\u{2026}", "win.palette")][..],
+            &[
+                ("Open in your editor", "win.open-editor"),
+                ("Open in a terminal", "win.open-terminal"),
+                ("Show in the file manager", "win.open-folder"),
+                ("Show in the browser", "win.view-online"),
+            ],
+            &[
+                ("Checkpoints and recovery\u{2026}", "win.saved-states"),
+                ("Put all changes aside (stash)", "win.stash-all"),
+                ("Discard all changes\u{2026}", "win.discard-all"),
+                ("Remove this repo from the list\u{2026}", "win.forget-repo"),
+            ],
+            &[("Settings", "win.settings"), ("Keyboard shortcuts", "win.shortcuts"), ("About Perch", "win.about")],
+        ] {
+            let s = gio::Menu::new();
+            part.iter().for_each(|(label, action)| s.append(Some(label), Some(action)));
+            menu.append_section(None, &s);
+        }
         let menu_button = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
             .menu_model(&menu)
@@ -566,7 +593,7 @@ impl App {
         self.top.set_visible(open || !self.settings.borrow().repos.is_empty());
     }
 
-    fn run(self: &Rc<Self>, name: &str) {
+    pub fn run(self: &Rc<Self>, name: &str) {
         let app = self.clone();
         match name {
             "add-repo" => ui::spawn(async move {
@@ -612,6 +639,9 @@ impl App {
             "delete-branch" => ui::spawn(app.delete_branch()),
             "deleted-branches" => ui::spawn(app.deleted_branches()),
             "merge" => ui::spawn(app.merge_branch()),
+            "pull-requests" => ui::spawn(app.pull_requests()),
+            "new-pull-request" => ui::spawn(app.new_pull_request()),
+            "view-online" => self.view_online(),
             "continue" => ui::spawn(app.continue_merge()),
             "abort" => ui::spawn(app.abort_merge()),
             "stash-all" => ui::spawn(app.stash_all()),
@@ -627,6 +657,14 @@ impl App {
                 }
                 self.refresh();
             }
+            "side-by-side" => self.toggle_split(),
+            "open-editor" => self.open_editor(),
+            "open-terminal" => self.open_terminal(),
+            "open-folder" => self.open_folder(),
+            "palette" => ui::spawn(app.palette()),
+            "settings" => self.settings_dialog(),
+            "shortcuts" => self.shortcuts_dialog(),
+            "about" => self.about(),
             "file-discard" => ui::spawn(app.discard_file()),
             "file-edit" | "file-folder" | "file-copy-path" => {
                 let file = if self.is_showing("review") { self.review.pane.shown() } else { self.changes.target() };
@@ -642,32 +680,13 @@ impl App {
     }
 
     fn file_action(self: &Rc<Self>, name: &str, p: &RepoPath, s: &Session) {
-        let full = p.on_disk(s.repo.root());
         match name {
             "file-copy-path" => {
                 self.window.clipboard().set_text(&p.to_string());
                 self.toast("Path copied");
             }
-            _ => {
-                let l = gtk::FileLauncher::new(Some(&gio::File::for_path(&full)));
-                let folder = name == "file-folder";
-                ui::spawn(glib::clone!(
-                    #[weak(rename_to = app)]
-                    self,
-                    async move {
-                        let r = if folder {
-                            l.open_containing_folder_future(Some(&app.window)).await
-                        } else {
-                            l.launch_future(Some(&app.window)).await
-                        };
-                        if let Err(e) = r
-                            && !e.matches(gtk::DialogError::Dismissed)
-                        {
-                            app.toast("No program is set up to open this");
-                        }
-                    }
-                ));
-            }
+            "file-folder" => self.launch(&p.on_disk(s.repo.root()), true),
+            _ => self.edit_file(p, s.repo.root()),
         }
     }
 
@@ -1137,6 +1156,15 @@ impl App {
         let n = s.files().len();
         self.set_tab("changes", if n == 0 { "Changes".to_owned() } else { format!("Changes ({n})") });
         self.show_sync();
+        for (name, on) in [
+            ("pull-requests", s.facts.borrow().github),
+            ("new-pull-request", s.facts.borrow().github),
+            ("view-online", s.facts.borrow().web.is_some()),
+        ] {
+            if let Some(a) = self.window.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+                a.set_enabled(on);
+            }
+        }
         self.refresh_changes(s);
         self.refresh_review();
         self.refresh_history();

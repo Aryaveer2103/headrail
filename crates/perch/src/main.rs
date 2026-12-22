@@ -1,7 +1,5 @@
-// Some parts are ready before the views that use them. Goes away with the last view.
-#![allow(dead_code)]
-
 mod add_repo;
+mod app_dialogs;
 mod branches;
 mod changes;
 mod conflicts;
@@ -9,6 +7,7 @@ mod dialogs;
 mod diff_pane;
 mod diff_view;
 mod file_list;
+mod github_view;
 mod highlight;
 mod history_view;
 mod picker;
@@ -17,6 +16,7 @@ mod settings;
 mod sync_view;
 #[cfg(debug_assertions)]
 mod testing;
+mod tools;
 mod ui;
 mod watcher;
 mod window;

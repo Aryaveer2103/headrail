@@ -28,8 +28,15 @@ impl BranchPicker {
             ("Rename this branch\u{2026}", "win.rename-branch"),
             ("Delete a branch\u{2026}", "win.delete-branch"),
             ("Deleted branches\u{2026}", "win.deleted-branches"),
+            ("Pull requests\u{2026}", "win.pull-requests"),
+            ("Open a pull request\u{2026}", "win.new-pull-request"),
         ] {
-            picker.footer.append(&menu_button(label, action, &popover));
+            let b = menu_button(label, action, &popover);
+            if action.ends_with("pull-request") || action.ends_with("pull-requests") {
+                // These are only for repos on GitHub.
+                b.bind_property("sensitive", &b, "visible").sync_create().build();
+            }
+            picker.footer.append(&b);
         }
         Self { popover, picker, list: Rc::default() }
     }

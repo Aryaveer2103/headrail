@@ -28,3 +28,7 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: Review compares with a checkpoint that the user picks, or with the last commit. Commits made by an agent do not hide anything.
 - 2026-12-23: Conflicts are settled inside the Changes view, not in a separate window. Choosing a version can be undone: git remembers the versions of a conflict until the merge is over.
 - 2026-12-23: Copying a commit (cherry-pick) starts from "Other branch" in History, because copying a commit that is already here does nothing.
+- 2026-12-23: Perch asks `gh` for pull requests and never touches its login. It fetches with git itself instead of `gh pr checkout`, so switching saves a recovery point like every other switch.
+- 2026-12-23: A pull request from a fork becomes the local branch `pr-<number>`. It only moves forwards, so own commits on it are never lost.
+- 2026-12-23: Pictures are opened only if their header says a sane size (at most 50 million pixels), because a tiny file can unpack to gigabytes.
+- 2026-12-23: Editors and terminals come from a fixed list and are started directly. There is no free text command, because that would need a shell or our own quoting rules.

@@ -20,11 +20,11 @@ use std::path::{Path, PathBuf};
 pub struct ReviewFile {
     pub path: RepoPath,
     pub change: Change,
-    source: Source,
+    pub(crate) source: Source,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Source {
+pub(crate) enum Source {
     /// Compared with a checkpoint, byte for byte.
     Point { old: Option<Entry>, new: Option<Entry> },
     /// Compared with the last commit.

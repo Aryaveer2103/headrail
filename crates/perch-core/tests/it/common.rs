@@ -1,3 +1,4 @@
+use perch_core::repo::Opened;
 use perch_core::snapshot::IdCache;
 use perch_core::status::{FileChange, Status};
 use perch_core::{Cancel, Repo, RepoPath};
@@ -40,6 +41,8 @@ pub struct TestRepo {
     _tmp: TempDir,
     pub root: PathBuf,
     pub cache: IdCache,
+    /// Agrees to programs in the repo's settings, as a user could.
+    pub trusts: bool,
 }
 
 impl TestRepo {
@@ -48,7 +51,7 @@ impl TestRepo {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap().join("repo");
         std::fs::create_dir(&root).unwrap();
-        let t = Self { _tmp: tmp, root, cache: IdCache::default() };
+        let t = Self { _tmp: tmp, root, cache: IdCache::default(), trusts: false };
         t.git(&["init", "-q"]);
         t
     }
@@ -64,7 +67,14 @@ impl TestRepo {
     }
 
     pub fn repo(&self) -> Repo {
-        Repo::open_ready(&self.root).unwrap()
+        match Repo::open(&self.root, None).unwrap() {
+            Opened::Ready(r) => r,
+            Opened::NeedsTrust(t) if self.trusts => match Repo::open(&self.root, Some(&t.fingerprint())).unwrap() {
+                Opened::Ready(r) => r,
+                Opened::NeedsTrust(_) => panic!("agreed, and asked again"),
+            },
+            Opened::NeedsTrust(t) => panic!("not trusted: {t:?}"),
+        }
     }
     pub fn try_git(&self, args: &[&str]) -> (bool, String) {
         let o = Command::new("git").current_dir(&self.root).args(args).output().unwrap();

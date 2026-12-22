@@ -2,7 +2,7 @@
 //! you have read, and put back what you do not want.
 
 use crate::dialogs::{self, Tone};
-use crate::diff_pane::DiffPane;
+use crate::diff_pane::{DiffPane, images};
 use crate::diff_view::Purpose;
 use crate::file_list::{FileList, FileRow, Tick};
 use crate::picker::{Item, Picker};
@@ -665,7 +665,8 @@ impl App {
                 let r = ui::blocking(move || {
                     let d = repo.review_diff(&f, limit, &stop)?;
                     let marks = block_marks(&d);
-                    Ok((d, marks))
+                    let i = images(&f.path, &d, || repo.review_pictures(&f));
+                    Ok((d, marks, i))
                 })
                 .await;
                 if cancel.is_cancelled() {
@@ -673,7 +674,7 @@ impl App {
                 }
                 let v = &app.review;
                 match r {
-                    Ok((d, marks)) => {
+                    Ok((d, marks, i)) => {
                         let text = matches!(d.content, Content::Text(_));
                         // Text above the size limit of the summary counts as one block.
                         let whole = !text || (sum.blocks.len() == 1 && marks.len() > 1);
@@ -686,6 +687,9 @@ impl App {
                         if !same {
                             v.pane.view.set_purpose(if whole { Purpose::Read } else { Purpose::Review });
                             v.pane.show(&p, d);
+                            if let Some(i) = i {
+                                v.pane.show_images(i);
+                            }
                         }
                         app.show_warnings(&sum.warnings);
                     }

@@ -1,7 +1,7 @@
 //! The Changes view: choose files, blocks and lines, and commit them.
 
 use crate::dialogs::{self, Tone};
-use crate::diff_pane::DiffPane;
+use crate::diff_pane::{DiffPane, images};
 use crate::diff_view::Purpose;
 use crate::file_list::{FileList, FileRow, Tick};
 use crate::ui;
@@ -11,6 +11,7 @@ use gtk::{gdk, glib};
 use perch_core::commit::Pick;
 use perch_core::diff::{Content, HUGE, LARGE, LineKind, TextDiff};
 use perch_core::status::{Change, FileChange};
+use perch_core::sync::web_url;
 use perch_core::{Cancel, Kind, RepoPath};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -432,14 +433,21 @@ impl App {
             async move {
                 let r = match f.unsupported {
                     Some(why) => Err(perch_core::Error::unsupported(why)),
-                    None => ui::blocking(move || repo.diff_file(&f, limit, &stop)).await,
+                    None => {
+                        ui::blocking(move || {
+                            let d = repo.diff_file(&f, limit, &stop)?;
+                            let i = images(&f.path, &d, || repo.change_pictures(&f));
+                            Ok((d, i))
+                        })
+                        .await
+                    }
                 };
                 if cancel.is_cancelled() {
                     return;
                 }
                 let pane = &app.changes.pane;
                 match r {
-                    Ok(d) => {
+                    Ok((d, i)) => {
                         // The same diff again: leave everything alone.
                         if pane.shown().as_ref() == Some(&p)
                             && let (Content::Text(new), Some(old)) = (&d.content, pane.view.diff())
@@ -449,6 +457,9 @@ impl App {
                         }
                         pane.view.set_purpose(if conflict { Purpose::Read } else { Purpose::Commit });
                         pane.show(&p, d);
+                        if let Some(i) = i {
+                            pane.show_images(i);
+                        }
                         app.show_conflict(&p);
                         app.changes_ticks_to_diff();
                         app.update_changes();
@@ -723,12 +734,16 @@ pub fn facts(repo: &perch_core::Repo, st: &perch_core::status::Status, cancel: &
         None => false,
     };
     let (name, email) = repo.identity();
+    let remote = repo.default_remote()?;
+    let web = remote.as_deref().and_then(|r| repo.remote_url(r)).and_then(|u| web_url(&u));
     Ok(Facts {
+        github: perch_core::github::GitHub::of(repo)?.is_some(),
+        web,
         can_undo: last.as_ref().is_some_and(|l| !l.is_merge()) && !last_is_pushed && st.operation.is_none(),
         last,
         last_is_pushed,
         no_identity: name.is_none() || email.is_none(),
-        remote: repo.default_remote()?,
+        remote,
         last_fetch: repo.last_fetch(),
         sides: (st.conflicts() > 0).then(|| repo.sides()),
     })

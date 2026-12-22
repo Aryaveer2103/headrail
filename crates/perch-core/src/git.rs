@@ -8,6 +8,7 @@
 //!   locks.
 //! * [`Mode::User`] is for actions the user asked for. Hooks run where git
 //!   normally runs them.
+//! * [`Mode::Plain`] is for other programs, which is only `gh` so far.
 
 use crate::error::{Error, Kind, Result};
 use std::ffi::{OsStr, OsString};
@@ -47,6 +48,7 @@ impl Cancel {
 pub enum Mode {
     Quiet,
     User,
+    Plain,
 }
 
 #[derive(Debug)]
@@ -82,6 +84,11 @@ impl Git {
         Self { dir: dir.into(), program: OsString::from("git") }
     }
 
+    /// Another program that is run with the same care.
+    pub fn program_at(program: impl Into<OsString>, dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into(), program: program.into() }
+    }
+
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -92,6 +99,11 @@ impl Git {
 
     pub fn user<S: AsRef<OsStr>>(&self, args: impl IntoIterator<Item = S>) -> Run<'_> {
         self.run(Mode::User, args)
+    }
+
+    /// For a program that is not git.
+    pub fn plain<S: AsRef<OsStr>>(&self, args: impl IntoIterator<Item = S>) -> Run<'_> {
+        self.run(Mode::Plain, args)
     }
 
     fn run<S: AsRef<OsStr>>(&self, mode: Mode, args: impl IntoIterator<Item = S>) -> Run<'_> {
@@ -194,6 +206,9 @@ impl Run<'_> {
             "GIT_TRACE_PACKET",
             "GIT_REDIRECT_STDOUT",
             "GIT_REDIRECT_STDERR",
+            // These make gh print its login.
+            "GH_DEBUG",
+            "DEBUG",
         ] {
             c.env_remove(k);
         }
@@ -204,6 +219,28 @@ impl Run<'_> {
             .env("GIT_PAGER", "cat")
             .env("GIT_EDITOR", "true")
             .env("GIT_SEQUENCE_EDITOR", "true");
+        if self.mode != Mode::Plain {
+            self.git_options(&mut c);
+        }
+        c.args(&self.args).envs(self.envs.iter().map(|(k, v)| (k, v)));
+        c.stdin(if self.stdin.is_empty() { Stdio::null() } else { Stdio::piped() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // A session of its own: ssh cannot ask questions on a terminal the user
+        // is not looking at, and cancel can stop every helper at once.
+        // SAFETY: setsid is async-signal-safe and touches no memory of ours.
+        unsafe {
+            c.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        c
+    }
+
+    fn git_options(&self, c: &mut Command) {
         c.args([
             "--no-pager",
             "-c",
@@ -239,22 +276,6 @@ impl Run<'_> {
                 "gc.auto=0",
             ]);
         }
-        c.args(&self.args).envs(self.envs.iter().map(|(k, v)| (k, v)));
-        c.stdin(if self.stdin.is_empty() { Stdio::null() } else { Stdio::piped() })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        // A session of its own: ssh cannot ask questions on a terminal the user
-        // is not looking at, and cancel can stop every helper at once.
-        // SAFETY: setsid is async-signal-safe and touches no memory of ours.
-        unsafe {
-            c.pre_exec(|| {
-                if libc::setsid() == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        c
     }
 
     /// Runs and returns the output whatever the exit code was.

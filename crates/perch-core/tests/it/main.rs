@@ -3,6 +3,7 @@ mod branches;
 mod commit;
 mod common;
 mod discard;
+mod github;
 mod reading;
 mod review;
 mod snapshot;

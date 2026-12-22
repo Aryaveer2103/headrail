@@ -74,7 +74,7 @@ fn heading(e: &Error) -> &'static str {
     }
 }
 
-/// Plain words first, and git's own words one click away.
+/// Plain words first, and the exact message one click away.
 pub async fn show_error(app: &App, e: &Error) {
     if e.kind == Kind::Cancelled {
         return;
@@ -90,7 +90,7 @@ pub async fn show_error(app: &App, e: &Error) {
             .max_content_height(260)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .build();
-        let x = gtk::Expander::builder().label("What git said").child(&scroll).build();
+        let x = gtk::Expander::builder().label("The exact message").child(&scroll).build();
         d.set_extra_child(Some(&x));
         d.add_response("copy", "Copy details");
     }
@@ -99,7 +99,7 @@ pub async fn show_error(app: &App, e: &Error) {
     d.set_close_response("ok");
     if d.choose_future(Some(&app.window)).await == "copy" {
         app.window.clipboard().set_text(details);
-        app.toast("Copied what git said");
+        app.toast("Copied");
     }
 }
 
@@ -153,7 +153,7 @@ impl Problem {
     fn new() -> Self {
         let label = ui::text("", &["error"]);
         let details = git_output("");
-        let more = gtk::Expander::builder().label("What git said").child(&details).build();
+        let more = gtk::Expander::builder().label("The exact message").child(&details).build();
         let root = ui::column(6);
         root.set_margin_start(18);
         root.set_margin_end(18);
@@ -176,7 +176,7 @@ impl Problem {
     }
 }
 
-fn git_output(text: &str) -> gtk::Label {
+pub fn git_output(text: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(text)
         .selectable(true)

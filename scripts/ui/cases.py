@@ -177,7 +177,7 @@ def test_switch_and_clone_errors():
         d.type(str(d.dir / "server/missing.git"))
         d.press("Clone", exact=True)
         d.see("There is no repo at this address")
-        d.see("What git said")
+        d.see("The exact message")
         d.shot("clone-error")
 
 
@@ -557,3 +557,186 @@ def test_conflict_stop():
         d.see("Everything is committed")
         assert head(d, r) == h and "Math.trunc" in (r / "src/money.ts").read_text()
         assert not d.git("status", "--porcelain", cwd=r)
+
+
+GH = """#!/bin/sh
+printf '%s\\n' "$@" >>"$HOME/gh-args"
+case "$2" in
+list) [ -e "$HOME/gh-fails" ] && { echo "please run: gh auth login" >&2; exit 4; }; cat "$HOME/gh-list" ;;
+create) cat >"$HOME/gh-body"; echo https://github.com/tea/tea-shop/pull/14 ;;
+esac
+"""
+
+
+def github(d, r):
+    """A pretend GitHub: fake gh and ssh programs that use the local server."""
+    import json, os
+    b = d.dir / "bin"
+    b.mkdir()
+    (b / "gh").write_text(GH)
+    (b / "ssh").write_text(f"#!/bin/sh\nfor a; do last=$a; done\ncd '{d.dir}/server' && eval \"git ${{last#git-}}\"\n")
+    for p in b.iterdir():
+        p.chmod(0o755)
+    d.env["PATH"] = f"{b}:{os.environ['PATH']}"
+    d.env["GIT_SSH_COMMAND"] = str(b / "ssh")
+    d.git("remote", "set-url", "origin", "git@github.com:tea-shop.git", cwd=r)
+    (d.dir / "server/tea").mkdir()
+    (d.dir / "server/tea-shop.git").rename(d.dir / "server/tea/tea-shop.git")
+    d.git("remote", "set-url", "origin", "git@github.com:tea/tea-shop.git", cwd=r)
+    check = lambda n, s: {"__typename": "CheckRun", "name": n, "status": "COMPLETED" if s else "IN_PROGRESS", "conclusion": s, "detailsUrl": "https://example.com/" + n}
+    pr = lambda n, title, who, branch, checks, owner="tea", **k: {"number": n, "title": title, "body": "", "author": {"login": who}, "headRefName": branch, "baseRefName": "main", "headRepository": {"name": "tea-shop"}, "headRepositoryOwner": {"login": owner}, "isDraft": False, "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - n * 4000)), "url": f"https://github.com/tea/tea-shop/pull/{n}", "statusCheckRollup": checks} | k
+    (d.dir / "home/gh-list").write_text(json.dumps([
+        pr(12, "Sell gift cards", "ann", "gift-cards", [check("build", "SUCCESS"), check("test (node 22)", "SUCCESS"), check("lint", "SUCCESS"), check("deploy preview", "SKIPPED")], body="Customers asked for gift cards since spring.\n\nThis adds the page and the payment. Sending them by mail comes later."),
+        pr(11, "Round prices down", "marek", "fix-rounding", [check("build", "SUCCESS"), check("test (node 22)", "FAILURE")], owner="marek"),
+        pr(9, "Update hono to 4.7", "renovate", "renovate/hono", [check("build", "")]),
+        pr(8, "Try a new cart layout", "ann", "cart-layout", [], isDraft=True),
+    ]))
+
+
+def test_pull_requests():
+    with Desk() as d:
+        r = demo.shop(d)
+        d.git("switch", "-q", "gift-cards", cwd=r)
+        demo.write(r, "src/gift.ts", "export const values = [10, 25, 50];\n")
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "Sell gift cards", cwd=r)
+        d.git("push", "-q", "origin", "gift-cards", "gift-cards:refs/pull/11/head", cwd=r)
+        d.git("switch", "-q", "main", cwd=r)
+        d.git("branch", "-D", "gift-cards", cwd=r)
+        github(d, r)
+        d.start(r, wait="Everything is committed")
+        d.do("pull-requests")
+        d.see("Sell gift cards")
+        d.see("1 check failed")
+        d.shot("pull-requests")
+        d.click("Sell gift cards")
+        d.see("Customers asked for gift cards")
+        d.see("deploy preview")
+        d.shot("pull-request")
+        d.press("Switch to it")
+        d.see("You are on pull request #12 now")
+        assert (r / "src/gift.ts").exists() and d.git("branch", "--show-current", cwd=r) == "gift-cards\n"
+        # One from a fork gets a branch of its own.
+        d.do("pull-requests")
+        d.click("Round prices down")
+        d.press("Switch to it")
+        d.see("You are on pull request #11 now")
+        assert d.git("branch", "--show-current", cwd=r) == "pr-11\n"
+        # Not logged in.
+        (d.dir / "home/gh-fails").touch()
+        d.do("pull-requests")
+        d.see("Log in to GitHub first")
+        d.shot("pull-requests-login")
+
+
+def test_open_a_pull_request():
+    with Desk() as d:
+        r = demo.shop(d)
+        github(d, r)
+        d.start(r, wait="Everything is committed")
+        d.do("new-pull-request")
+        d.see("itself")
+        d.press("Cancel", exact=True)
+        d.git("switch", "-qc", "opening-hours", cwd=r)
+        demo.write(r, "hours.md", "Open from 9 to 5\n")
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "Show the opening hours", cwd=r)
+        d.see("opening-hours")
+        d.see("Publish")
+        d.key("ctrl+r")
+        d.see("Open a pull request")
+        d.shot("new-pull-request")
+        d.press("Open it")
+        d.see("The pull request is open")
+        args = (d.dir / "home/gh-args").read_text()
+        assert "--title=Show the opening hours\n--base=main\n--head=opening-hours\n" in args, args
+        assert "opening-hours" in d.git("branch", "-r", cwd=r)
+
+
+def picture(path, color, size="240x160"):
+    path.parent.mkdir(exist_ok=True)
+    subprocess.run(["magick", "-size", size, f"radial-gradient:{color}-#20302a", str(path)], check=True)
+
+
+def test_side_by_side_and_pictures():
+    with Desk() as d:
+        r = demo.shop(d)
+        picture(r / "public/tea.png", "#7fb069")
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "Add a picture", cwd=r)
+        demo.edit(r)
+        picture(r / "public/tea.png", "#d9822b", "320x160")
+        (r / "public/broken.png").write_bytes(b"\0\1\2 not a picture")
+        d.start(r, wait="style.css")
+        d.click("cart.ts")
+        d.see("Removes everything")
+        d.do("side-by-side")
+        d.see("side by side")
+        d.shot("split")
+        # Ticking a line works there too.
+        d.click("  /** Removes everything", "Row", dx=None)
+        d.click("tea.png")
+        d.see("Before, 240")
+        d.see("After, 320")
+        d.shot("pictures")
+        d.click("broken.png")
+        d.see("This is not a text file")
+        d.do("show-review")
+        d.click("tea.png")
+        d.see("After, 320")
+        d.do("show-history")
+        d.see("Add a picture")
+        d.see("After, 240")
+        # It is remembered.
+        d.app.terminate()
+        d.app.wait()
+        d.start(wait="style.css")
+        import json
+        assert json.loads((d.dir / "home/.config/perch/settings.json").read_text())["side_by_side"]
+
+
+def test_editor_terminal_and_palette():
+    import os
+    with Desk() as d:
+        b = d.dir / "bin"
+        b.mkdir()
+        for n in ("code", "xdg-terminal-exec"):
+            (b / n).write_text(f'#!/bin/sh\nprintf "%s|" {n} "$PWD" "$@" >>"$HOME/started"\necho >>"$HOME/started"\n')
+            (b / n).chmod(0o755)
+        d.env["PATH"] = f"{b}:{os.environ['PATH']}"
+        r = demo.shop(d)
+        odd = "it's $(touch hacked); a\tfile.txt"
+        (r / odd).write_text("hello\n")
+        d.start(r, wait="hacked")
+        started = lambda text: d.wait(lambda: text in ((d.dir / "home/started").read_text() if (d.dir / "home/started").exists() else ""), text)
+        d.do("open-terminal")
+        started(f"xdg-terminal-exec|{r}|\n")
+        d.do("open-editor")
+        started(f"code|{r}|{r}|\n")
+        d.key("ctrl+,")
+        d.see("Blue and orange")
+        d.shot("settings")
+        row = d.wait(lambda: d.find("Editor", role="combo box") or d.find("Editor", role="list item"), "the editor row")
+        d.click("Editor", exact=True)
+        d.click("Visual Studio Code")
+        d.key("esc")
+        d.gone("Blue and orange")
+        d.do("file-edit")
+        started(f"code|{r}|{r}/{odd}|\n")
+        assert not list(d.dir.rglob("hacked"))
+        # The palette finds any action.
+        d.key("ctrl+k")
+        d.see("Find any action")
+        d.shot("palette")
+        d.type("history")
+        d.key("enter")
+        d.see("Explain how to run it")
+        d.do("shortcuts")
+        d.see("Commit, while writing the message")
+        d.shot("shortcuts")
+        d.key("esc")
+        d.do("about")
+        d.see("0.1.0-alpha")
+        d.shot("about")
+        d.click("Details")
+        d.see("Not made by or connected with GitHub")

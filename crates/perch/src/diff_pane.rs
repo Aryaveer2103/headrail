@@ -6,6 +6,7 @@ use adw::prelude::*;
 use gtk::{gdk, glib};
 use perch_core::RepoPath;
 use perch_core::diff::{Content, Diff};
+use perch_core::pictures::{Pictures, is_picture};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -47,6 +48,9 @@ impl DiffPane {
         space.set_hexpand(true);
         header.append(&space);
         header.append(&tools);
+        let split = ui::icon_button("view-dual-symbolic", "Side by side");
+        split.set_action_name(Some("win.side-by-side"));
+        header.append(&split);
         let notes = ui::column(0);
         let load_anyway = gtk::Button::builder()
             .label("Show it anyway")
@@ -196,7 +200,7 @@ impl DiffPane {
     }
 
     /// Shows the old and the new picture next to each other.
-    pub fn show_images(&self, old: Option<gdk::Texture>, new: Option<gdk::Texture>) {
+    pub fn show_images(&self, (old, new): Images) {
         while let Some(c) = self.images.first_child() {
             self.images.remove(&c);
         }
@@ -219,4 +223,22 @@ impl DiffPane {
         }
         self.stack.set_visible_child_name("images");
     }
+}
+
+/// The old and the new picture.
+pub type Images = (Option<gdk::Texture>, Option<gdk::Texture>);
+
+/// Reads the pictures for a diff that has no text to show. Slow, so call it
+/// away from the interface thread. `None` if there is nothing to look at.
+pub fn images(p: &RepoPath, d: &Diff, read: impl FnOnce() -> perch_core::Result<Pictures>) -> Option<Images> {
+    if !matches!(d.content, Content::Binary | Content::TooLarge) || !is_picture(p) {
+        return None;
+    }
+    let pics = read().ok()?;
+    let unpack = |b: Option<Vec<u8>>| match b {
+        None => Some(None),
+        Some(b) => gdk::Texture::from_bytes(&glib::Bytes::from_owned(b)).ok().map(Some),
+    };
+    let both = (unpack(pics.old)?, unpack(pics.new)?);
+    (both.0.is_some() || both.1.is_some()).then_some(both)
 }
