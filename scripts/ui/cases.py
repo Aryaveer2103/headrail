@@ -12,7 +12,7 @@ def row(d, name):
 
 def tick(d, name):
     x, y, w, h = d.spot(name, "Label", exact=True)
-    d.x.click(34, y + h)
+    d.x.click(34 * d.scale, (y + h) * d.scale)
     time.sleep(0.25)
 
 
@@ -393,6 +393,29 @@ def test_review_an_agent():
         d.see("1 of 4 reviewed")
 
 
+def test_no_specks_of_old_text():
+    """On screens with double resolution, parts of old numbers once stayed visible."""
+    with Desk(size=(2560, 1296), scale=2) as d:
+        r = demo.shop(d)
+        d.start(r, wait="Everything is committed")
+        d.do("show-review")
+        # One file after the other, so that the longer one is on the screen first.
+        for _, step in demo.agent_steps(r):
+            step()
+            time.sleep(0.6)
+        d.see("0 of 4 reviewed")
+        d.x.move(1400, 1200)
+        time.sleep(0.5)
+        d.click("cart.test.ts")
+        d.see("1 test was removed")
+        d.x.move(1400, 1200)
+        time.sleep(0.5)
+        f = d.shot("specks")
+        # The space below the last line of the shorter file.
+        n = subprocess.run(["magick", str(f), "-crop", "1600x240+680+850", "-format", "%k", "info:"], capture_output=True, text=True, check=True).stdout
+        assert n == "1", f"{n} colours where nothing should be"
+
+
 def test_review_marks_and_restore():
     with Desk() as d:
         r = demo.shop(d)
@@ -422,9 +445,17 @@ def test_review_marks_and_restore():
         d.see("3 of 4 reviewed")
         d.click("cart.test.ts")
         d.see("Tests deleted")
+        # One click puts it back, one more brings the agent's version again.
+        agents = (r / "tests/cart.test.ts").read_bytes()
+        d.click("Put back")
+        d.see("Restored 1 file")
+        assert (r / "tests/cart.test.ts").read_bytes() == before["tests/cart.test.ts"]
+        d.press("Undo", exact=True)
+        d.see("cart.test.ts")
+        assert (r / "tests/cart.test.ts").read_bytes() == agents
+        d.click("cart.test.ts")
+        d.see("Tests deleted")
         d.do("restore-file")
-        d.see("It goes back to exactly how it was")
-        d.press("Put it back")
         d.see("Restored 1 file")
         assert (r / "tests/cart.test.ts").read_bytes() == before["tests/cart.test.ts"]
         assert (r / "src/discount.ts").exists()

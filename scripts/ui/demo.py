@@ -128,17 +128,33 @@ def edit(root):
     write(root, "public/style.css", "body {\n  font-family: system-ui;\n  color: #1c2330;\n}\n\n.cart {\n  padding: 16px;\n  border-radius: 8px;\n}\n")
 
 
+def agent_steps(root):
+    """What a careless coding agent might do, one file at a time. This is a simulation."""
+
+    def cart():
+        p = root / "src/cart.ts"
+        s = p.read_text()
+        s = s.replace("    return sum;\n", "    return this.discount ? sum.times(1 - this.discount / 100) : sum;\n")
+        s = s.replace("  private items: Item[] = [];\n", "  private items: Item[] = [];\n  discount = 0;\n")
+        p.write_text(s)
+
+    def test():
+        t = root / "tests/cart.test.ts"
+        s = t.read_text()
+        a = s.index('\n  it("never charges')
+        t.write_text(s[:a] + "});\n")
+
+    def discount():
+        write(root, "src/discount.ts", 'import { Cart } from "./cart";\nimport { z } from "zod";\n\nconst Code = z.string().min(4).max(12);\n\nconst API_KEY = "sk-' + "live4f9a2c7be81d4e60" * 2 + '";\n\nexport async function applyDiscount(cart: Cart, code: string) {\n  const r = await fetch(`https://codes.example.com/${Code.parse(code)}`, {\n    headers: { authorization: `Bearer ${API_KEY}` },\n  });\n  cart.discount = (await r.json()).percent;\n}\n')
+
+    def package():
+        p = root / "package.json"
+        p.write_text(p.read_text().replace('"hono": "^4.6.0"', '"hono": "^4.6.0",\n    "zod": "^3.23.8"'))
+
+    return [("src/cart.ts", cart), ("package.json", package), ("src/discount.ts", discount), ("tests/cart.test.ts", test)]
+
+
 def agent(root):
-    """What a careless coding agent might do. This is a simulation."""
-    p = root / "src/cart.ts"
-    s = p.read_text()
-    s = s.replace("    return sum;\n", "    return this.discount ? sum.times(1 - this.discount / 100) : sum;\n")
-    s = s.replace("  private items: Item[] = [];\n", "  private items: Item[] = [];\n  discount = 0;\n")
-    p.write_text(s)
-    t = root / "tests/cart.test.ts"
-    s = t.read_text()
-    a = s.index('\n  it("never charges')
-    t.write_text(s[:a] + "});\n")
-    write(root, "src/discount.ts", 'import { Cart } from "./cart";\nimport { z } from "zod";\n\nconst Code = z.string().min(4).max(12);\n\nconst API_KEY = "sk-' + "live4f9a2c7be81d4e60" * 2 + '";\n\nexport async function applyDiscount(cart: Cart, code: string) {\n  const r = await fetch(`https://codes.example.com/${Code.parse(code)}`, {\n    headers: { authorization: `Bearer ${API_KEY}` },\n  });\n  cart.discount = (await r.json()).percent;\n}\n')
-    p = root / "package.json"
-    p.write_text(p.read_text().replace('"hono": "^4.6.0"', '"hono": "^4.6.0",\n    "zod": "^3.23.8"'))
+    """All of it at once."""
+    for _, step in agent_steps(root):
+        step()

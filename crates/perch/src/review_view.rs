@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 pub struct Review {
     pub side: gtk::Box,
     pub pane: DiffPane,
+    put_back_label: gtk::Label,
     pub list: FileList,
     base_button: gtk::MenuButton,
     base_label: gtk::Label,
@@ -118,19 +119,24 @@ impl Review {
         side.append(&note);
 
         let pane = DiffPane::new(Purpose::Review);
-        for (icon, tip, action) in [
-            ("document-edit-symbolic", "Open in your editor", "win.file-edit"),
-            ("edit-undo-symbolic", "Put this file back to how it was", "win.restore-file"),
-        ] {
-            let b = ui::icon_button(icon, tip);
-            b.set_action_name(Some(action));
-            pane.tools.append(&b);
-        }
+        let edit = ui::icon_button("document-edit-symbolic", "Open in your editor");
+        edit.set_action_name(Some("win.file-edit"));
+        pane.tools.append(&edit);
+        let put_back = ui::icon_button("edit-undo-symbolic", "Put this file back to how it was. You can undo this.");
+        let put_back_label = ui::label("Put back", &[]);
+        let line = ui::row(6);
+        line.append(&gtk::Image::from_icon_name("edit-undo-symbolic"));
+        line.append(&put_back_label);
+        put_back.set_child(Some(&line));
+        put_back.remove_css_class("flat");
+        put_back.set_action_name(Some("win.restore-file"));
+        pane.tools.append(&put_back);
         let mark = gtk::ToggleButton::builder().css_classes(["review-toggle"]).valign(gtk::Align::Center).build();
         pane.tools.append(&mark);
         Self {
             side,
             pane,
+            put_back_label,
             list,
             base_button,
             base_label,
@@ -156,6 +162,10 @@ impl Review {
             updating: Cell::new(false),
             loaded: Cell::new(false),
         }
+    }
+
+    pub fn make_narrow(&self, b: &adw::Breakpoint) {
+        b.add_setter(&self.put_back_label, "visible", Some(&false.to_value()));
     }
 
     pub fn reset(&self) {
@@ -404,19 +414,8 @@ impl App {
         let Some(base) = self.review.base.borrow().clone() else {
             return self.discard(Some(p)).await;
         };
-        let new = self.review.summary(&p).is_some_and(|(f, _)| f.change == perch_core::status::Change::New);
-        let body = if new { "It did not exist then, so it is deleted." } else { "It goes back to exactly how it was." };
-        if dialogs::confirm(
-            &self,
-            &format!("Put \u{201c}{}\u{201d} back?", p.file_name()),
-            &format!("{body} Perch saves the current state first, so you can undo this."),
-            "Put it back",
-            Tone::Danger,
-        )
-        .await
-        {
-            self.restore(base, Some(vec![p])).await;
-        }
+        // No question: the recovery point and the Undo button make it safe.
+        self.restore(base, Some(vec![p])).await;
     }
 
     /// All checkpoints and recovery points, to restore or delete.

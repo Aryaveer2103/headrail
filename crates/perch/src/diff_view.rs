@@ -312,6 +312,13 @@ glib::wrapper! {
     pub struct Row(ObjectSubclass<row::Row>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
+/// Moves `y` a little so that the letters stand on a whole pixel. Between two
+/// pixels, GTK redraws one line too few and leaves specks of old text behind.
+fn on_pixel(l: &pango::Layout, y: f32) -> f32 {
+    let base = l.baseline() as f32 / pango::SCALE as f32;
+    (y + base).round() - base
+}
+
 impl Row {
     #[cfg(debug_assertions)]
     pub fn first_text(&self) -> String {
@@ -430,7 +437,7 @@ impl Row {
             at += g.sign;
             if let Some(t) = layout {
                 s.save();
-                s.translate(&graphene::Point::new(at, 0.0));
+                s.translate(&graphene::Point::new(at.round(), on_pixel(t, 0.0)));
                 s.append_layout(t, &self.color());
                 s.restore();
             }
@@ -564,7 +571,7 @@ impl Inner {
             _ => x + w - tw - 4.0,
         };
         s.save();
-        s.translate(&graphene::Point::new(x, 1.0));
+        s.translate(&graphene::Point::new(x.round(), on_pixel(&l, 1.0)));
         s.append_layout(&l, color);
         s.restore();
     }

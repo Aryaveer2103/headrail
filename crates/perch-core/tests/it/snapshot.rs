@@ -283,6 +283,7 @@ fn a_cancelled_restore_changes_nothing_when_early() {
 
 /// Runs the hidden test below in its own process, which dies halfway.
 #[test]
+#[cfg_attr(not(debug_assertions), ignore = "release builds cannot be told to crash")]
 fn a_crash_halfway_loses_nothing() {
     for after in 1..=5 {
         let t = messy();

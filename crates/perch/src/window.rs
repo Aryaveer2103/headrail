@@ -405,6 +405,7 @@ impl App {
             p.make_narrow(&b);
         }
         self.history.make_narrow(&b);
+        self.review.make_narrow(&b);
         b.connect_apply(glib::clone!(
             #[weak]
             paned,
@@ -729,7 +730,7 @@ impl App {
     }
 
     pub fn review_menu(self: &Rc<Self>, at: &gtk::Widget, place: gdk::Rectangle) {
-        self.menu_with("Put this file back\u{2026}", "win.restore-file", at, place);
+        self.menu_with("Put this file back", "win.restore-file", at, place);
     }
 
     fn menu_with(self: &Rc<Self>, last: &str, action: &str, at: &gtk::Widget, place: gdk::Rectangle) {

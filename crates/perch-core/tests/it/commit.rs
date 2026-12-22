@@ -248,6 +248,7 @@ fn a_file_edited_after_the_diff_commits_what_was_shown() {
 }
 
 #[test]
+#[cfg_attr(not(debug_assertions), ignore = "release builds cannot be told to crash")]
 fn a_crash_while_committing_loses_nothing() {
     for after in 1..=2 {
         let t = TestRepo::with(&[("a", "1\n"), ("b", "1\n")]);

@@ -25,7 +25,7 @@ It goes into `~/.local`. `./install.sh --uninstall` removes it again.
 **From source**, with Rust 1.92 or newer. Many systems have an older one, so get it from [rustup.rs](https://rustup.rs) if `cargo --version` says less. In the folder with the source:
 
 ```sh
-# Arch:   sudo pacman -S --needed git gcc glib2-devel gtk4 libadwaita
+# Arch:   sudo pacman -S --needed git gcc gtk4 libadwaita
 # Fedora: sudo dnf install git gcc gtk4-devel libadwaita-devel
 # Debian: sudo apt install git gcc libgtk-4-dev libadwaita-1-dev
 cargo run --release -p perch

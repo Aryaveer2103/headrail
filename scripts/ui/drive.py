@@ -281,6 +281,20 @@ class X:
         self.l.XKeycodeToKeysym.argtypes = [p, ctypes.c_ubyte, i]
         self.l.XGetGeometry.argtypes = [p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(i), ctypes.POINTER(i), ctypes.POINTER(u), ctypes.POINTER(u), ctypes.POINTER(u), ctypes.POINTER(u)]
 
+    def arrow(self, size):
+        """Gives the bare display a normal pointer instead of a small cross."""
+        c = ctypes.CDLL("libXcursor.so.1")
+        p = ctypes.c_void_p
+        c.XcursorSetTheme.argtypes = [p, ctypes.c_char_p]
+        c.XcursorSetDefaultSize.argtypes = [p, ctypes.c_int]
+        c.XcursorLibraryLoadCursor.argtypes = [p, ctypes.c_char_p]
+        c.XcursorLibraryLoadCursor.restype = ctypes.c_ulong
+        self.l.XDefineCursor.argtypes = [p, ctypes.c_ulong, ctypes.c_ulong]
+        c.XcursorSetTheme(self.d, b"Adwaita")
+        c.XcursorSetDefaultSize(self.d, size)
+        self.l.XDefineCursor(self.d, self.l.XDefaultRootWindow(self.d), c.XcursorLibraryLoadCursor(self.d, b"left_ptr"))
+        self.l.XFlush(self.d)
+
     def windows(self):
         r, par, n = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_uint()
         kids = ctypes.POINTER(ctypes.c_ulong)()
