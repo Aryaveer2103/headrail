@@ -465,12 +465,40 @@ def test_review_marks_and_restore():
         d.press("Restore all", exact=True)
         d.see("Nothing has changed since the checkpoint")
         assert files() == before
+        d.see("Restored 3 files")
         d.press("Undo", exact=True)
         d.see("discount.ts")
         assert (r / "src/discount.ts").exists() and (r / "notes.txt").exists()
         d.do("saved-states")
         d.see("Saved by you on main")
         d.shot("saved-states")
+
+
+def test_an_old_undo_goes_away():
+    """The Undo of an earlier step must never be there while a new step runs."""
+    with Desk() as d:
+        r = demo.shop(d)
+        d.start(r)
+        d.do("checkpoint")
+        d.see("Nothing has changed since the checkpoint")
+        demo.agent(r)
+        d.click("cart.test.ts")
+        d.see("Tests deleted")
+        d.click("Put back")
+        d.see("Restored 1 file")
+        d.wait(lambda: d.all("Undo", "button", exact=True), "Undo")
+        # A program that starts slowly keeps the next step busy for a while.
+        slow = d.dir / "slow"
+        d.git("config", "--global", "core.hooksPath", str(slow), cwd=r)
+        slow.mkdir()
+        (slow / "pre-commit").write_text("#!/bin/sh\nsleep 3\n")
+        (slow / "pre-commit").chmod(0o755)
+        commit(d, "Slow")
+        d.see("Making the commit")
+        time.sleep(0.5)
+        assert not d.all("Undo", "button", exact=True), "the old Undo is still there"
+        d.wait(lambda: d.all("Committed just now: Slow"), "the commit", 10)
+        assert d.git("status", "--porcelain", cwd=r) == "", "the old Undo did something"
 
 
 def test_history():

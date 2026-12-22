@@ -775,17 +775,35 @@ impl App {
         t.connect_button_clicked(glib::clone!(
             #[weak(rename_to = app)]
             self,
-            move |_| {
-                let point = point.clone();
-                ui::spawn(async move { app.restore(point, None).await });
+            move |t| {
+                // A message can be clicked while it fades away.
+                if app.last_toast.borrow().as_ref() == Some(t) {
+                    let point = point.clone();
+                    ui::spawn(async move { app.restore(point, None).await });
+                }
             }
         ));
         self.show_toast(t);
     }
 
+    /// Removes the last message, because its "Undo" is about an earlier step.
+    fn hide_toast(&self) {
+        if let Some(old) = self.last_toast.take() {
+            old.dismiss();
+        }
+    }
+
     pub fn toast_action(self: &Rc<Self>, text: &str, button: &str, then: impl Fn() + 'static) {
         let t = adw::Toast::builder().title(glib::markup_escape_text(text)).button_label(button).timeout(12).build();
-        t.connect_button_clicked(move |_| then());
+        t.connect_button_clicked(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            move |t| {
+                if app.last_toast.borrow().as_ref() == Some(t) {
+                    then();
+                }
+            }
+        ));
         self.show_toast(t);
     }
 
@@ -1242,6 +1260,7 @@ impl App {
     }
 
     pub fn start_work(self: &Rc<Self>, title: &str, cancel: &Cancel) {
+        self.hide_toast();
         self.working.replace(Some(cancel.clone()));
         self.busy.label.set_text(&format!("{title}\u{2026}"));
         self.busy.progress.set_fraction(0.0);

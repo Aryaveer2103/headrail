@@ -40,3 +40,4 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: The last commit cannot be undone when it is a merge. Reverting works.
 - 2026-12-23: In a diff with more than 40 very long lines, only 300 letters of each line are shown. The list prepares 200 lines at a time, and 4000 letters in each took two seconds.
 - 2026-12-23: Perch limits the C allocator to two heaps and gives memory back after big jobs. That halved the memory in the worst case.
+- 2026-12-23: The release tarball is built with remapped paths, because Rust writes source paths, and so the user name, into the program.
