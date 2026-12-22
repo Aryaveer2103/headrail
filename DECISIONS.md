@@ -15,3 +15,8 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: Syntax colours use a small line lexer of our own, not syntect or GtkSourceView. Less memory and start-up work, and it only runs on visible lines.
 - 2026-12-23: Diffs use a virtualised GtkListView, one accessible row per line. It keeps the scroll position when lines are inserted above.
 - 2026-12-23: Status shows a rename as one deleted and one new file until it is committed. History detects renames.
+- 2026-12-23: Test runs found and fixed three git traps: (1) `git switch`, `merge` and friends silently overwrite ignored files, so Perch passes --no-overwrite-ignore. (2) A copied index needs its old timestamp, or edits from the same clock tick are missed. (3) --literal-pathspecs is inherited by hooks and by `git stash`, so it is only used for Perch's own commands.
+- 2026-12-23: When neighbouring lines changed together, a partial choice puts the kept old lines before the new ones, exactly like `git add --patch`.
+- 2026-12-23: Deleted branches and dropped stashes are kept under refs/perch-deleted/ so they can come back.
+- 2026-12-23: Recovery points older than 60 days are removed, but the newest 20 always stay. Checkpoints are only deleted by the user.
+- 2026-12-23: Test programs run side by side with scripts/test-core.sh. It fails if no test program was built, because an empty list once looked like success.

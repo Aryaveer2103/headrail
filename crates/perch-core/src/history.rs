@@ -1,0 +1,386 @@
+//! Looking at commits, and acting on them.
+
+use crate::branch::Merged;
+use crate::diff::{Diff, parse_patch};
+use crate::error::{Error, Kind, Result};
+use crate::git::{Cancel, OnLine};
+use crate::path::RepoPath;
+use crate::repo::Repo;
+use crate::snapshot::{IdCache, Point};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commit {
+    pub id: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    pub email: String,
+    /// Seconds since 1970.
+    pub when: i64,
+    pub tags: Vec<String>,
+    pub subject: String,
+    pub body: String,
+}
+
+impl Commit {
+    pub fn short(&self) -> &str {
+        &self.id[..self.id.len().min(7)]
+    }
+    pub fn is_merge(&self) -> bool {
+        self.parents.len() > 1
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+    TypeChanged,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitFile {
+    pub path: RepoPath,
+    pub old_path: Option<RepoPath>,
+    pub kind: FileKind,
+}
+
+const FORMAT: &str = "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1f%b";
+
+fn parse(record: &[u8]) -> Option<Commit> {
+    let s = String::from_utf8_lossy(record);
+    let f: Vec<&str> = s.trim_start_matches('\n').splitn(8, '\x1f').collect();
+    let [id, parents, author, email, when, refs, subject, body] = f[..] else {
+        return None;
+    };
+    Some(Commit {
+        id: id.to_owned(),
+        parents: parents.split_whitespace().map(str::to_owned).collect(),
+        author: author.to_owned(),
+        email: email.to_owned(),
+        when: when.parse().unwrap_or(0),
+        tags: refs
+            .split(", ")
+            .filter_map(|r| r.strip_prefix("tag: "))
+            .map(str::to_owned)
+            .collect(),
+        subject: subject.to_owned(),
+        body: body.trim_end().to_owned(),
+    })
+}
+
+impl Repo {
+    /// One page of history, newest first.
+    pub fn log(
+        &self,
+        from: &str,
+        skip: usize,
+        count: usize,
+        cancel: &Cancel,
+    ) -> Result<Vec<Commit>> {
+        if self.head()?.is_none() && from == "HEAD" {
+            return Ok(Vec::new());
+        }
+        let out = self
+            .git()
+            .quiet([
+                "log",
+                "-z",
+                "--decorate=short",
+                "--date-order",
+                FORMAT,
+                &format!("--skip={skip}"),
+                &format!("--max-count={count}"),
+                "--end-of-options",
+                from,
+                "--",
+            ])
+            .cancel(cancel)
+            .checked()?
+            .stdout;
+        Ok(out.split(|b| *b == 0).filter_map(parse).collect())
+    }
+
+    /// Finds commits by message, author, email or id. Stops after `max`.
+    pub fn search_log(
+        &self,
+        from: &str,
+        text: &str,
+        max: usize,
+        cancel: &Cancel,
+    ) -> Result<Vec<Commit>> {
+        let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+        let mut found = Vec::new();
+        let mut rest: Vec<u8> = Vec::new();
+        let check = |r: &[u8], found: &mut Vec<Commit>| {
+            if let Some(c) = parse(r) {
+                let hay = format!(
+                    "{}\n{}\n{}\n{}\n{}",
+                    c.subject,
+                    c.body,
+                    c.author,
+                    c.email,
+                    c.tags.join("\n")
+                )
+                .to_lowercase();
+                if words
+                    .iter()
+                    .all(|w| hay.contains(w) || c.id.starts_with(w.as_str()))
+                {
+                    found.push(c);
+                }
+            }
+        };
+        self.git()
+            .quiet([
+                "log",
+                "-z",
+                "--decorate=short",
+                FORMAT,
+                "--end-of-options",
+                from,
+                "--",
+            ])
+            .cancel(cancel)
+            .stream(&mut |b| {
+                rest.extend_from_slice(b);
+                let mut start = 0;
+                while let Some(i) = rest[start..].iter().position(|b| *b == 0) {
+                    check(&rest[start..start + i], &mut found);
+                    start += i + 1;
+                }
+                rest.drain(..start);
+                found.len() < max
+            })?;
+        check(&rest, &mut found);
+        found.truncate(max);
+        Ok(found)
+    }
+
+    /// The tree a commit is compared with: its first parent, or nothing.
+    fn before(&self, c: &Commit) -> String {
+        c.parents
+            .first()
+            .cloned()
+            .unwrap_or_else(|| self.empty_tree())
+    }
+
+    pub fn commit_files(&self, c: &Commit, cancel: &Cancel) -> Result<Vec<CommitFile>> {
+        let out = self
+            .git()
+            .quiet([
+                "diff-tree",
+                "-r",
+                "-z",
+                "-M",
+                "--name-status",
+                "--no-ext-diff",
+                &self.before(c),
+                &c.id,
+            ])
+            .cancel(cancel)
+            .checked()?
+            .stdout;
+        let mut parts = out.split(|b| *b == 0).filter(|p| !p.is_empty());
+        let mut v = Vec::new();
+        while let (Some(k), Some(p)) = (parts.next(), parts.next()) {
+            let kind = match k[0] {
+                b'A' => FileKind::Added,
+                b'D' => FileKind::Deleted,
+                b'T' => FileKind::TypeChanged,
+                b'R' => FileKind::Renamed,
+                _ => FileKind::Modified,
+            };
+            let (path, old_path) = if kind == FileKind::Renamed {
+                (parts.next().unwrap_or(p), Some(RepoPath::new(p)))
+            } else {
+                (p, None)
+            };
+            v.push(CommitFile {
+                path: RepoPath::new(path),
+                old_path,
+                kind,
+            });
+        }
+        Ok(v)
+    }
+
+    pub fn commit_diff(
+        &self,
+        c: &Commit,
+        f: &CommitFile,
+        limit: usize,
+        cancel: &Cancel,
+    ) -> Result<Diff> {
+        let mut run = self
+            .git()
+            .quiet([
+                "diff-tree",
+                "-r",
+                "-M",
+                "--patch",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--submodule=short",
+                &self.before(c),
+                &c.id,
+                "--",
+            ])
+            .arg(f.path.as_os_str());
+        if let Some(o) = &f.old_path {
+            run = run.arg(o.as_os_str());
+        }
+        match run.limit(limit).cancel(cancel).checked() {
+            Ok(o) => parse_patch(o.stdout),
+            Err(e) if e.kind == Kind::Unsupported => Ok(Diff {
+                old_mode: 0,
+                new_mode: 0,
+                content: crate::diff::Content::TooLarge,
+            }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Makes a new commit that undoes an old one.
+    pub fn revert(
+        &self,
+        c: &Commit,
+        cache: &IdCache,
+        cancel: &Cancel,
+        on_line: OnLine<'_>,
+    ) -> Result<(Merged, Option<Point>)> {
+        self.replay("revert", c, cache, cancel, on_line)
+    }
+
+    /// Copies a commit onto the current branch.
+    pub fn cherry_pick(
+        &self,
+        c: &Commit,
+        cache: &IdCache,
+        cancel: &Cancel,
+        on_line: OnLine<'_>,
+    ) -> Result<(Merged, Option<Point>)> {
+        self.replay("cherry-pick", c, cache, cancel, on_line)
+    }
+
+    fn replay(
+        &self,
+        how: &str,
+        c: &Commit,
+        cache: &IdCache,
+        cancel: &Cancel,
+        on_line: OnLine<'_>,
+    ) -> Result<(Merged, Option<Point>)> {
+        if self.operation().is_some() {
+            return Err(Error::unsupported("Finish or stop the merge first."));
+        }
+        let point = self.recovery_if_changed(
+            &format!(
+                "Before {} \u{201c}{}\u{201d}",
+                if how == "revert" {
+                    "reverting"
+                } else {
+                    "copying"
+                },
+                c.subject
+            ),
+            cache,
+            cancel,
+        )?;
+        let mut run = self.git().user([how]);
+        if how == "revert" {
+            run = run.arg("--no-edit");
+        }
+        if c.is_merge() {
+            run = run.args(["-m", "1"]);
+        }
+        let r = run.arg(&c.id).cancel(cancel).with_progress(on_line);
+        match r {
+            Ok(_) => Ok((Merged::Done, point)),
+            Err(e) if e.kind == Kind::Cancelled => {
+                if self.operation().is_some() {
+                    let _ = self.git().user([how, "--abort"]).output();
+                }
+                Err(e)
+            }
+            Err(e) if self.operation().is_some() => {
+                if self.status(cancel)?.conflicts() > 0 {
+                    return Ok((Merged::Conflicts, point));
+                }
+                // The commit would be empty: its changes are already here.
+                let _ = self.git().user([how, "--abort"]).output();
+                Err(Error::new(
+                    Kind::Invalid,
+                    "These changes are already in this branch, so there was nothing to do.",
+                )
+                .with_details(e.details))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn create_tag(&self, name: &str, commit: &str, message: &str) -> Result<()> {
+        let full = format!("refs/tags/{name}");
+        if name.starts_with('-') || !self.git().quiet(["check-ref-format", &full]).output()?.ok() {
+            return Err(Error::new(Kind::Invalid, "This is not a valid tag name."));
+        }
+        if self
+            .git()
+            .quiet(["show-ref", "--verify", "--quiet", &full])
+            .output()?
+            .ok()
+        {
+            return Err(Error::new(
+                Kind::Invalid,
+                "A tag with this name already exists.",
+            ));
+        }
+        let run = if message.trim().is_empty() {
+            self.git().user(["tag", "--no-sign", "--", name, commit])
+        } else {
+            self.git()
+                .user(["tag", "--annotate", "--file=-", "--", name, commit])
+                .stdin(message)
+        };
+        run.checked().map(|_| ())
+    }
+
+    pub fn delete_tag(&self, name: &str) -> Result<()> {
+        self.git()
+            .user(["tag", "--delete", "--", name])
+            .checked()
+            .map(|_| ())
+    }
+
+    pub fn push_tag(&self, name: &str, cancel: &Cancel, on_line: OnLine<'_>) -> Result<()> {
+        let r = self.default_remote()?.ok_or_else(|| {
+            Error::new(
+                Kind::RemoteNotFound,
+                "This repo is not connected to a server yet.",
+            )
+        })?;
+        self.git()
+            .user(["push", "--progress", "--", &r, &format!("refs/tags/{name}")])
+            .cancel(cancel)
+            .with_progress(on_line)
+            .map(|_| ())
+    }
+
+    /// Is this commit already on the server?
+    pub fn is_pushed(&self, commit: &str) -> Result<bool> {
+        let out = self
+            .git()
+            .quiet([
+                "for-each-ref",
+                "--count=1",
+                "--format=x",
+                "--contains",
+                commit,
+                "refs/remotes/",
+            ])
+            .checked()?;
+        Ok(!out.stdout.is_empty())
+    }
+}

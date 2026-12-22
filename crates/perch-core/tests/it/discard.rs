@@ -1,0 +1,93 @@
+use crate::common::*;
+use perch_core::diff::{LARGE, LineKind};
+use perch_core::{Cancel, Kind};
+use std::os::unix::fs::PermissionsExt;
+
+#[test]
+fn discarding_files_can_be_undone() {
+    let t = TestRepo::with(&[
+        ("mod", "1\n"),
+        ("del", "1\n"),
+        ("rm", "1\n"),
+        ("other", "1\n"),
+        ("mode", "1\n"),
+    ]);
+    t.write("mod", "2\n");
+    t.write("other", "2\n");
+    t.write("new", "n\n");
+    t.write("staged new", "s\n");
+    t.git(&["add", "staged new", "mod"]);
+    std::fs::remove_file(t.path("del")).unwrap();
+    t.git(&["rm", "-q", "rm"]);
+    std::fs::set_permissions(t.path("mode"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let before = t.everything();
+    let chosen: Vec<_> = t
+        .status()
+        .files
+        .into_iter()
+        .filter(|f| f.path.to_string() != "other")
+        .collect();
+    assert_eq!(chosen.len(), 6);
+    let p = t
+        .repo()
+        .discard_files(&chosen, &t.cache, &Cancel::new())
+        .unwrap();
+    assert_eq!(t.names(), ["other"]);
+    assert_eq!(t.read("mod"), "1\n");
+    assert!(!t.path("new").exists() && !t.path("staged new").exists());
+    t.restore(&p);
+    assert_eq!(t.everything(), before);
+}
+
+#[test]
+fn discarding_one_line_keeps_every_other_byte() {
+    let t = TestRepo::with(&[("f", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n")]);
+    t.write("f", "a\nB\nc\nd\ne\nf\ng\nh\nI\nj\nk");
+    let f = t.file("f");
+    let r = t.repo();
+    let d = r.diff_file(&f, LARGE, &Cancel::new()).unwrap();
+    let d = d.text().unwrap();
+    let pick = |i: usize| {
+        matches!(
+            (d.lines[i].kind, d.bytes(i)),
+            (LineKind::Add, b"B") | (LineKind::Delete, b"b")
+        )
+    };
+    let p = r
+        .discard_lines(&f, d, pick, &t.cache, &Cancel::new())
+        .unwrap();
+    assert_eq!(t.read("f"), "a\nb\nc\nd\ne\nf\ng\nh\nI\nj\nk");
+    t.restore(&p);
+    assert_eq!(t.read("f"), "a\nB\nc\nd\ne\nf\ng\nh\nI\nj\nk");
+}
+
+#[test]
+fn a_file_that_changed_after_the_diff_is_not_touched() {
+    let t = TestRepo::with(&[("f", "a\nb\n")]);
+    t.write("f", "a\nX\n");
+    let f = t.file("f");
+    let r = t.repo();
+    let d = r.diff_file(&f, LARGE, &Cancel::new()).unwrap();
+    t.write("f", "a\nY\n");
+    let e = r
+        .discard_lines(&f, d.text().unwrap(), |_| true, &t.cache, &Cancel::new())
+        .unwrap_err();
+    assert_eq!(e.kind, Kind::ChangedMeanwhile);
+    assert_eq!(t.read("f"), "a\nY\n");
+}
+
+#[test]
+fn windows_line_endings_stay_when_git_hides_them() {
+    let t = TestRepo::empty();
+    t.git(&["config", "core.autocrlf", "true"]);
+    t.write("f", "a\r\nb\r\nc\r\n");
+    t.commit_all("x");
+    t.write("f", "a\r\nX\r\nc\r\nd\r\n");
+    let f = t.file("f");
+    let r = t.repo();
+    let d = r.diff_file(&f, LARGE, &Cancel::new()).unwrap();
+    let d = d.text().unwrap();
+    r.discard_lines(&f, d, |i| d.bytes(i) != b"d", &t.cache, &Cancel::new())
+        .unwrap();
+    assert_eq!(t.read("f"), "a\r\nb\r\nc\r\nd\r\n");
+}

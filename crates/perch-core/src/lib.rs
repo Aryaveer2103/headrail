@@ -1,0 +1,26 @@
+//! All git and review logic for Perch. This crate has no user interface.
+//!
+//! Every repo action goes through the installed `git` program (see [`git`]).
+//! Perch never edits files inside `.git` itself.
+
+pub mod branch;
+pub mod clone;
+pub mod commit;
+pub mod conflict;
+pub mod diff;
+pub mod discard;
+pub mod error;
+pub mod files;
+pub mod git;
+pub mod history;
+pub mod object;
+pub mod path;
+pub mod repo;
+pub mod snapshot;
+pub mod status;
+pub mod sync;
+
+pub use error::{Error, Kind, Result};
+pub use git::{Cancel, Git};
+pub use path::RepoPath;
+pub use repo::Repo;
