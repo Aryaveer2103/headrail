@@ -8,6 +8,7 @@ use crate::picker::{Item, Picker};
 use crate::review_view::Review;
 use crate::settings::{Settings, Theme};
 use crate::sync_view::SyncButton;
+use crate::timing;
 use crate::ui;
 use crate::watcher::{Touched, Watcher};
 use adw::prelude::*;
@@ -191,6 +192,9 @@ pub static COMMANDS: &[Command] = &[
     cmd("quit", "Quit", &["<Ctrl>q"], false),
 ];
 
+/// Windows up to this width get the narrow layout.
+const NARROW: i32 = 860;
+
 impl App {
     pub fn new(gtk_app: &adw::Application, started: Instant) -> Rc<Self> {
         let file = Settings::file();
@@ -270,6 +274,8 @@ impl App {
         rest.append(&gtk::WindowControls::new(gtk::PackType::End));
         bar.append(&rest);
         // Keeps the menu at the end when the buttons are hidden.
+        top.bind_property("visible", &rest, "hexpand").invert_boolean().sync_create().build();
+
         let handle = gtk::WindowHandle::builder().child(&bar).build();
 
         let changes = Changes::new();
@@ -360,6 +366,7 @@ impl App {
             history,
         });
         app.add_tabs(&tabs_box, &[("changes", "Changes"), ("review", "Review"), ("history", "History")]);
+        app.fit_narrow_windows(&paned);
         app.connect(&paned, &pop, &file);
         app.connect_changes();
         app.connect_branches();
@@ -380,13 +387,37 @@ impl App {
         app.apply_look();
         app.add_actions();
         app.show_view("changes");
-        if std::env::var_os("PERCH_TIMING").is_some() {
-            app.window.add_tick_callback(move |_, _| {
-                eprintln!("perch: first frame after {} ms", started.elapsed().as_millis());
-                glib::ControlFlow::Break
-            });
-        }
+        timing::begin(started);
+        timing::after_frame(&app.window, "first-frame", started);
+        timing::watch_frames(&app);
         app
+    }
+
+    /// Half of a small screen: give the diff all the room there is.
+    fn fit_narrow_windows(self: &Rc<Self>, paned: &gtk::Paned) {
+        let at = adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            f64::from(NARROW),
+            adw::LengthUnit::Px,
+        );
+        let b = adw::Breakpoint::new(at);
+        for p in [&self.changes.pane, &self.review.pane, &self.history.pane] {
+            p.make_narrow(&b);
+        }
+        self.history.make_narrow(&b);
+        b.connect_apply(glib::clone!(
+            #[weak]
+            paned,
+            move |_| paned.set_position(paned.position().min(260))
+        ));
+        b.connect_unapply(glib::clone!(
+            #[weak]
+            paned,
+            #[weak(rename_to = app)]
+            self,
+            move |_| paned.set_position(app.settings.borrow().sidebar)
+        ));
+        self.window.add_breakpoint(b);
     }
 
     fn add_tabs(self: &Rc<Self>, to: &gtk::Box, names: &[(&'static str, &str)]) {
@@ -452,7 +483,10 @@ impl App {
                     if !s.maximized {
                         (s.width, s.height) = (w.width(), w.height());
                     }
-                    s.sidebar = p.position();
+                    // In a narrow window the sidebar is smaller than the user chose.
+                    if w.width() > NARROW {
+                        s.sidebar = p.position();
+                    }
                 }
                 if let Err(e) = app.settings.borrow().save(&file) {
                     eprintln!("perch: the settings could not be saved: {e}");
@@ -827,6 +861,7 @@ impl App {
             self.refresh();
             return;
         }
+        let clicked = Instant::now();
         let cancel = Cancel::new();
         self.opening.replace(cancel.clone()).cancel();
         let agreed = self.settings.borrow().trusted.get(&path).cloned();
@@ -856,6 +891,8 @@ impl App {
                             app.toast(&format!("Opened {}, the repo that contains this folder", repo.name()));
                         }
                         app.install(repo, st, facts, agreed);
+                        timing::after_frame(&app.window, "repo-shown", clicked);
+                        timing::usable(&app.window);
                     }
                     Ok(Err(t)) => app.ask_trust(path, t),
                     Err(e) => app.open_failed(path, e),
@@ -1104,6 +1141,7 @@ impl App {
             return;
         }
         s.refreshing.set(true);
+        let start = Instant::now();
         s.again.set(false);
         let folders = s.folders_old.replace(false);
         ui::spawn(glib::clone!(
@@ -1128,6 +1166,7 @@ impl App {
                         s.status.replace(st);
                         s.facts.replace(facts);
                         app.show_facts(&s);
+                        timing::note("refreshed", start);
                     }
                     Ok(_) => s.again.set(true),
                     Err(e) if e.kind == Kind::Cancelled => {}

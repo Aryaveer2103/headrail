@@ -305,14 +305,12 @@ impl Repo {
 
     /// Who commits are signed with: name and email, if set.
     pub fn identity(&self) -> (Option<String>, Option<String>) {
+        let o = self.git().quiet(["config", "-z", "--get-regexp", r"^user\.(name|email)$"]).output();
+        let text = o.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        // The last one counts, and git knows an empty one as "not set".
         let get = |k: &str| {
-            self.git()
-                .quiet(["config", "--get", k])
-                .output()
-                .ok()
-                .filter(|o| o.ok())
-                .map(|o| o.text())
-                .filter(|s| !s.is_empty())
+            let v = text.split('\0').filter_map(|e| e.split_once('\n')).rfind(|(n, _)| *n == k);
+            v.map(|(_, v)| v.to_owned()).filter(|v| !v.is_empty())
         };
         (get("user.name"), get("user.email"))
     }

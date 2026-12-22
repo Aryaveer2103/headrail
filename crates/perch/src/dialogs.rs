@@ -251,6 +251,7 @@ pub async fn identity(app: &Rc<App>) -> bool {
     let n = entry("Your name", &name.unwrap_or_default());
     let e = entry("Email address", &email.unwrap_or_default());
     e.set_input_purpose(gtk::InputPurpose::Email);
+    let first = if n.text().is_empty() { n.clone() } else { e.clone() };
     let all = adw::SwitchRow::builder().title("Use for all my repos").active(true).build();
     f.body.append(&group(&[n.upcast_ref(), e.upcast_ref(), all.upcast_ref()]));
     let (tx, rx) = async_channel::bounded(1);
@@ -270,6 +271,7 @@ pub async fn identity(app: &Rc<App>) -> bool {
         });
     });
     f.dialog.present(Some(&app.window));
+    first.grab_focus();
     let saved = rx.recv().await.unwrap_or(false);
     f.dialog.force_close();
     saved

@@ -88,7 +88,7 @@ impl Picker {
         });
 
         let chosen: Chosen = Rc::default();
-        let (c, sel) = (chosen.clone(), selection.clone());
+        let (c, sel, s) = (chosen.clone(), selection.clone(), search.clone());
         let choose = Rc::new(move |at: u32| {
             let Some(o) = sel.item(at).and_downcast::<glib::BoxedAnyObject>() else {
                 return;
@@ -97,6 +97,8 @@ impl Picker {
             if let Some(f) = c.borrow().as_ref() {
                 f(index);
             }
+            // The next time starts with the whole list.
+            s.set_text("");
         });
         let c = choose.clone();
         list.connect_activate(move |_, at| c(at));
@@ -104,11 +106,25 @@ impl Picker {
         search.connect_activate(move |_| c(sel.selected()));
         let keys = gtk::EventControllerKey::new();
         let (sel, l) = (selection.clone(), list.clone());
-        keys.connect_key_pressed(move |_, key, _, _| {
+        keys.connect_key_pressed(move |k, key, _, _| {
             let last = sel.n_items().saturating_sub(1);
             let to = match key {
                 gdk::Key::Down => (sel.selected() + 1).min(last),
                 gdk::Key::Up => sel.selected().saturating_sub(1),
+                // The search field would keep this key for itself.
+                gdk::Key::Escape => {
+                    let Some(e) = k.widget().and_downcast::<gtk::SearchEntry>() else {
+                        return glib::Propagation::Proceed;
+                    };
+                    if !e.text().is_empty() {
+                        e.set_text("");
+                    } else if let Some(d) = e.ancestor(adw::Dialog::static_type()).and_downcast::<adw::Dialog>() {
+                        d.close();
+                    } else if let Some(p) = e.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
+                        p.popdown();
+                    }
+                    return glib::Propagation::Stop;
+                }
                 _ => return glib::Propagation::Proceed,
             };
             if sel.n_items() > 0 {

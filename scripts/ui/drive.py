@@ -12,7 +12,8 @@ class Desk:
     """A private display, session bus and home folder."""
 
     def __init__(self, size=(1180, 760), scheme="light", binary=None, home=None, scale=1):
-        self.size = size
+        self.size, self.scale = size, scale
+
         self.dir = pathlib.Path(home or tempfile.mkdtemp(prefix="perch-ui-")).resolve()
         # Perch looks for a repo in the folders above too, so never work inside one.
         assert not any((p / ".git").exists() for p in [self.dir, *self.dir.parents]), "the test folder is inside a repo"
@@ -29,7 +30,7 @@ class Desk:
         self.env = {k: os.environ[k] for k in keep if k in os.environ} | {
             "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_STATE_HOME": str(home / ".local/state"),
             "XDG_DATA_HOME": str(home / ".local/share"), "XDG_CACHE_HOME": str(home / ".cache"), "XDG_RUNTIME_DIR": str(self.dir / "run"),
-            "DISPLAY": self.display, "GDK_BACKEND": "x11", "GSK_RENDERER": os.environ.get("GSK_RENDERER", "cairo"), "GDK_SCALE": str(scale),
+            "DISPLAY": self.display, "GDK_BACKEND": "x11", "GSK_RENDERER": os.environ.get("PERCH_UI_RENDERER", "cairo"), "GDK_SCALE": str(scale),
             "GIT_CONFIG_NOSYSTEM": "1", "PERCH_TEST_PLACES": str(self.dir / "places"), "GTK_A11Y": "atspi", "NO_AT_BRIDGE": "0", "ADW_DISABLE_PORTAL": "1", "GDK_DEBUG": "no-portals",
             "GSETTINGS_BACKEND": "memory", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TZ": "UTC",
         }
@@ -234,7 +235,7 @@ class Desk:
     def click(self, text, kind=None, button=1, dx=None, **k):
         """Clicks the middle, or `dx` pixels from the left edge."""
         x, y, w, h = self.spot(text, kind, **k)
-        self.x.click(x + (w // 2 if dx is None else dx), y + h // 2, button)
+        self.x.click((x + (w // 2 if dx is None else dx)) * self.scale, (y + h // 2) * self.scale, button)
         time.sleep(0.25)
 
     def press(self, node, **k):

@@ -41,6 +41,7 @@ pub struct Changes {
     undo_bar: gtk::Box,
     undo_text: gtk::Label,
     stack: gtk::Stack,
+    empty: adw::StatusPage,
     stash_bar: gtk::Button,
     pub form: gtk::Box,
     pub merge_bar: gtk::Box,
@@ -66,11 +67,7 @@ impl Changes {
         bar.append(&all);
         bar.append(&search);
 
-        let empty = adw::StatusPage::builder()
-            .title("No changes")
-            .description("Edit a file and it shows up here by itself.")
-            .css_classes(["compact"])
-            .build();
+        let empty = adw::StatusPage::builder().css_classes(["compact"]).build();
         let stack = gtk::Stack::builder().vexpand(true).build();
         stack.add_named(&empty, Some("empty"));
         stack.add_named(&list.root, Some("list"));
@@ -91,6 +88,7 @@ impl Changes {
         hint.set_margin_top(8);
         let scroll = gtk::ScrolledWindow::builder()
             .child(&message)
+            .hscrollbar_policy(gtk::PolicyType::Never)
             .min_content_height(62)
             .max_content_height(180)
             .propagate_natural_height(true)
@@ -167,6 +165,7 @@ impl Changes {
             undo_bar,
             undo_text,
             stack,
+            empty,
             stash_bar,
             form,
             merge_bar,
@@ -275,7 +274,10 @@ impl App {
         c.search.connect_search_changed(glib::clone!(
             #[weak(rename_to = app)]
             self,
-            move |s| app.changes.list.set_filter(&s.text())
+            move |s| {
+                app.changes.list.set_filter(&s.text());
+                app.show_list_or_hint();
+            }
         ));
         c.all.connect_toggled(glib::clone!(
             #[weak(rename_to = app)]
@@ -456,7 +458,11 @@ impl App {
                             return;
                         }
                         pane.view.set_purpose(if conflict { Purpose::Read } else { Purpose::Commit });
+                        let same = matches!(d.content, Content::Same);
                         pane.show(&p, d);
+                        if conflict && same {
+                            pane.nothing_to_compare();
+                        }
                         if let Some(i) = i {
                             pane.show_images(i);
                         }
@@ -503,6 +509,21 @@ impl App {
         }
     }
 
+    fn show_list_or_hint(&self) {
+        let c = &self.changes;
+        let n = self.session().map_or(0, |s| s.files().len());
+        if n > 0 {
+            c.empty.set_title("No file matches");
+            let still =
+                if n == 1 { "1 changed file is hidden.".to_owned() } else { format!("{n} changed files are hidden.") };
+            c.empty.set_description(Some(&still));
+        } else {
+            c.empty.set_title("No changes");
+            c.empty.set_description(Some("Edit a file and it shows up here by itself."));
+        }
+        c.stack.set_visible_child_name(if c.list.first().is_some() { "list" } else { "empty" });
+    }
+
     fn update_changes(self: &Rc<Self>) {
         let c = &self.changes;
         let Some(s) = self.session() else { return };
@@ -515,7 +536,7 @@ impl App {
             })
             .collect();
         c.list.set_rows(rows);
-        c.stack.set_visible_child_name(if files.is_empty() { "empty" } else { "list" });
+        self.show_list_or_hint();
         let ticks: Vec<Tick> = files.iter().filter(|f| can_commit(f)).map(|f| c.tick(&f.path)).collect();
         c.updating.set(true);
         let all = ticks.iter().all(|t| *t == Tick::On);
@@ -725,27 +746,35 @@ impl App {
 
 /// Facts that the Changes view needs besides the status.
 pub fn facts(repo: &perch_core::Repo, st: &perch_core::status::Status, cancel: &Cancel) -> perch_core::Result<Facts> {
-    let last = match &st.commit {
-        Some(c) => repo.log(c, 0, 1, cancel)?.pop(),
-        None => None,
-    };
-    let last_is_pushed = match &last {
-        Some(c) => repo.is_pushed(&c.id)?,
-        None => false,
-    };
-    let (name, email) = repo.identity();
-    let remote = repo.default_remote()?;
-    let web = remote.as_deref().and_then(|r| repo.remote_url(r)).and_then(|u| web_url(&u));
-    Ok(Facts {
-        github: perch_core::github::GitHub::of(repo)?.is_some(),
-        web,
-        can_undo: last.as_ref().is_some_and(|l| !l.is_merge()) && !last_is_pushed && st.operation.is_none(),
-        last,
-        last_is_pushed,
-        no_identity: name.is_none() || email.is_none(),
-        remote,
-        last_fetch: repo.last_fetch(),
-        sides: (st.conflicts() > 0).then(|| repo.sides()),
+    // Each of these waits for a git program, so they wait at the same time.
+    std::thread::scope(|s| {
+        let last = s.spawn(|| -> perch_core::Result<_> {
+            let Some(c) = &st.commit else { return Ok((None, false)) };
+            let last = repo.log(c, 0, 1, cancel)?.pop();
+            let pushed = last.is_some() && repo.is_pushed(c)?;
+            Ok((last, pushed))
+        });
+        let who = s.spawn(|| repo.identity());
+        let server = || -> perch_core::Result<_> {
+            let remote = repo.default_remote()?;
+            let web = remote.as_deref().and_then(|r| repo.remote_url(r)).and_then(|u| web_url(&u));
+            Ok((remote, web, perch_core::github::GitHub::of(repo)?.is_some()))
+        };
+        let (remote, web, github) = server()?;
+        let broken = |_| perch_core::Error::new(Kind::Io, "Something in Perch went wrong while reading the repo.");
+        let (last, last_is_pushed) = last.join().map_err(broken)??;
+        let (name, email) = who.join().map_err(broken)?;
+        Ok(Facts {
+            can_undo: last.as_ref().is_some_and(|l| !l.is_merge()) && !last_is_pushed && st.operation.is_none(),
+            last,
+            last_is_pushed,
+            no_identity: name.is_none() || email.is_none(),
+            remote,
+            web,
+            github,
+            last_fetch: repo.last_fetch(),
+            sides: (st.conflicts() > 0).then(|| repo.sides()),
+        })
     })
 }
 

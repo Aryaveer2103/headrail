@@ -24,6 +24,7 @@ pub struct DiffPane {
     name: gtk::Label,
     folder: gtk::Label,
     counts: gtk::Label,
+    split: gtk::Button,
     stack: gtk::Stack,
     message: adw::StatusPage,
     images: gtk::Box,
@@ -35,6 +36,7 @@ impl DiffPane {
         let view = DiffView::new();
         view.set_purpose(purpose);
         let name = ui::label("", &["heading"]);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         let folder = ui::label("", &["dim-label"]);
         folder.set_ellipsize(gtk::pango::EllipsizeMode::Start);
         let counts = ui::label("", &["dim-label", "numeric"]);
@@ -80,6 +82,7 @@ impl DiffPane {
             name,
             folder,
             counts,
+            split,
             stack,
             message,
             images,
@@ -87,6 +90,13 @@ impl DiffPane {
         };
         p.say("", "", "");
         p
+    }
+
+    /// Leaves out what is nice to have, so that the file name stays readable.
+    pub fn make_narrow(&self, b: &adw::Breakpoint) {
+        b.add_setter(&self.folder, "visible", Some(&false.to_value()));
+        b.add_setter(&self.counts, "visible", Some(&false.to_value()));
+        b.add_setter(&self.split, "visible", Some(&false.to_value()));
     }
 
     pub fn shown(&self) -> Option<RepoPath> {
@@ -116,11 +126,21 @@ impl DiffPane {
         self.stack.set_visible_child_name("message");
     }
 
+    /// For a conflict where one side has no lines to show, such as a deleted file.
+    pub fn nothing_to_compare(&self) {
+        self.tell(
+            "dialog-question-symbolic",
+            "Keep this file or not?",
+            "The file in your folder is your own version, unchanged.",
+        );
+    }
+
     pub fn show(&self, path: &RepoPath, d: Diff) {
         let (mode_changed, old_mode, new_mode) = (d.mode_changed(), d.old_mode, d.new_mode);
         let same = self.shown.borrow().as_ref() == Some(path);
         self.header.set_visible(true);
         self.name.set_text(&path.file_name());
+        self.name.set_tooltip_text(Some(&path.to_string()));
         let folder = path.folder();
         self.folder.set_text(&folder);
         self.folder.set_tooltip_text(Some(&path.to_string()));

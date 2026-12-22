@@ -2,7 +2,7 @@
 # Builds the perch-core tests once, then runs the groups side by side.
 set -eu
 cd "$(dirname "$0")/.."
-bins=$(cargo test -p perch-core --no-run --message-format=json 2>/dev/null |
+bins=$(cargo test -p perch-core --lib --tests --no-run --message-format=json 2>/dev/null |
     sed -n 's/.*"executable":"\([^"]*\)".*/\1/p')
 [ -n "$bins" ] || { echo "no test programs were built"; exit 1; }
 out=$(mktemp -d)

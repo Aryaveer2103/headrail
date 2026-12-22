@@ -14,6 +14,7 @@
 .top .segment > button { border-radius: 0; padding: 4px 14px; }
 .top menubutton.segment { padding: 0; }
 .top .segment .caption { color: var(--quiet); }
+.top .segment:disabled .caption, .top .segment > button:disabled .caption { color: inherit; }
 .top .narrow { padding: 0; }
 .top .narrow > button { padding: 4px 8px; }
 .wants-you image, .wants-you .heading { color: var(--accent-color); }
@@ -43,7 +44,9 @@ listview.commits > row:selected, listview.commits > row.activatable:selected:hov
 .kind-conflict { color: #fff; background: #c2410c; }
 
 .commit-box { padding: 10px; border-top: 1px solid var(--line); }
-.commit-box textview, .commit-box .message { background: transparent; }
+.commit-box textview, .commit-box textview > text, .commit-box .message { background: transparent; }
+/* The theme gives labels on top of something else a background. */
+.message-frame > label { background: none; }
 .commit-box > entry, .commit-box .message-frame { border: 1px solid var(--line); border-radius: 9px; background: var(--view-bg-color); }
 .commit-box > entry { box-shadow: none; min-height: 34px; }
 .commit-box .message { padding: 7px 9px; }

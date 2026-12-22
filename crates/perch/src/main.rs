@@ -16,6 +16,7 @@ mod settings;
 mod sync_view;
 #[cfg(debug_assertions)]
 mod testing;
+mod timing;
 mod tools;
 mod ui;
 mod watcher;
@@ -32,6 +33,11 @@ pub const APP_ID: &str = "io.github.perch_git.Perch";
 
 fn main() -> glib::ExitCode {
     let started = Instant::now();
+    // Before anything that needs a display.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--version" || a == "-V") {
+        println!("perch {}", env!("CARGO_PKG_VERSION"));
+        return glib::ExitCode::SUCCESS;
+    }
     let gtk_app = adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::HANDLES_OPEN).build();
     let app: Rc<RefCell<Option<Rc<window::App>>>> = Rc::default();
     gtk_app.connect_startup(|_| {

@@ -353,7 +353,7 @@ impl App {
             Ok(p) => {
                 self.show_view("review");
                 if p.meta.not_saved.is_empty() {
-                    self.toast("Checkpoint saved. Run your agent now, and its changes show up here.");
+                    self.toast("Checkpoint saved");
                 } else {
                     let n = p.meta.not_saved.len();
                     self.toast(&format!(
@@ -379,8 +379,12 @@ impl App {
             return;
         }
         let body = format!(
-            "{} exactly how it was then. Files that are new since then are deleted. Commits stay in the history.\n\nPerch saves the current state first, so you can undo this.",
-            if n == 1 { "1 file becomes".to_owned() } else { format!("{n} files become") }
+            "{} Files that are new since then are deleted. Commits stay in the history.\n\nPerch saves the current state first, so you can undo this.",
+            if n == 1 {
+                "1 file goes back to exactly how it was.".to_owned()
+            } else {
+                format!("{n} files go back to exactly how they were.")
+            }
         );
         if dialogs::confirm(
             &self,
@@ -401,7 +405,7 @@ impl App {
             return self.discard(Some(p)).await;
         };
         let new = self.review.summary(&p).is_some_and(|(f, _)| f.change == perch_core::status::Change::New);
-        let body = if new { "It did not exist then, so it is deleted." } else { "It becomes exactly how it was then." };
+        let body = if new { "It did not exist then, so it is deleted." } else { "It goes back to exactly how it was." };
         if dialogs::confirm(
             &self,
             &format!("Put \u{201c}{}\u{201d} back?", p.file_name()),

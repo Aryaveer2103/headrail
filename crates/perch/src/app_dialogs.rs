@@ -53,14 +53,7 @@ impl App {
     }
 
     pub fn toggle_split(self: &Rc<Self>) {
-        let on = {
-            let mut s = self.settings.borrow_mut();
-            s.side_by_side = !s.side_by_side;
-            s.side_by_side
-        };
-        self.apply_look();
-        self.save_settings();
-        self.toast(if on { "Old and new side by side" } else { "Old and new in one column" });
+        self.change(|s| s.side_by_side = !s.side_by_side);
     }
 
     fn change(self: &Rc<Self>, f: impl FnOnce(&mut crate::settings::Settings)) {

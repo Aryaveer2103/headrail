@@ -331,6 +331,13 @@ def test_switch_with_changes():
         demo.edit(r)
         css = (r / "public/style.css").read_bytes()
         d.start(r, wait="style.css")
+        d.do("filter")
+        d.type("zzz")
+        d.see("No file matches")
+        d.see("3 changed files are hidden")
+        d.key("ctrl+a")
+        d.key("backspace")
+        d.see("style.css")
 
         def switch(to, how):
             d.do("switch-branch")
@@ -416,7 +423,7 @@ def test_review_marks_and_restore():
         d.click("cart.test.ts")
         d.see("Tests deleted")
         d.do("restore-file")
-        d.see("It becomes exactly how it was then")
+        d.see("It goes back to exactly how it was")
         d.press("Put it back")
         d.see("Restored 1 file")
         assert (r / "tests/cart.test.ts").read_bytes() == before["tests/cart.test.ts"]
@@ -521,6 +528,7 @@ def test_conflict_settle():
         merge(d)
         d.click("style.css")
         d.see("deleted this file, but main (yours) changed it")
+        d.see("Keep this file or not?")
         d.shot("conflict-deleted")
         d.press("Use main (yours)")
         d.see("1 file could not be combined")
@@ -724,6 +732,14 @@ def test_editor_terminal_and_palette():
         d.do("file-edit")
         started(f"code|{r}|{r}/{odd}|\n")
         assert not list(d.dir.rglob("hacked"))
+        # Escape first empties the search, then closes.
+        d.key("ctrl+k")
+        d.see("Find any action")
+        d.type("x")
+        d.key("esc")
+        d.see("Find any action")
+        d.key("esc")
+        d.gone("Find any action")
         # The palette finds any action.
         d.key("ctrl+k")
         d.see("Find any action")

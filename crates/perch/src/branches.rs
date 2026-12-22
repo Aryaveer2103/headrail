@@ -166,6 +166,7 @@ impl App {
     pub async fn new_branch(self: Rc<Self>, from: Option<String>) {
         let Some(s) = self.session() else { return };
         let typed = self.branches.picker.search.text().trim().to_owned();
+        self.branches.picker.search.set_text("");
         let here = s.status.borrow().branch().unwrap_or("this commit").to_owned();
         let changes = s.files().len();
         let hint = match (&from, changes) {

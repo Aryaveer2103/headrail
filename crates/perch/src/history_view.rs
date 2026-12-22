@@ -31,12 +31,14 @@ pub struct History {
     pub main: gtk::Box,
     pub pane: DiffPane,
     pub search: gtk::SearchEntry,
+    paned: gtk::Paned,
     files: FileList,
     store: gio::ListStore,
     selection: gtk::SingleSelection,
     list: gtk::ListView,
     stack: gtk::Stack,
     empty: adw::StatusPage,
+    none: adw::StatusPage,
     branch: gtk::Label,
     detail: gtk::Stack,
     subject: gtk::Label,
@@ -216,12 +218,15 @@ impl History {
             main,
             pane,
             search,
+            paned,
+
             files,
             store,
             selection,
             list,
             stack,
             empty,
+            none,
             branch,
             detail,
             subject,
@@ -240,6 +245,12 @@ impl History {
             diffing: RefCell::default(),
             huge: RefCell::default(),
         }
+    }
+
+    /// Puts the files above the diff instead of next to it.
+    pub fn make_narrow(&self, b: &adw::Breakpoint) {
+        b.add_setter(&self.paned, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
+        b.add_setter(&self.paned, "position", Some(&150.to_value()));
     }
 
     pub fn reset(&self) {
@@ -392,8 +403,17 @@ impl App {
         let n = rows.len();
         let place = h.list.vadjustment().map(|a| a.value());
         h.store.splice(0, h.store.n_items(), &rows);
-        if n == 0 {
+        if n > 0 {
+            h.none.set_title("Pick a commit");
+            h.none.set_description(Some("Its changes show up here."));
+        } else {
             h.empty.set_title(if searching { "Nothing found" } else { "No commits yet" });
+            h.none.set_title(if searching { "Pick a commit" } else { "The history is empty" });
+            h.none.set_description(Some(if searching {
+                "Its changes show up here."
+            } else {
+                "Every commit you make is kept here."
+            }));
             h.empty.set_description(Some(if searching {
                 "Try fewer or other words."
             } else {
