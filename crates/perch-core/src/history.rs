@@ -249,14 +249,22 @@ impl Repo {
         }
     }
 
-    pub fn create_tag(&self, name: &str, commit: &str, message: &str) -> Result<()> {
+    pub fn check_tag_name(&self, name: &str) -> Result<()> {
         let full = format!("refs/tags/{name}");
         if name.starts_with('-') || !self.git().quiet(["check-ref-format", &full]).output()?.ok() {
-            return Err(Error::new(Kind::Invalid, "This is not a valid tag name."));
+            return Err(Error::new(
+                Kind::Invalid,
+                "A tag name cannot have spaces or special characters such as ~ ^ : ? *.",
+            ));
         }
         if self.git().quiet(["show-ref", "--verify", "--quiet", &full]).output()?.ok() {
             return Err(Error::new(Kind::Invalid, "A tag with this name already exists."));
         }
+        Ok(())
+    }
+
+    pub fn create_tag(&self, name: &str, commit: &str, message: &str) -> Result<()> {
+        self.check_tag_name(name)?;
         let run = if message.trim().is_empty() {
             self.git().user(["tag", "--no-sign", "--", name, commit])
         } else {
@@ -278,6 +286,25 @@ impl Repo {
             .cancel(cancel)
             .with_progress(on_line)
             .map(|_| ())
+    }
+
+    /// The newest commits that are on no server yet, at most `max`.
+    pub fn unpushed(&self, from: &str, max: usize, cancel: &Cancel) -> Result<std::collections::HashSet<String>> {
+        let out = self
+            .git()
+            .quiet([
+                "rev-list",
+                &format!("--max-count={max}"),
+                "--not",
+                "--remotes",
+                "--not",
+                "--end-of-options",
+                from,
+                "--",
+            ])
+            .cancel(cancel)
+            .checked()?;
+        Ok(out.text().lines().map(str::to_owned).collect())
     }
 
     /// Is this commit already on the server?

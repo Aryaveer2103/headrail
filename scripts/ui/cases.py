@@ -433,3 +433,127 @@ def test_review_marks_and_restore():
         d.do("saved-states")
         d.see("Saved by you on main")
         d.shot("saved-states")
+
+
+def test_history():
+    with Desk() as d:
+        r = demo.shop(d)
+        d.git("switch", "-q", "gift-cards", cwd=r)
+        demo.write(r, "gift.txt", "gift\n")
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "Add gift cards", cwd=r)
+        d.git("switch", "-q", "main", cwd=r)
+        d.start(r, wait="Everything is committed")
+        d.do("show-history")
+        d.see("Explain how to run it")
+        d.see("Added line 7")
+        d.click("Test the cart")
+        d.see("The negative total happened to a real customer")
+        d.see("cart.test.ts")
+        d.shot("history")
+        d.do("filter")
+        d.type("whole cents")
+        d.gone("Test the cart, Sam Doe")
+        d.see("Count money in whole cents, Sam Doe")
+        d.see("money.ts")
+        d.shot("history-search")
+        d.type(" zzz")
+        d.see("Nothing found")
+        for _ in range(16):
+            d.key("backspace")
+        d.see("Explain how to run it, Sam Doe")
+        # Take back the newest commit with a new one.
+        d.do("revert")
+        d.see("The old commit stays in the history")
+        d.press("Make the commit")
+        d.see("Made a commit that takes it back")
+        assert "Run it" not in (r / "README.md").read_text()
+        d.see("Revert ")
+        d.see("not on the server yet")
+
+        # Copy a commit from another branch.
+        d.do("history-branch")
+        d.see("Show the commits of")
+        d.type("gift")
+        d.key("enter")
+        d.see("Add gift cards, Sam Doe")
+        d.do("cherry-pick")
+        d.press("Copy it")
+        d.see("Copied to")
+        assert (r / "gift.txt").exists()
+        d.do("tag")
+        d.see("Give this commit a tag")
+        d.type("v2.0.0")
+        d.shot("tag")
+        d.press("Create tag")
+        d.see("Tag created")
+        assert "v2.0.0" in d.git("ls-remote", "--tags", "origin", cwd=r)
+        d.see("v2.0.0")
+
+
+def make_conflict(d, r):
+    d.git("switch", "-q", "fix-rounding", cwd=r)
+    p = r / "src/money.ts"
+    p.write_text(p.read_text().replace("Math.round(amount * 100)", "Math.floor(amount * 100)"))
+    (r / "public/style.css").unlink()
+    d.git("add", "-A", cwd=r)
+    d.git("commit", "-qm", "Round down", cwd=r)
+    d.git("switch", "-q", "main", cwd=r)
+    p.write_text(p.read_text().replace("Math.round(amount * 100)", "Math.trunc(amount * 100)"))
+    demo.write(r, "public/style.css", "body {\n  color: red;\n}\n")
+    d.git("add", "-A", cwd=r)
+    d.git("commit", "-qm", "Cut off", cwd=r)
+
+
+def merge(d):
+    d.do("merge")
+    d.see("Merge into main")
+    d.type("fix")
+    d.key("enter")
+    d.see("2 files could not be combined")
+
+
+def test_conflict_settle():
+    with Desk() as d:
+        r = demo.shop(d)
+        make_conflict(d, r)
+        d.start(r, wait="Everything is committed")
+        merge(d)
+        d.click("style.css")
+        d.see("deleted this file, but main (yours) changed it")
+        d.shot("conflict-deleted")
+        d.press("Use main (yours)")
+        d.see("1 file could not be combined")
+        d.press("Undo", exact=True)
+        d.see("2 files could not be combined")
+        d.click("style.css")
+        d.press("Use main (yours)")
+        d.see("1 file could not be combined")
+        d.click("money.ts")
+        d.see("Both sides changed the same place")
+        d.shot("conflict")
+        d.press("It is settled")
+        d.see("There are still conflict marks in this file")
+        d.press("Cancel", exact=True)
+        d.press("Use fix-rounding (theirs)")
+        d.see("The merge is ready")
+        d.press("Finish the merge")
+        d.see("Done")
+        d.see("Everything is committed")
+        assert "Math.floor" in (r / "src/money.ts").read_text() and "red" in (r / "public/style.css").read_text()
+        assert len(d.git("log", "-1", "--format=%P", cwd=r).split()) == 2
+
+
+def test_conflict_stop():
+    with Desk() as d:
+        r = demo.shop(d)
+        make_conflict(d, r)
+        d.start(r, wait="Everything is committed")
+        h = head(d, r)
+        merge(d)
+        d.do("abort")
+        d.see("Everything goes back to how it was")
+        d.press("Stop it")
+        d.see("Everything is committed")
+        assert head(d, r) == h and "Math.trunc" in (r / "src/money.ts").read_text()
+        assert not d.git("status", "--porcelain", cwd=r)

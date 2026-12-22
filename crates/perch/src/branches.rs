@@ -227,7 +227,7 @@ impl App {
     }
 
     /// Lets the user pick one branch from a searchable list.
-    async fn pick_branch(&self, title: &str, hint: &str, want: impl Fn(&Branch) -> bool) -> Option<Branch> {
+    pub async fn pick_branch(&self, title: &str, hint: &str, want: impl Fn(&Branch) -> bool) -> Option<Branch> {
         let mut list = match self.load_branches().await {
             Ok(l) => l,
             Err(e) => {

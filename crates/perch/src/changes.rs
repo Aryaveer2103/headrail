@@ -41,6 +41,11 @@ pub struct Changes {
     undo_text: gtk::Label,
     stack: gtk::Stack,
     stash_bar: gtk::Button,
+    pub form: gtk::Box,
+    pub merge_bar: gtk::Box,
+    pub merge_text: gtk::Label,
+    pub merge_go: gtk::Button,
+    pub merge_stop: gtk::Button,
     choices: RefCell<HashMap<RepoPath, Choice>>,
     loading: RefCell<Cancel>,
     /// Large files that the user asked to see anyway.
@@ -114,7 +119,20 @@ impl Changes {
         undo_bar.append(&undo_text);
         undo_bar.append(&undo);
 
+        let merge_text = ui::text("", &[]);
+        let merge_go =
+            gtk::Button::builder().action_name("win.continue").css_classes(["suggested-action"]).hexpand(true).build();
+        let merge_stop = gtk::Button::builder().label("Stop\u{2026}").action_name("win.abort").build();
+        let merge_buttons = ui::row(8);
+        merge_buttons.append(&merge_go);
+        merge_buttons.append(&merge_stop);
+        let merge_bar = ui::column(8);
+        merge_bar.add_css_class("merge-bar");
+        merge_bar.append(&merge_text);
+        merge_bar.append(&merge_buttons);
+
         let side = ui::column(0);
+        side.append(&merge_bar);
         side.append(&bar);
         side.append(&stack);
         let stash_bar = gtk::Button::builder()
@@ -149,6 +167,11 @@ impl Changes {
             undo_text,
             stack,
             stash_bar,
+            form,
+            merge_bar,
+            merge_text,
+            merge_go,
+            merge_stop,
             choices: RefCell::default(),
             loading: RefCell::default(),
             huge: RefCell::default(),
@@ -402,6 +425,7 @@ impl App {
         c.loading.replace(cancel.clone()).cancel();
         let limit = if c.huge.borrow().as_ref() == Some(p) { HUGE } else { LARGE };
         let (repo, p, stop) = (s.repo.clone(), p.clone(), cancel.clone());
+        let conflict = matches!(f.change, Change::Conflicted(_));
         ui::spawn(glib::clone!(
             #[weak(rename_to = app)]
             self,
@@ -423,12 +447,17 @@ impl App {
                         {
                             return;
                         }
+                        pane.view.set_purpose(if conflict { Purpose::Read } else { Purpose::Commit });
                         pane.show(&p, d);
+                        app.show_conflict(&p);
                         app.changes_ticks_to_diff();
                         app.update_changes();
                     }
                     Err(e) if e.kind == Kind::Cancelled => {}
-                    Err(e) => pane.show_error(&p, &e),
+                    Err(e) => {
+                        pane.show_error(&p, &e);
+                        app.show_conflict(&p);
+                    }
                 }
             }
         ));
@@ -485,6 +514,7 @@ impl App {
         c.all.set_sensitive(!ticks.is_empty());
         c.updating.set(false);
         let facts = s.facts.borrow();
+        self.show_merge_bar(&s);
         let aside = s.status.borrow().stashes as usize;
         c.stash_bar.set_visible(aside > 0);
         c.stash_bar.set_label(&format!(
@@ -700,6 +730,7 @@ pub fn facts(repo: &perch_core::Repo, st: &perch_core::status::Status, cancel: &
         no_identity: name.is_none() || email.is_none(),
         remote: repo.default_remote()?,
         last_fetch: repo.last_fetch(),
+        sides: (st.conflicts() > 0).then(|| repo.sides()),
     })
 }
 

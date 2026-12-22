@@ -27,6 +27,13 @@ pub async fn confirm(app: &App, title: &str, body: &str, yes: &str, tone: Tone) 
     d.choose_future(Some(&app.window)).await == "yes"
 }
 
+pub async fn tell(app: &App, title: &str, body: &str) {
+    let d = adw::AlertDialog::new(Some(title), Some(body));
+    d.add_response("ok", "Close");
+    d.set_close_response("ok");
+    d.choose_future(Some(&app.window)).await;
+}
+
 /// Asks to pick one of several ways to go on. `None` means cancel.
 pub async fn choose(app: &App, title: &str, body: &str, ways: &[(&str, &str)]) -> Option<usize> {
     let d = adw::AlertDialog::new(Some(title), Some(body));

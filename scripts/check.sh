@@ -7,8 +7,8 @@ cargo clippy -q --workspace --all-targets -- -D warnings
 cargo build -q -p perch
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-(scripts/test-core.sh >"$out/core" 2>&1 && cargo test -q -p perch >>"$out/core" 2>&1; echo $? >"$out/core.code") &
-(JOBS="${JOBS:-6}" scripts/ui/run.py >"$out/ui" 2>&1; echo $? >"$out/ui.code") &
+(set +e; scripts/test-core.sh >"$out/core" 2>&1 && cargo test -q -p perch >>"$out/core" 2>&1; echo $? >"$out/core.code") &
+(set +e; JOBS="${JOBS:-9}" scripts/ui/run.py >"$out/ui" 2>&1; echo $? >"$out/ui.code") &
 wait
 grep -E 'test result|panicked|FAILED|error' "$out/core" || true
 cat "$out/ui"

@@ -26,3 +26,5 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: The app ID is io.github.perch_git.Perch, a placeholder. scripts/set-id.sh will change it everywhere.
 - 2026-12-23: Review marks are kept separately for each checkpoint. "Mark as reviewed" marks what is on the screen, never a newer version that arrived a moment ago.
 - 2026-12-23: Review compares with a checkpoint that the user picks, or with the last commit. Commits made by an agent do not hide anything.
+- 2026-12-23: Conflicts are settled inside the Changes view, not in a separate window. Choosing a version can be undone: git remembers the versions of a conflict until the merge is over.
+- 2026-12-23: Copying a commit (cherry-pick) starts from "Other branch" in History, because copying a commit that is already here does nothing.

@@ -198,3 +198,17 @@ fn create_makes_a_repo_and_keeps_existing_files() {
     assert_eq!(std::fs::read_to_string(r.root().join("README.md")).unwrap(), "mine");
     assert_eq!(create(d.path(), true).unwrap_err().kind, Kind::Invalid);
 }
+
+#[test]
+fn knows_which_commits_are_not_sent_yet() {
+    let s = Server::new();
+    let a = s.clone("a");
+    let c = Cancel::new();
+    a.write("n", "1\n");
+    a.commit_all("one");
+    let new = a.git(&["rev-parse", "HEAD"]);
+    let got = a.repo().unpushed("HEAD", 100, &c).unwrap();
+    assert_eq!(got.into_iter().collect::<Vec<_>>(), [new.trim()]);
+    a.push().unwrap();
+    assert!(a.repo().unpushed("HEAD", 100, &c).unwrap().is_empty());
+}

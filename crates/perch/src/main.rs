@@ -4,11 +4,13 @@
 mod add_repo;
 mod branches;
 mod changes;
+mod conflicts;
 mod dialogs;
 mod diff_pane;
 mod diff_view;
 mod file_list;
 mod highlight;
+mod history_view;
 mod picker;
 mod review_view;
 mod settings;

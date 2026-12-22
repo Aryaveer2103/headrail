@@ -3,7 +3,7 @@
 use crate::error::{Error, Kind, Result};
 use crate::files;
 use crate::git::{Cancel, OnLine};
-use crate::path::nul_list;
+use crate::path::{RepoPath, nul_list};
 use crate::repo::{Operation, Repo};
 use crate::snapshot::{IdCache, Point};
 use crate::status::{Change, Conflict, FileChange};
@@ -100,6 +100,22 @@ impl Repo {
         }
         self.mark_solved(f)?;
         Ok(point)
+    }
+
+    /// Undoes [`Repo::choose_side`]: the file and its conflict are back.
+    pub fn reopen_conflict(&self, path: &RepoPath, before: &Point, cache: &IdCache, cancel: &Cancel) -> Result<Point> {
+        // Git remembers the versions of a conflict until the merge is over.
+        self.git().user(["update-index", "--unresolve", "--"]).arg(path.as_os_str()).checked()?;
+        let open =
+            self.status(cancel)?.files.iter().any(|f| f.path == *path && matches!(f.change, Change::Conflicted(_)));
+        if !open {
+            return Err(Error::new(Kind::ChangedMeanwhile, "This conflict cannot be opened again."));
+        }
+        let r = self.restore(before, Some(std::slice::from_ref(path)), cache, cancel)?;
+        match r.skipped.into_iter().next() {
+            Some((_, why)) => Err(Error::new(Kind::Io, why)),
+            None => Ok(r.recovery),
+        }
     }
 
     /// Does the file still have the marks that git puts around conflicts?

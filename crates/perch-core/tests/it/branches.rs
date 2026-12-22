@@ -221,3 +221,21 @@ fn history_search_files_and_tags() {
     r.delete_tag("v1").unwrap();
     assert!(!r.is_pushed(&l[0].id).unwrap());
 }
+
+#[test]
+fn choosing_a_side_can_be_undone() {
+    let t = TestRepo::conflicting();
+    let (r, c) = (t.repo(), Cancel::new());
+    assert_eq!(t.merge("other").unwrap(), Merged::Conflicts);
+    let odd = |t: &TestRepo| t.status().files.iter().map(|f| (f.path.to_string(), f.change)).collect::<Vec<_>>();
+    let (files, before) = (t.everything(), odd(&t));
+    for name in ["f", "g"] {
+        for side in [Side::First, Side::Second] {
+            let p = r.choose_side(&t.file(name), side, &t.cache, &c).unwrap();
+            assert_ne!(odd(&t), before);
+            r.reopen_conflict(&name.into(), &p, &t.cache, &c).unwrap();
+            assert_eq!(odd(&t), before, "{name}");
+            assert_eq!(t.everything(), files, "{name}");
+        }
+    }
+}

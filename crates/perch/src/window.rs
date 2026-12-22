@@ -3,6 +3,7 @@
 use crate::branches::BranchPicker;
 use crate::changes::{self, Changes};
 use crate::dialogs::{self, Tone, short};
+use crate::history_view::History;
 use crate::picker::{Item, Picker};
 use crate::review_view::Review;
 use crate::settings::{Settings, Theme};
@@ -11,6 +12,7 @@ use crate::ui;
 use crate::watcher::{Touched, Watcher};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
+use perch_core::conflict::Sides;
 use perch_core::git::OnLine;
 use perch_core::history::Commit;
 use perch_core::repo::{Opened, TrustRequest};
@@ -32,6 +34,8 @@ pub struct Facts {
     pub no_identity: bool,
     pub remote: Option<String>,
     pub last_fetch: Option<SystemTime>,
+    /// Names for both sides, only while there are conflicts.
+    pub sides: Option<Sides>,
 }
 
 /// One open repo. Closing it cancels its work.
@@ -113,6 +117,7 @@ pub struct App {
     pub branches: BranchPicker,
     pub sync: SyncButton,
     pub review: Review,
+    pub history: History,
 }
 
 pub struct Command {
@@ -141,6 +146,14 @@ pub static COMMANDS: &[Command] = &[
     cmd("restore-all", "Restore all files to the checkpoint", &[], true),
     cmd("mark-reviewed", "Mark this file as reviewed and go to the next", &["<Ctrl>m"], true),
     cmd("saved-states", "Checkpoints and recovery", &["<Ctrl><Shift>z"], true),
+    cmd("show-history", "Show history", &["<Ctrl>2"], true),
+    cmd("history-branch", "Show the history of another branch", &[], true),
+    cmd("revert", "Undo what the chosen commit did (revert)", &[], true),
+    cmd("cherry-pick", "Copy the chosen commit to the current branch (cherry-pick)", &[], true),
+    cmd("branch-here", "New branch from the chosen commit", &[], true),
+    cmd("tag", "Give the chosen commit a tag", &[], true),
+    cmd("delete-tag", "Delete a tag of the chosen commit", &[], true),
+    cmd("copy-hash", "Copy the number of the chosen commit", &[], true),
     cmd("commit-message", "Write a commit message", &["<Ctrl>g"], true),
     cmd("undo-commit", "Undo the last commit", &[], true),
     cmd("sync", "Send or get commits, whatever is next", &[], true),
@@ -154,6 +167,8 @@ pub static COMMANDS: &[Command] = &[
     cmd("delete-branch", "Delete a branch", &["<Ctrl><Shift>d"], true),
     cmd("deleted-branches", "Bring back a deleted branch", &[], true),
     cmd("merge", "Merge a branch into this one", &["<Ctrl><Shift>m"], true),
+    cmd("continue", "Finish the merge", &[], true),
+    cmd("abort", "Stop the merge", &[], true),
     cmd("stash-all", "Put all changes aside (stash)", &["<Ctrl><Shift>s"], true),
     cmd("stashes", "Bring back changes that were put aside", &["<Ctrl>h"], true),
     cmd("discard-all", "Discard all changes", &["<Ctrl><Shift>BackSpace"], true),
@@ -238,8 +253,11 @@ impl App {
         let review = Review::new();
         sides.add_named(&review.side, Some("review"));
         views.add_named(&review.pane.root, Some("review"));
+        let history = History::new();
+        sides.add_named(&history.side, Some("history"));
+        views.add_named(&history.main, Some("history"));
         let tabs_box = ui::row(4);
-        tabs_box.set_homogeneous(true);
+
         tabs_box.add_css_class("side-tabs");
         let side = ui::column(0);
         side.add_css_class("side");
@@ -312,12 +330,14 @@ impl App {
             branches: BranchPicker::new(),
             sync,
             review,
+            history,
         });
-        app.add_tabs(&tabs_box, &[("changes", "Changes"), ("review", "Review")]);
+        app.add_tabs(&tabs_box, &[("changes", "Changes"), ("review", "Review"), ("history", "History")]);
         app.connect(&paned, &pop, &file);
         app.connect_changes();
         app.connect_branches();
         app.connect_review();
+        app.connect_history();
         app.keep_times_fresh();
         let style = adw::StyleManager::default();
         let w = app.window.clone();
@@ -345,7 +365,7 @@ impl App {
     fn add_tabs(self: &Rc<Self>, to: &gtk::Box, names: &[(&'static str, &str)]) {
         let mut all: Vec<(&'static str, gtk::ToggleButton)> = Vec::new();
         for (name, title) in names {
-            let b = gtk::ToggleButton::builder().label(*title).css_classes(["flat"]).build();
+            let b = gtk::ToggleButton::builder().label(*title).css_classes(["flat"]).hexpand(true).build();
             if let Some((_, first)) = all.first() {
                 b.set_group(Some(first));
             }
@@ -372,9 +392,8 @@ impl App {
         if let Some((_, b)) = self.tabs.get().and_then(|t| t.iter().find(|t| t.0 == name)) {
             b.set_active(true);
         }
-        if name == "review" {
-            self.refresh_review();
-        }
+        self.refresh_review();
+        self.refresh_history();
     }
 
     pub fn is_showing(&self, name: &str) -> bool {
@@ -502,6 +521,8 @@ impl App {
         self.changes.pane.view.set_split(s.side_by_side);
         self.review.pane.view.set_other_colors(s.other_colors);
         self.review.pane.view.set_split(s.side_by_side);
+        self.history.pane.view.set_other_colors(s.other_colors);
+        self.history.pane.view.set_split(s.side_by_side);
     }
 
     fn add_actions(self: &Rc<Self>) {
@@ -558,6 +579,17 @@ impl App {
             "switch-repo" => self.repo_button.button.popup(),
             "forget-repo" => ui::spawn(async move { app.forget_repo().await }),
             "show-changes" => self.show_view("changes"),
+            "show-history" => self.show_view("history"),
+            "history-branch" => {
+                self.show_view("history");
+                ui::spawn(app.history_branch());
+            }
+            "revert" => ui::spawn(app.revert()),
+            "cherry-pick" => ui::spawn(app.cherry_pick()),
+            "branch-here" => ui::spawn(app.branch_here()),
+            "tag" => ui::spawn(app.tag_commit()),
+            "delete-tag" => ui::spawn(app.delete_tag()),
+            "copy-hash" => self.copy_hash(),
             "show-review" => self.show_view("review"),
             "checkpoint" => ui::spawn(app.checkpoint()),
             "restore-all" => ui::spawn(app.restore_all()),
@@ -580,11 +612,14 @@ impl App {
             "delete-branch" => ui::spawn(app.delete_branch()),
             "deleted-branches" => ui::spawn(app.deleted_branches()),
             "merge" => ui::spawn(app.merge_branch()),
+            "continue" => ui::spawn(app.continue_merge()),
+            "abort" => ui::spawn(app.abort_merge()),
             "stash-all" => ui::spawn(app.stash_all()),
             "stashes" => ui::spawn(app.show_stashes()),
             "discard-all" => ui::spawn(app.discard(None)),
             "filter" => {
-                self.changes.search.grab_focus();
+                let s = if self.is_showing("history") { &self.history.search } else { &self.changes.search };
+                s.grab_focus();
             }
             "refresh" => {
                 if let Some(s) = self.session() {
@@ -816,6 +851,7 @@ impl App {
         }
         self.changes.reset();
         self.review.reset();
+        self.history.reset();
     }
 
     pub fn install(self: &Rc<Self>, repo: Repo, st: Status, facts: Facts, agreed: Option<String>) {
@@ -1103,6 +1139,7 @@ impl App {
         self.show_sync();
         self.refresh_changes(s);
         self.refresh_review();
+        self.refresh_history();
     }
 
     // ----------------------------------------------------------------- actions
