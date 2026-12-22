@@ -8,6 +8,5 @@ Icon=io.github.perch_git.Perch
 Terminal=false
 Categories=Development;RevisionControl;GTK;GNOME;
 Keywords=git;commit;branch;diff;review;github;repo;
-MimeType=inode/directory;
 StartupNotify=true
 DBusActivatable=false

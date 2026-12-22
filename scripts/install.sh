@@ -15,7 +15,10 @@ icons=$share/icons/hicolor
 refresh() {
     # Not every system has these, and nothing breaks without them.
     update-desktop-database -q "$share/applications" 2>/dev/null || true
-    gtk4-update-icon-cache -q -t "$icons" 2>/dev/null || true
+    # Only if there is a cache already: a new one would hide icons added later.
+    if [ -f "$icons/icon-theme.cache" ]; then
+        gtk4-update-icon-cache -q -t "$icons" 2>/dev/null || true
+    fi
 }
 
 if [ "${1:-}" = --uninstall ]; then
