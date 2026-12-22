@@ -37,6 +37,7 @@ impl Repo {
             [one] => format!("Before discarding {}", one.path.file_name()),
             _ => format!("Before discarding {} files", chosen.len()),
         };
+        self.expect_old_versions(chosen)?;
         let (point, scan) = self.save_recovery(&title, &all, cache, cancel)?;
         let (new, old): (Vec<_>, Vec<_>) = chosen.iter().partition(|f| f.head_mode == 0);
         for f in &new {
@@ -65,6 +66,30 @@ impl Repo {
                 .checked()?;
         }
         Ok(point)
+    }
+
+    /// `git restore` deletes a file before it finds out that the old version is
+    /// missing, for example after a disk error. So look first.
+    fn expect_old_versions(&self, chosen: &[FileChange]) -> Result<()> {
+        let old: Vec<&FileChange> = chosen.iter().filter(|f| f.head_mode != 0).collect();
+        if old.is_empty() {
+            return Ok(());
+        }
+        let list: String = old.iter().map(|f| format!("{}\n", f.head_oid)).collect();
+        let out = self.git().quiet(["cat-file", "--batch-check=%(objecttype)"]).stdin(list).checked()?.text();
+        let mut found = out.lines();
+        for f in old {
+            if found.next() != Some("blob") {
+                return Err(Error::new(
+                    Kind::Git,
+                    format!(
+                        "The last committed version of \u{201c}{}\u{201d} is missing from this repo, so nothing was discarded. The repo is damaged.",
+                        f.path
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Takes chosen lines of one file back to the last commit.

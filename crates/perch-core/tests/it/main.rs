@@ -1,5 +1,6 @@
 //! Tests on real, temporary repos. They never see the user's own files.
 mod branches;
+mod broken;
 mod commit;
 mod common;
 mod discard;
