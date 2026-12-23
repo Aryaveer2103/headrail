@@ -1,5 +1,6 @@
 //! Tells the window when files change, so that nobody has to press refresh.
 
+use notify::event::ModifyKind;
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -16,9 +17,14 @@ pub enum Touched {
 struct Inner {
     watcher: Option<RecommendedWatcher>,
     folders: BTreeSet<PathBuf>,
+    /// Folders that were deleted or moved. When there is a new one in the same
+    /// place, Linux does not watch it by itself.
+    lost: Lost,
     /// Not every folder could be watched.
     partly: bool,
 }
+
+type Lost = Arc<Mutex<BTreeSet<PathBuf>>>;
 
 /// Cheap to copy, and can be updated from another thread.
 #[derive(Clone)]
@@ -30,18 +36,28 @@ const MOST: usize = 30_000;
 
 impl Watcher {
     pub fn new(tell: async_channel::Sender<Touched>) -> Self {
-        let on_event = move |e: notify::Result<Event>| {
-            // The channel holds one message. If it is full, a refresh is due anyway.
-            if let Some(t) = e.map_or(Some(Touched::Folders), |e| sort(&e)) {
-                if t == Touched::Folders {
-                    let _ = tell.force_send(t);
-                } else {
-                    let _ = tell.try_send(t);
+        let lost = Lost::default();
+        let on_event = {
+            let lost = lost.clone();
+            move |e: notify::Result<Event>| {
+                if let Ok(e) = &e
+                    && matches!(e.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)))
+                    && let Ok(mut l) = lost.lock()
+                {
+                    l.extend(e.paths.iter().cloned());
+                }
+                // The channel holds one message. If it is full, a refresh is due anyway.
+                if let Some(t) = e.map_or(Some(Touched::Folders), |e| sort(&e)) {
+                    if t == Touched::Folders {
+                        let _ = tell.force_send(t);
+                    } else {
+                        let _ = tell.try_send(t);
+                    }
                 }
             }
         };
         let watcher = RecommendedWatcher::new(on_event, Config::default().with_follow_symlinks(false)).ok();
-        Self(Arc::new(Mutex::new(Inner { partly: watcher.is_none(), watcher, folders: BTreeSet::new() })))
+        Self(Arc::new(Mutex::new(Inner { partly: watcher.is_none(), watcher, folders: BTreeSet::new(), lost })))
     }
 
     /// Watches exactly these folders. Returns whether new ones were added.
@@ -53,12 +69,18 @@ impl Watcher {
         let Some(w) = me.watcher.as_mut() else {
             return false;
         };
-        for gone in me.folders.difference(&want) {
-            // Fails when the folder was deleted, which is fine.
-            let _ = w.unwatch(gone);
-        }
+        let lost = me.lost.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
+        let is_lost = |p: &PathBuf| !lost.is_empty() && p.ancestors().any(|a| lost.contains(a));
+        me.folders.retain(|p| {
+            let keep = want.contains(p) && !is_lost(p);
+            if !keep {
+                // Fails when the folder was deleted, which is fine.
+                let _ = w.unwatch(p);
+            }
+            keep
+        });
         me.partly = want.len() > MOST;
-        let mut now: BTreeSet<PathBuf> = me.folders.intersection(&want).cloned().collect();
+        let mut now = std::mem::take(&mut me.folders);
         let mut added = false;
         for new in want {
             if now.contains(&new) || now.len() >= MOST {
@@ -101,10 +123,8 @@ fn sort(e: &Event) -> Option<Touched> {
     {
         return None;
     }
-    let came_or_went = matches!(
-        e.kind,
-        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_))
-    );
+    let came_or_went =
+        matches!(e.kind, EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)));
     let folder = came_or_went && e.paths.iter().any(|p| p.is_dir() || !p.exists());
     Some(if folder { Touched::Folders } else { Touched::Something })
 }
@@ -122,6 +142,33 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         None
+    }
+
+    /// Agents, builds and `git switch` do this all the time.
+    #[test]
+    fn a_folder_that_was_made_again_is_watched_again() {
+        let d = std::env::temp_dir().join(format!("perch-again-{}", std::process::id()));
+        let all = || BTreeSet::from([d.clone(), d.join("a"), d.join("a/b")]);
+        std::fs::create_dir_all(d.join("a/b")).unwrap();
+        let (tx, rx) = async_channel::bounded(1);
+        let w = Watcher::new(tx);
+        w.set(all());
+        let again: [&dyn Fn(); 2] = [&|| std::fs::remove_dir_all(d.join("a")).unwrap(), &|| {
+            std::fs::rename(d.join("a"), d.join("old")).unwrap()
+        }];
+        for go in again {
+            go();
+            std::fs::create_dir_all(d.join("a/b")).unwrap();
+            assert_eq!(wait(&rx), Some(Touched::Folders));
+            std::thread::sleep(Duration::from_millis(60));
+            assert!(w.set(all()));
+            while rx.try_recv().is_ok() {}
+            std::fs::write(d.join("a/b/f"), "1").unwrap();
+            assert!(wait(&rx).is_some());
+            std::thread::sleep(Duration::from_millis(60));
+            while rx.try_recv().is_ok() {}
+        }
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
