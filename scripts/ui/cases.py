@@ -525,7 +525,8 @@ def test_a_question_and_undo_stay_with_their_repo():
         d.do("switch-repo")
         d.click("two")
         d.see("Current repo: two")
-        assert not d.all("Undo", "button", exact=True)
+        # It fades out, and does nothing for another repo even while it does.
+        d.gone("Undo", role="button", exact=True)
         assert (b / "public/style.css").read_bytes() == before
         # The folder of an open repo goes away while a question is open.
         d.do("discard-all")
@@ -853,7 +854,7 @@ def test_a_click_while_files_change_counts():
     with Desk() as d:
         r = demo.shop(d)
         d.env["PERCH_TEST_SLOW_DIFF"] = "1500"
-        d.start(r)
+        d.start(r, wait="No changes")
         d.do("checkpoint")
         d.see("Nothing has changed since the checkpoint")
         demo.write(r, "a.txt", "a\n")
@@ -876,7 +877,7 @@ def test_an_old_undo_goes_away():
     """The Undo of an earlier step must never be there while a new step runs."""
     with Desk() as d:
         r = demo.shop(d)
-        d.start(r)
+        d.start(r, wait="No changes")
         d.do("checkpoint")
         d.see("Nothing has changed since the checkpoint")
         demo.agent(r)
@@ -1107,6 +1108,9 @@ def test_clean_up_commits():
         d.see("Split into two commits")
         yes = lambda: d.find("Split", "button", exact=True).get_state_set().contains(d.Atspi.StateType.SENSITIVE)
         assert not yes()
+        # Away from the list, where its hint has the same text as the row.
+        d.x.move(700, 500)
+        d.wait(lambda: len([p for p in d.places() if p[6] == "gamma.txt" and p[0] == "GtkLabel"]) == 2, "the hint to go away")
         d.click("gamma.txt", exact=True, last=True)
         d.see("Added line 2, in the second commit: gamma 2")
         x, y, w, h = d.spot("gamma 2")

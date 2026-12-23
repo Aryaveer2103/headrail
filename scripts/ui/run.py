@@ -27,7 +27,11 @@ if __name__ == "__main__":
         # Says where it stands before it is stopped.
         faulthandler.dump_traceback_later(140)
         getattr(cases, sys.argv[2])()
-        sys.exit()
+        # The test is over and the app has ended. Python itself seemed to hang
+        # now and then while it cleaned up, so leave without that.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(0)
     want = [n for n in NAMES if not sys.argv[1:] or any(a in n for a in sys.argv[1:])]
     if not want:
         sys.exit("no test has that name")
