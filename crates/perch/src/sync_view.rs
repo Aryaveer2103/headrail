@@ -346,7 +346,7 @@ impl App {
         {
             return;
         }
-        match self.act("Putting changes aside", |r, cache, cancel, _| r.stash(cache, cancel)).await {
+        match self.act("Putting changes aside", |r, cache, cancel, _| r.stash("", cache, cancel)).await {
             Ok(_) if then == "pull" => Box::pin(self.clone().pull()).await,
             Ok(_) => {}
             Err(e) => dialogs::show_error(self, &e).await,

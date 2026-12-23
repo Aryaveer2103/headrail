@@ -22,6 +22,7 @@ pub mod pictures;
 pub mod repo;
 pub mod review;
 pub mod snapshot;
+pub mod stash;
 pub mod status;
 pub mod sync;
 pub mod warnings;

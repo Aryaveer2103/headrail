@@ -21,6 +21,17 @@ pub struct Pick<'a> {
     pub lines: Option<(&'a TextDiff, &'a [bool])>,
 }
 
+impl Pick<'_> {
+    /// Every changed line is wanted.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.lines.is_none_or(|(d, on)| d.lines.iter().zip(on).all(|(l, on)| *on || l.kind == LineKind::Context))
+    }
+    /// At least one changed line is wanted.
+    pub(crate) fn has_any(&self) -> bool {
+        self.lines.is_none_or(|(d, on)| d.lines.iter().zip(on).any(|(l, on)| *on && l.kind != LineKind::Context))
+    }
+}
+
 pub struct Committed {
     pub commit: String,
     /// Set when content that was staged elsewhere had to be replaced.
@@ -79,43 +90,7 @@ impl Repo {
             self.set_index(&index, &back)?;
         }
 
-        let whole = |p: &&Pick<'_>| {
-            p.lines.is_none_or(|(d, on)| d.lines.iter().zip(on).all(|(l, on)| *on || l.kind == LineKind::Context))
-        };
-        let (full, part): (Vec<_>, Vec<_>) = picks.iter().partition(whole);
-        // Deleted files first, so that a folder can take a file's place.
-        let (gone, here): (Vec<_>, Vec<_>) = full.iter().map(|p| p.file).partition(|f| f.work_mode == 0);
-        let list = nul_list(gone.iter().chain(&here).map(|f| &f.path));
-        if !list.is_empty() {
-            self.git()
-                .quiet(["update-index", "--add", "--remove", "--replace", "-z", "--stdin"])
-                .index(&index)
-                .stdin(list)
-                .cancel(cancel)
-                .checked()?;
-        }
-        let mut partial = IndexState::new();
-        for p in &part {
-            let Some((d, on)) = p.lines else { continue };
-            let f = p.file;
-            if on.len() != d.lines.len()
-                || matches!(f.change, Change::Submodule | Change::Conflicted(_) | Change::TypeChanged)
-            {
-                return Err(Error::unsupported(format!(
-                    "Single lines of \u{201c}{}\u{201d} cannot be chosen. Pick the whole file.",
-                    f.path
-                )));
-            }
-            if !d.lines.iter().zip(on).any(|(l, on)| *on && l.kind != LineKind::Context) {
-                continue;
-            }
-            let base = if f.head_mode == 0 { Vec::new() } else { self.blob(&f.head_oid, crate::diff::HUGE)? };
-            let content = with_selected(&base, d, |i| on[i])?;
-            let oid = self.write_blob(&content)?;
-            let mode = if f.head_mode != 0 { f.head_mode } else { new_mode(self, f)? };
-            partial.insert(f.path.clone(), vec![(mode, oid, 0)]);
-        }
-        self.set_index(&index, &partial)?;
+        self.put_into_index(&index, &picks.iter().collect::<Vec<_>>(), cancel)?;
 
         let tree = self.git().quiet(["write-tree"]).index(&index).checked()?.text();
         if tree == head_tree && !amend && operation.is_none() {
@@ -167,6 +142,44 @@ impl Repo {
         self.set_index(&real, &entries)?;
         let _ = self.git().quiet(["update-index", "-q", "--refresh"]).output();
         Ok(Committed { commit, recovery })
+    }
+
+    /// Adds files, or single lines of them, to an index that is not the real one.
+    pub(crate) fn put_into_index(&self, index: &Path, picks: &[&Pick<'_>], cancel: &Cancel) -> Result<()> {
+        let (full, part): (Vec<&Pick<'_>>, Vec<&Pick<'_>>) = picks.iter().partition(|p| p.is_whole());
+        // Deleted files first, so that a folder can take a file's place.
+        let (gone, here): (Vec<_>, Vec<_>) = full.iter().map(|p| p.file).partition(|f| f.work_mode == 0);
+        let list = nul_list(gone.iter().chain(&here).map(|f| &f.path));
+        if !list.is_empty() {
+            self.git()
+                .quiet(["update-index", "--add", "--remove", "--replace", "-z", "--stdin"])
+                .index(index)
+                .stdin(list)
+                .cancel(cancel)
+                .checked()?;
+        }
+        let mut partial = IndexState::new();
+        for p in &part {
+            let Some((d, on)) = p.lines else { continue };
+            let f = p.file;
+            if on.len() != d.lines.len()
+                || matches!(f.change, Change::Submodule | Change::Conflicted(_) | Change::TypeChanged)
+            {
+                return Err(Error::unsupported(format!(
+                    "Single lines of \u{201c}{}\u{201d} cannot be chosen. Pick the whole file.",
+                    f.path
+                )));
+            }
+            if !p.has_any() {
+                continue;
+            }
+            let base = if f.head_mode == 0 { Vec::new() } else { self.blob(&f.head_oid, crate::diff::HUGE)? };
+            let content = with_selected(&base, d, |i| on[i])?;
+            let oid = self.write_blob(&content)?;
+            let mode = if f.head_mode != 0 { f.head_mode } else { new_mode(self, f)? };
+            partial.insert(f.path.clone(), vec![(mode, oid, 0)]);
+        }
+        self.set_index(index, &partial)
     }
 
     fn explain_commit(&self, e: Error) -> Error {

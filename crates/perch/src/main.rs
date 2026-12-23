@@ -14,6 +14,7 @@ mod messages;
 mod picker;
 mod review_view;
 mod settings;
+mod stash_view;
 mod sync_view;
 #[cfg(debug_assertions)]
 mod testing;

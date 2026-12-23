@@ -21,13 +21,6 @@ pub struct Branch {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Stash {
-    pub commit: String,
-    pub title: String,
-    pub when: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeletedBranch {
     pub reference: String,
     pub name: String,
@@ -167,7 +160,7 @@ impl Repo {
             ));
         }
         let point = self.recovery_if_changed(&format!("Before switching to {}", to.name), cache, cancel)?;
-        let stashed = if changes == Changes::Stash && point.is_some() { self.stash_changes()? } else { None };
+        let stashed = if changes == Changes::Stash && point.is_some() { self.stash_changes("")? } else { None };
         let short = to.remote.as_ref().and_then(|r| to.name.strip_prefix(r.as_str())?.strip_prefix('/'));
         let base = ["switch", "--progress", "--no-overwrite-ignore", "--no-recurse-submodules", "--no-guess"];
         let run = self.git().user(base);
@@ -186,73 +179,6 @@ impl Repo {
             return Err(e);
         }
         Ok(point)
-    }
-
-    /// Puts all changes aside, including new files. `None` if there were none.
-    fn stash_changes(&self) -> Result<Option<String>> {
-        let branch = self.git().quiet(["symbolic-ref", "--quiet", "--short", "HEAD"]).output()?.text();
-        let branch = if branch.is_empty() { "a single commit".to_owned() } else { branch };
-        let top = || -> Result<Option<String>> {
-            let o = self.git().quiet(["rev-parse", "--verify", "--quiet", "refs/stash"]).output()?;
-            Ok(o.ok().then(|| o.text()))
-        };
-        let before = top()?;
-        self.git()
-            .user(["stash", "push", "--include-untracked", "--message", &format!("Changes on {branch}")])
-            .checked()?;
-        let after = top()?;
-        Ok(after.filter(|a| Some(a) != before.as_ref()))
-    }
-
-    pub fn stash(&self, cache: &IdCache, cancel: &Cancel) -> Result<Option<Point>> {
-        let point = self.recovery_if_changed("Before stashing changes", cache, cancel)?;
-        if point.is_some() {
-            self.stash_changes()?;
-        }
-        Ok(point)
-    }
-
-    pub fn stashes(&self) -> Result<Vec<Stash>> {
-        let o = self.git().quiet(["log", "-g", "-z", "--format=%H%x1f%ct%x1f%gs", "refs/stash", "--"]).output()?;
-        if !o.ok() {
-            return Ok(Vec::new());
-        }
-        Ok(o.stdout
-            .split(|b| *b == 0)
-            .filter_map(|r| {
-                let s = String::from_utf8_lossy(r);
-                let mut p = s.trim_start().splitn(3, '\x1f');
-                let (commit, when, title) = (p.next()?, p.next()?, p.next()?);
-                // Git writes "On main: message".
-                let title = title.split_once(": ").map_or(title, |(_, t)| t);
-                Some(Stash { commit: commit.to_owned(), when: when.parse().ok()?, title: title.to_owned() })
-            })
-            .collect())
-    }
-
-    /// The number changes when stashes are added, so look it up at the last moment.
-    fn stash_name(&self, commit: &str) -> Result<String> {
-        let i = self.stashes()?.iter().position(|s| s.commit == commit);
-        i.map(|i| format!("stash@{{{i}}}")).ok_or_else(|| Error::new(Kind::Invalid, "This stash no longer exists."))
-    }
-
-    fn pop_stash_quietly(&self, commit: &str) -> Result<()> {
-        let name = self.stash_name(commit)?;
-        self.git().user(["stash", "pop", "--quiet", &name]).checked().map(|_| ())
-    }
-
-    /// Brings stashed changes back. On a conflict git keeps the stash.
-    pub fn pop_stash(&self, s: &Stash, cache: &IdCache, cancel: &Cancel) -> Result<Option<Point>> {
-        let point = self.recovery_if_changed("Before restoring a stash", cache, cancel)?;
-        self.pop_stash_quietly(&s.commit)?;
-        Ok(point)
-    }
-
-    /// Deletes a stash, and keeps it as a deleted item that can come back.
-    pub fn drop_stash(&self, s: &Stash) -> Result<()> {
-        let name = self.stash_name(&s.commit)?;
-        self.keep_commit("stash", &s.commit)?;
-        self.git().user(["stash", "drop", "--quiet", &name]).checked().map(|_| ())
     }
 
     pub fn rename_branch(&self, old: &str, new: &str) -> Result<()> {
@@ -286,7 +212,7 @@ impl Repo {
         self.git().user(["branch", "-D", "--", &b.name]).checked().map(|_| ())
     }
 
-    fn keep_commit(&self, name: &str, commit: &str) -> Result<()> {
+    pub(crate) fn keep_commit(&self, name: &str, commit: &str) -> Result<()> {
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         self.git().quiet(["update-ref", "--", &format!("refs/perch-deleted/{ms}/{name}"), commit]).checked().map(|_| ())
     }
@@ -312,9 +238,27 @@ impl Repo {
             .collect())
     }
 
+    /// Its message, if this is a stash and not a branch that has that name.
+    fn as_stash(&self, b: &DeletedBranch) -> Result<Option<String>> {
+        if b.name != "stash" {
+            return Ok(None);
+        }
+        let of = |what: String| self.git().quiet(["show", "-s", "--format=%s", &what, "--"]).output();
+        let index = of(format!("{}^2", b.commit))?;
+        if index.ok() && index.text().starts_with("index on ") {
+            Ok(Some(of(b.commit.clone())?.text()))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub fn bring_back_branch(&self, b: &DeletedBranch) -> Result<()> {
-        self.check_branch_name(&b.name)?;
-        self.git().user(["branch", "--no-track", &b.name, &b.commit]).checked()?;
+        if let Some(message) = self.as_stash(b)? {
+            self.git().quiet(["stash", "store", "--quiet", "--message", &message, &b.commit]).checked()?;
+        } else {
+            self.check_branch_name(&b.name)?;
+            self.git().user(["branch", "--no-track", &b.name, &b.commit]).checked()?;
+        }
         self.git().quiet(["update-ref", "-d", "--", &b.reference]).checked().map(|_| ())
     }
 

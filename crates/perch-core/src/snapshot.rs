@@ -509,7 +509,7 @@ impl Repo {
         Ok(self.git().quiet(["write-tree"]).index(&index).checked()?.text())
     }
 
-    fn commit_tree(&self, tree: &str, parents: &[&str], message: &str) -> Result<String> {
+    pub(crate) fn commit_tree(&self, tree: &str, parents: &[&str], message: &str) -> Result<String> {
         let mut r = self.git().quiet(["commit-tree", tree]);
         for p in parents {
             r = r.args(["-p", p]);

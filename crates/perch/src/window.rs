@@ -179,7 +179,7 @@ pub static COMMANDS: &[Command] = &[
     cmd("view-online", "Show this repo in the browser", &["<Ctrl><Shift>g"], true),
     cmd("continue", "Finish the merge", &[], true),
     cmd("abort", "Stop the merge", &[], true),
-    cmd("stash-all", "Put all changes aside (stash)", &["<Ctrl><Shift>s"], true),
+    cmd("stash", "Put changes aside (stash)", &["<Ctrl><Shift>s"], true),
     cmd("stashes", "Bring back changes that were put aside", &["<Ctrl>h"], true),
     cmd("discard-all", "Discard all changes", &["<Ctrl><Shift>BackSpace"], true),
     cmd("filter", "Filter the list", &["<Ctrl>l", "<Ctrl>f"], true),
@@ -252,7 +252,7 @@ impl App {
             ],
             &[
                 ("Checkpoints and recovery\u{2026}", "win.saved-states"),
-                ("Put all changes aside (stash)", "win.stash-all"),
+                ("Put changes aside (stash)\u{2026}", "win.stash"),
                 ("Discard all changes\u{2026}", "win.discard-all"),
                 ("Remove this repo from the list\u{2026}", "win.forget-repo"),
             ],
@@ -611,7 +611,7 @@ impl App {
             }
             self.action(c.name);
         }
-        for name in ["restore-file", "file-discard", "file-edit", "file-folder", "file-copy-path"] {
+        for name in ["restore-file", "file-discard", "file-aside", "file-edit", "file-folder", "file-copy-path"] {
             self.action(name);
         }
         #[cfg(debug_assertions)]
@@ -695,7 +695,8 @@ impl App {
             "view-online" => self.view_online(),
             "continue" => ui::spawn(app.continue_merge()),
             "abort" => ui::spawn(app.abort_merge()),
-            "stash-all" => ui::spawn(app.stash_all()),
+            "stash" => ui::spawn(app.put_aside()),
+            "file-aside" => ui::spawn(app.put_file_aside()),
             "stashes" => ui::spawn(app.show_stashes()),
             "discard-all" => ui::spawn(app.discard(None)),
             "filter" => {
@@ -742,20 +743,26 @@ impl App {
     }
 
     pub fn file_menu(self: &Rc<Self>, at: &gtk::Widget, place: gdk::Rectangle) {
-        self.menu_with("Discard changes\u{2026}", "win.file-discard", at, place);
+        self.menu_with(
+            &[("Put this file aside", "win.file-aside"), ("Discard changes\u{2026}", "win.file-discard")],
+            at,
+            place,
+        );
     }
 
     pub fn review_menu(self: &Rc<Self>, at: &gtk::Widget, place: gdk::Rectangle) {
-        self.menu_with("Put this file back", "win.restore-file", at, place);
+        self.menu_with(&[("Put this file back", "win.restore-file")], at, place);
     }
 
-    fn menu_with(self: &Rc<Self>, last: &str, action: &str, at: &gtk::Widget, place: gdk::Rectangle) {
+    fn menu_with(self: &Rc<Self>, last: &[(&str, &str)], at: &gtk::Widget, place: gdk::Rectangle) {
         let m = gio::Menu::new();
         m.append(Some("Open in your editor"), Some("win.file-edit"));
         m.append(Some("Show in the file manager"), Some("win.file-folder"));
         m.append(Some("Copy the path"), Some("win.file-copy-path"));
         let danger = gio::Menu::new();
-        danger.append(Some(last), Some(action));
+        for (text, action) in last {
+            danger.append(Some(text), Some(action));
+        }
         m.append_section(None, &danger);
         let p = gtk::PopoverMenu::from_model(Some(&m));
         p.set_parent(at);

@@ -9,4 +9,5 @@ mod hostile;
 mod reading;
 mod review;
 mod snapshot;
+mod stash;
 mod sync;

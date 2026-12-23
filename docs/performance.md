@@ -27,11 +27,11 @@ Measured by hand on 2026-12-23 with the same computer, on Hyprland (Wayland) wit
 | memory with the big repo, after scrolling (PSS) | 96 MB |
 | refresh in the app, 10,000 files | 28 to 37 ms |
 | processor time when idle | 0.0 % |
-| 10,000-line diff, scrolling without a pause | 147 fps, 95% of frames within 3.1 ms |
-| the same side by side | 69 fps, 95% within 11.5 ms |
-| history of 50,000, scrolling without a pause | 76 fps, 95% within 9.8 ms, slowest 20 ms |
+| 10,000-line diff, scrolling without a pause | 148 fps, 95% of frames within 2.9 ms |
+| the same side by side | 145 fps, 95% within 3.6 ms (was 69 fps) |
+| history of 50,000, scrolling without a pause | 146 fps, 95% within 3.7 ms, slowest 9.3 ms (was 76 fps) |
 
-So the diff keeps up with a 144 Hz screen. Side by side and the history do not when you scroll very fast, but they stay above 60 fps.
+So all lists keep up with a 144 Hz screen. Side by side and the history did not at first. GTK worked out the style of every `box` in every recycled row again, because the theme has rules that depend on the neighbours of a `box`. The boxes in our rows now have another name, so the rows share one style.
 
 ## How it stays small
 

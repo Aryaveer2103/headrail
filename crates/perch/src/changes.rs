@@ -26,7 +26,7 @@ enum Choice {
 }
 
 /// A diff and which of its lines are wanted.
-type Lines = (Arc<TextDiff>, Vec<bool>);
+pub type Lines = (Arc<TextDiff>, Vec<bool>);
 
 pub struct Changes {
     pub side: gtk::Box,
@@ -209,6 +209,26 @@ impl Changes {
     /// The file for file actions: the one under the menu, or the selected one.
     pub fn target(&self) -> Option<RepoPath> {
         self.menu_file.take().or_else(|| self.pane.shown())
+    }
+
+    /// Everything that is ticked.
+    pub fn picks(&self, files: &[FileChange]) -> Vec<(FileChange, Option<Lines>)> {
+        let m = self.choices.borrow();
+        files
+            .iter()
+            .filter(|f| can_commit(f))
+            .filter_map(|f| match m.get(&f.path) {
+                None => Some((f.clone(), None)),
+                Some(Choice::None) => None,
+                Some(Choice::Lines(d, on)) => Some((f.clone(), Some((d.clone(), on.clone())))),
+            })
+            .collect()
+    }
+
+    /// The chosen lines are used up. Those that stayed out are still wanted
+    /// later: tick them again.
+    pub fn forget_lines(&self) {
+        self.choices.borrow_mut().retain(|_, x| matches!(x, Choice::None));
     }
 
     fn tick(&self, p: &RepoPath) -> Tick {
@@ -610,18 +630,7 @@ impl App {
         if s.facts.borrow().no_identity && !dialogs::identity(&self).await {
             return;
         }
-        let picks: Vec<(FileChange, Option<Lines>)> = {
-            let m = c.choices.borrow();
-            s.files()
-                .iter()
-                .filter(|f| can_commit(f))
-                .filter_map(|f| match m.get(&f.path) {
-                    None => Some((f.clone(), None)),
-                    Some(Choice::None) => None,
-                    Some(Choice::Lines(d, on)) => Some((f.clone(), Some((d.clone(), on.clone())))),
-                })
-                .collect()
-        };
+        let picks = c.picks(&s.files());
         let text = c.text();
         let r = self
             .act("Making the commit", move |repo, cache, cancel, on_line| {
@@ -636,8 +645,7 @@ impl App {
             Ok(_) => {
                 c.set_text("");
                 c.amend.set_active(false);
-                // Lines that stayed out are still wanted later: tick them again.
-                c.choices.borrow_mut().retain(|_, x| matches!(x, Choice::None));
+                c.forget_lines();
                 self.toast(if amend { "The last commit was changed" } else { "Committed" });
             }
             Err(e) if e.kind == Kind::IdentityMissing => {

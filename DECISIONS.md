@@ -47,3 +47,6 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: Our own Markdown reader (perch-core/src/markdown.rs) and no library, because a label needs Pango markup and pictures must never be loaded. Links that are not web pages stay plain text.
 - 2026-12-23: A new repo on GitHub is private unless the user switches that off. Creating one cannot be cancelled halfway, because then nobody would know whether it exists.
 - 2026-12-23: Boxes inside list rows use `ui::cell`, never `gtk::Box::new`. The reason is written there. perf cannot run here without changing a system setting, so the cause was found with a small sampler and a debugger breakpoint.
+- 2026-12-23: Bringing a stash back is our own three-way merge (git merge-tree) into the working files, not `git stash pop`. Pop refuses as soon as a file has other changes, and that is normal after putting only some lines aside. Either everything fits or nothing changes. Only if no changed file is in the way may git leave conflicts to settle.
+- 2026-12-23: Single lines of a new file cannot be put aside, only the whole file. A stash has no place for half of a new file.
+- 2026-12-23: Helper commits made by Perch (stash, checkpoints) carry the name "Perch", so they work before git knows the user's name.

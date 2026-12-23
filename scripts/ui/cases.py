@@ -359,9 +359,60 @@ def test_switch_with_changes():
         assert (r / "public/style.css").read_bytes() != css and not (r / "src/coupon.ts").exists()
         d.do("stashes")
         d.see("Changes on gift-cards")
-        d.press("Bring them back")
+        d.press("Bring back", exact=True)
         d.see("Your changes are back")
         assert (r / "public/style.css").read_bytes() == css and (r / "src/coupon.ts").exists()
+
+
+def test_put_aside_and_bring_back():
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.edit(r)
+        read = lambda: {p: (r / p).read_bytes() if (r / p).exists() else None for p in ("public/style.css", "src/cart.ts", "src/coupon.ts")}
+        before = read()
+        d.start(r, wait="style.css")
+        # Only what is ticked, with a name.
+        d.click("coupon.ts")
+        d.key("space")
+        d.see("Commit 2 files")
+        d.do("stash")
+        d.see("Only what is ticked")
+        d.shot("put-aside")
+        d.type("Nicer cart")
+        d.press("Put aside", exact=True)
+        d.see("Put aside: 1 set of changes")
+        assert read()["src/coupon.ts"] == before["src/coupon.ts"] and read()["src/cart.ts"] != before["src/cart.ts"]
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "Add coupons", cwd=r)
+        d.git("switch", "-qc", "other", cwd=r)
+        d.see("Everything is committed")
+        # Look first. Nothing changes.
+        d.do("stashes")
+        d.see("Nicer cart")
+        d.see("Put aside on main")
+        d.click("cart.ts")
+        d.shot("stash-inside")
+        d.press("Bring back, keep a copy")
+        d.see("Your changes are back")
+        assert read() == before
+        d.see("Put aside: 1 set of changes")
+        d.press("Undo", exact=True)
+        d.see("Everything is as it was before")
+        d.see("Everything is committed")
+        d.do("stashes")
+        d.see("Nicer cart")
+        d.press("Bring back", exact=True)
+        d.see("Your changes are back")
+        d.gone("Put aside: 1 set of changes")
+        assert read() == before
+        # One file from its menu, and at once back again.
+        d.click("cart.ts", button=3)
+        d.click("Put this file aside")
+        d.see("Put aside: 1 set of changes")
+        assert read()["src/cart.ts"] != before["src/cart.ts"]
+        d.press("Undo", exact=True)
+        d.see("Your changes are back")
+        assert read() == before
 
 
 def test_review_an_agent():

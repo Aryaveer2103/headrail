@@ -85,7 +85,7 @@ fn switching_brings_changes_or_stashes_them() {
     let r = t.repo();
     let s = r.stashes().unwrap();
     assert_eq!(s[0].title, "Changes on other");
-    r.pop_stash(&s[0], &t.cache, &Cancel::new()).unwrap();
+    r.bring_back(&s[0], false, &t.cache, &Cancel::new()).unwrap();
     assert_eq!(t.everything(), before);
     assert!(r.stashes().unwrap().is_empty());
 }

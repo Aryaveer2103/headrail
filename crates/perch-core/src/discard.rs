@@ -6,7 +6,7 @@ use crate::files::{self, Replacement};
 use crate::git::Cancel;
 use crate::path::{RepoPath, nul_list};
 use crate::repo::Repo;
-use crate::snapshot::{IdCache, Point, crash_point};
+use crate::snapshot::{IdCache, Point, Scan, crash_point};
 use crate::status::{Change, FileChange};
 use std::io::Read;
 
@@ -39,6 +39,12 @@ impl Repo {
         };
         self.expect_old_versions(chosen)?;
         let (point, scan) = self.save_recovery(&title, &all, cache, cancel)?;
+        self.discard_scanned(chosen, &scan)?;
+        Ok(point)
+    }
+
+    /// The part after the recovery point. `scan` is what that point holds.
+    pub(crate) fn discard_scanned(&self, chosen: &[FileChange], scan: &Scan) -> Result<()> {
         let (new, old): (Vec<_>, Vec<_>) = chosen.iter().partition(|f| f.head_mode == 0);
         for f in &new {
             files::remove(self.root(), &f.path, scan.stats.get(&f.path))?;
@@ -65,12 +71,12 @@ impl Repo {
                 .stdin(nul_list(old.iter().map(|f| &f.path)))
                 .checked()?;
         }
-        Ok(point)
+        Ok(())
     }
 
     /// `git restore` deletes a file before it finds out that the old version is
     /// missing, for example after a disk error. So look first.
-    fn expect_old_versions(&self, chosen: &[FileChange]) -> Result<()> {
+    pub(crate) fn expect_old_versions(&self, chosen: &[FileChange]) -> Result<()> {
         let old: Vec<&FileChange> = chosen.iter().filter(|f| f.head_mode != 0).collect();
         if old.is_empty() {
             return Ok(());
@@ -108,6 +114,17 @@ impl Repo {
         }
         let title = format!("Before discarding lines in {}", f.path.file_name());
         let (point, scan) = self.save_recovery(&title, std::slice::from_ref(&f.path), cache, cancel)?;
+        self.discard_lines_scanned(f, d, chosen, &scan)?;
+        Ok(point)
+    }
+
+    pub(crate) fn discard_lines_scanned(
+        &self,
+        f: &FileChange,
+        d: &TextDiff,
+        chosen: impl Fn(usize) -> bool,
+        scan: &Scan,
+    ) -> Result<()> {
         let stat =
             *scan.stats.get(&f.path).filter(|s| s.is_file()).ok_or_else(|| {
                 Error::new(Kind::ChangedMeanwhile, "The file is no longer there, so nothing was done.")
@@ -120,6 +137,7 @@ impl Repo {
         let mut r = Replacement::new(self.root(), &f.path, stat.git_mode())?;
         r.write(&result)?;
         r.finish(Some(&stat))?;
-        Ok(point)
+        crash_point();
+        Ok(())
     }
 }
