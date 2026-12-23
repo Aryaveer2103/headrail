@@ -89,7 +89,8 @@ listview.diff > row:focus-visible { outline: 1px solid var(--accent-bg-color); o
 .big-choice { padding: 14px 18px; }
 statuspage.compact > scrolledwindow > viewport > box { padding: 14px; }
 statuspage.compact .title { font-size: 1.1em; }
-.drop-here { box-shadow: inset 0 0 0 3px var(--accent-bg-color); }
+/* An outline is drawn on top of what is inside. */
+.drop-here { outline: 3px solid var(--accent-bg-color); outline-offset: -3px; }
 
 /* The window gets this class while the dark style is on. */
 .dark { --accent-color: #63d2c4; }

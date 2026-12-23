@@ -119,6 +119,13 @@ pub fn clock(seconds: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The content of the window covers a shadow, but not an outline.
+    #[test]
+    fn the_mark_for_dropping_a_folder_is_on_top() {
+        let rule = include_str!("style.css").split(".drop-here").nth(1).unwrap();
+        assert!(rule.split('}').next().unwrap().contains("outline:"));
+    }
+
     /// A path in the build script made the build fail after the folder was moved.
     #[test]
     fn the_build_script_knows_no_fixed_path() {
