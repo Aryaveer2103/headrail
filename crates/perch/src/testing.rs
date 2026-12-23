@@ -11,8 +11,36 @@ pub fn write_places(window: &adw::ApplicationWindow) {
     };
     let mut out = String::new();
     walk(window.upcast_ref(), (0.0, 0.0), &mut out);
+    let fonts = gtk::Settings::for_display(&gtk::prelude::WidgetExt::display(window));
+    let plain = fonts.gtk_font_rendering() == gtk::FontRendering::Manual && fonts.gtk_xft_hinting() == 0;
+    let _ = writeln!(out, "Letters\t0\t0\t1\t1\t1\t{}", if plain { "not hinted" } else { "hinted" });
+    // How small the window can get before something is cut off.
+    if let Some(c) = window.content() {
+        let _ = writeln!(
+            out,
+            "Smallest\t0\t0\t{}\t{}\t1\tsmallest size",
+            c.measure(gtk::Orientation::Horizontal, -1).0,
+            c.measure(gtk::Orientation::Vertical, c.width()).0
+        );
+        if std::env::var_os("PERCH_TEST_WIDTHS").is_some() {
+            widths(&c, 0);
+        }
+    }
     let temp = std::path::Path::new(&file).with_extension("new");
     let _ = std::fs::write(&temp, out).and_then(|()| std::fs::rename(&temp, &file));
+}
+
+/// Shows who asks for the space.
+fn widths(w: &gtk::Widget, depth: usize) {
+    let min = w.measure(gtk::Orientation::Horizontal, -1).0;
+    if min >= 100 {
+        eprintln!("width {}{} {min} {:?}", "  ".repeat(depth), w.type_().name(), w.css_classes());
+    }
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        widths(&x, depth + 1);
+        c = x.next_sibling();
+    }
 }
 
 fn walk(w: &gtk::Widget, origin: (f64, f64), out: &mut String) {

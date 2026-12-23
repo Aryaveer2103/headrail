@@ -23,7 +23,9 @@ use std::sync::{Arc, Mutex};
 pub struct Review {
     pub side: gtk::Box,
     pub pane: DiffPane,
+    edit: gtk::Button,
     put_back_label: gtk::Label,
+    buttons: gtk::Box,
     pub list: FileList,
     base_button: gtk::MenuButton,
     base_label: gtk::Label,
@@ -37,6 +39,7 @@ pub struct Review {
     stack: gtk::Stack,
     empty: adw::StatusPage,
     mark: gtk::ToggleButton,
+    narrow: Cell<bool>,
     /// What we compare with. `None` is the last commit.
     base: RefCell<Option<Point>>,
     points: RefCell<Vec<Point>>,
@@ -136,7 +139,9 @@ impl Review {
         Self {
             side,
             pane,
+            edit,
             put_back_label,
+            buttons,
             list,
             base_button,
             base_label,
@@ -150,6 +155,7 @@ impl Review {
             stack,
             empty,
             mark,
+            narrow: Cell::new(false),
             base: RefCell::default(),
             points: RefCell::default(),
             files: RefCell::default(),
@@ -166,6 +172,23 @@ impl Review {
 
     pub fn make_narrow(&self, b: &adw::Breakpoint) {
         b.add_setter(&self.put_back_label, "visible", Some(&false.to_value()));
+        // It is also in the menu of each file.
+        b.add_setter(&self.edit, "visible", Some(&false.to_value()));
+        b.add_setter(&self.buttons, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
+    }
+
+    pub fn set_narrow(&self, narrow: bool) {
+        self.narrow.set(narrow);
+        self.label_mark();
+    }
+
+    /// The tooltip still says all of it where only one word fits.
+    fn label_mark(&self) {
+        self.mark.set_label(match (self.mark.is_active(), self.narrow.get()) {
+            (true, _) => "\u{2713} Reviewed",
+            (false, false) => "Mark as reviewed",
+            (false, true) => "Reviewed",
+        });
     }
 
     pub fn reset(&self) {
@@ -610,7 +633,7 @@ impl App {
         let all = !shown.is_empty() && v.progress_of(&p, &shown) == Progress::All;
         v.updating.set(true);
         v.mark.set_active(all);
-        v.mark.set_label(if all { "\u{2713} Reviewed" } else { "Mark as reviewed" });
+        v.label_mark();
         v.mark.set_tooltip_text(Some(if all {
             "Click to look at it again later"
         } else {

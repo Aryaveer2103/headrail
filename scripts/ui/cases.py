@@ -393,6 +393,75 @@ def test_review_an_agent():
         d.see("1 of 4 reviewed")
 
 
+def test_very_narrow_window():
+    """480 is the smallest width that the window asks for, so all must fit into it."""
+    with Desk(size=(480, 640)) as d:
+        r = demo.shop(d)
+        for step in [s for _, s in demo.agent_steps(r)]:
+            step()
+        d.start(r, wait="cart.ts")
+        for view in ("show-review", "show-history", "show-changes"):
+            d.do(view, pause=0.6)
+            least = next(p[3:5] for p in d.places() if p[0] == "Smallest")
+            assert least[0] <= 480 and least[1] <= 480, f"{view} needs {least}"
+        # A message stays on the right side and does not cover the commit button.
+        d.do("discard-all")
+        d.press("Discard", exact=True)
+        d.see("Changes discarded")
+        time.sleep(0.6)
+        x, _, w, _ = d.spot("Commit to main", exact=True)
+        for text in ("Changes discarded", "Undo"):
+            tx, _, tw, _ = d.spot(text, "Label", exact=True)
+            assert tx > x + w and tx + tw <= 480, (text, tx, tw, x, w)
+        d.click("Undo", "Label", exact=True)
+        d.see("Restored")
+
+
+def test_scrolled_text_is_not_covered():
+    """GTK marks a scrolled list with the class "top", which once was ours too."""
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.write(r, "long.txt", "".join(f"line {i}\n" for i in range(200)))
+        d.start(r, wait="long.txt")
+        d.click("long.txt")
+        d.see("Added line 1")
+        d.x.scroll(800, 500, 10)
+        time.sleep(0.8)
+        x, y, w, h = next(p[1:5] for p in d.places() if p[0] == "GtkListView" and p[1] > 300)
+        f = d.shot("scrolled")
+        # Every row has a number, so there are letters right below the header.
+        n = subprocess.run(["magick", str(f), "-crop", f"200x40+{x + 20}+{y}", "-format", "%k", "info:"], capture_output=True, text=True, check=True).stdout
+        assert int(n) > 8, "something covers the first lines"
+
+
+def test_undo_keeps_what_was_typed():
+    with Desk() as d:
+        r = demo.shop(d, server=False)
+        d.start(r, wait="No changes")
+        d.do("commit-message")
+        d.type("my new idea")
+        d.press("Undo commit")
+        d.see("The commit was taken back")
+        assert d.text_of("Summary of the commit") == "my new idea"
+        assert "Explain how to run it" in d.text_of("More details, optional")
+
+
+def letters(scale):
+    with Desk(size=(1180 * scale, 760 * scale), scale=scale) as d:
+        d.start(demo.shop(d), wait="No changes")
+        return next(p[6] for p in d.places() if p[0] == "Letters")
+
+
+def test_letters_are_whole_on_a_scaled_screen():
+    """With OpenGL, GTK cuts off the top of hinted letters there. Not every test
+    machine has OpenGL, so look at the setting that prevents it."""
+    assert letters(2) == "not hinted"
+
+
+def test_letters_follow_the_desktop_without_scaling():
+    assert letters(1) == "hinted"
+
+
 def test_no_specks_of_old_text():
     """On screens with double resolution, parts of old numbers once stayed visible."""
     with Desk(size=(2560, 1296), scale=2) as d:

@@ -4,6 +4,7 @@ use crate::branches::BranchPicker;
 use crate::changes::{self, Changes};
 use crate::dialogs::{self, Tone, short};
 use crate::history_view::History;
+use crate::messages::{Messages, Then};
 use crate::picker::{Item, Picker};
 use crate::review_view::Review;
 use crate::settings::{Settings, Theme};
@@ -102,8 +103,10 @@ pub struct App {
     pub window: adw::ApplicationWindow,
     pub settings: RefCell<Settings>,
     session: RefCell<Option<Rc<Session>>>,
-    toasts: adw::ToastOverlay,
-    last_toast: RefCell<Option<adw::Toast>>,
+    /// Around everything. Only for messages while no repo is open.
+    messages: Rc<Messages>,
+    /// Around the right side, so that messages never cover the commit button.
+    repo_messages: Rc<Messages>,
     pages: gtk::Stack,
     problem: adw::StatusPage,
     problem_buttons: gtk::Box,
@@ -206,7 +209,7 @@ impl App {
             .default_height(settings.height)
             .maximized(settings.maximized)
             .width_request(480)
-            .height_request(400)
+            .height_request(480)
             .build();
 
         let repo_button = TopButton::new("Current repo", "folder-symbolic");
@@ -235,7 +238,7 @@ impl App {
         top.set_homogeneous(false);
         // Like a header bar, but the buttons may use all the space.
         let bar = ui::row(0);
-        bar.add_css_class("top");
+        bar.add_css_class("perch-top");
         bar.append(&gtk::WindowControls::new(gtk::PackType::Start));
         bar.append(&top);
         let menu = gio::Menu::new();
@@ -289,7 +292,7 @@ impl App {
         let history = History::new();
         sides.add_named(&history.side, Some("history"));
         views.add_named(&history.main, Some("history"));
-        let tabs_box = ui::row(4);
+        let tabs_box = ui::row(2);
 
         tabs_box.add_css_class("side-tabs");
         let side = ui::column(0);
@@ -297,12 +300,13 @@ impl App {
         side.append(&tabs_box);
         side.append(&sides);
         sides.set_vexpand(true);
-        side.set_width_request(250);
+        side.set_width_request(245);
         views.add_css_class("main");
-        views.set_width_request(220);
+        views.set_width_request(215);
+        let repo_messages = Messages::around(&views);
         let paned = gtk::Paned::builder()
             .start_child(&side)
-            .end_child(&views)
+            .end_child(&repo_messages.root)
             .position(settings.sidebar)
             .resize_start_child(false)
             .shrink_start_child(false)
@@ -336,16 +340,15 @@ impl App {
         content.add_top_bar(&handle);
         content.add_top_bar(&busy.bar);
         content.set_content(Some(&pages));
-        let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&content));
-        window.set_content(Some(&toasts));
+        let messages = Messages::around(&content);
+        window.set_content(Some(&messages.root));
 
         let app = Rc::new(Self {
             window,
             settings: RefCell::new(settings),
             session: RefCell::new(None),
-            toasts,
-            last_toast: RefCell::new(None),
+            messages,
+            repo_messages,
             pages,
             problem,
             problem_buttons,
@@ -387,6 +390,7 @@ impl App {
         app.apply_look();
         app.add_actions();
         app.show_view("changes");
+        ui::keep_letters_whole(&app.window);
         timing::begin(started);
         timing::after_frame(&app.window, "first-frame", started);
         timing::watch_frames(&app);
@@ -406,17 +410,26 @@ impl App {
         }
         self.history.make_narrow(&b);
         self.review.make_narrow(&b);
+        self.repo_messages.make_narrow(&b);
         b.connect_apply(glib::clone!(
             #[weak]
             paned,
-            move |_| paned.set_position(paned.position().min(260))
+            #[weak(rename_to = app)]
+            self,
+            move |_| {
+                paned.set_position(paned.position().min(260));
+                app.review.set_narrow(true);
+            }
         ));
         b.connect_unapply(glib::clone!(
             #[weak]
             paned,
             #[weak(rename_to = app)]
             self,
-            move |_| paned.set_position(app.settings.borrow().sidebar)
+            move |_| {
+                paned.set_position(app.settings.borrow().sidebar);
+                app.review.set_narrow(false);
+            }
         ));
         self.window.add_breakpoint(b);
     }
@@ -424,7 +437,8 @@ impl App {
     fn add_tabs(self: &Rc<Self>, to: &gtk::Box, names: &[(&'static str, &str)]) {
         let mut all: Vec<(&'static str, gtk::ToggleButton)> = Vec::new();
         for (name, title) in names {
-            let b = gtk::ToggleButton::builder().label(*title).css_classes(["flat"]).hexpand(true).build();
+            let b =
+                gtk::ToggleButton::builder().label(*title).can_shrink(true).css_classes(["flat"]).hexpand(true).build();
             if let Some((_, first)) = all.first() {
                 b.set_group(Some(first));
             }
@@ -556,12 +570,12 @@ impl App {
                 true
             }
         ));
-        let w = self.toasts.clone();
+        let w = self.messages.root.clone();
         drop.connect_enter(move |_, _, _| {
             w.add_css_class("drop-here");
             gdk::DragAction::COPY
         });
-        let w = self.toasts.clone();
+        let w = self.messages.root.clone();
         drop.connect_leave(move |_| w.remove_css_class("drop-here"));
         self.window.add_controller(drop);
     }
@@ -757,54 +771,38 @@ impl App {
     // ------------------------------------------------------------- messages
 
     pub fn toast(&self, text: &str) {
-        self.show_toast(adw::Toast::builder().title(glib::markup_escape_text(text)).timeout(4).build());
+        self.show_message(text, None);
     }
 
     /// A new message replaces the old one. If they queued up, an "Undo" could
     /// belong to something older than what the user just did.
-    fn show_toast(&self, t: adw::Toast) {
-        if let Some(old) = self.last_toast.replace(Some(t.clone())) {
-            old.dismiss();
-        }
-        self.toasts.add_toast(t);
+    fn show_message(&self, text: &str, button: Option<(&str, Then)>) {
+        self.hide_message();
+        let repo = self.pages.visible_child_name().as_deref() == Some("repo");
+        if repo { &self.repo_messages } else { &self.messages }.show(text, button);
+    }
+
+    /// Removes the last message, because its "Undo" is about an earlier step.
+    fn hide_message(&self) {
+        self.messages.hide();
+        self.repo_messages.hide();
     }
 
     /// A message with a button that brings everything back.
     pub fn toast_undo(self: &Rc<Self>, text: &str, point: Point) {
-        let t = adw::Toast::builder().title(glib::markup_escape_text(text)).button_label("Undo").timeout(12).build();
-        t.connect_button_clicked(glib::clone!(
+        let undo = glib::clone!(
             #[weak(rename_to = app)]
             self,
-            move |t| {
-                // A message can be clicked while it fades away.
-                if app.last_toast.borrow().as_ref() == Some(t) {
-                    let point = point.clone();
-                    ui::spawn(async move { app.restore(point, None).await });
-                }
+            move || {
+                let point = point.clone();
+                ui::spawn(async move { app.restore(point, None).await });
             }
-        ));
-        self.show_toast(t);
+        );
+        self.show_message(text, Some(("Undo", Box::new(undo))));
     }
 
-    /// Removes the last message, because its "Undo" is about an earlier step.
-    fn hide_toast(&self) {
-        if let Some(old) = self.last_toast.take() {
-            old.dismiss();
-        }
-    }
-
-    pub fn toast_action(self: &Rc<Self>, text: &str, button: &str, then: impl Fn() + 'static) {
-        let t = adw::Toast::builder().title(glib::markup_escape_text(text)).button_label(button).timeout(12).build();
-        t.connect_button_clicked(glib::clone!(
-            #[weak(rename_to = app)]
-            self,
-            move |t| {
-                if app.last_toast.borrow().as_ref() == Some(t) {
-                    then();
-                }
-            }
-        ));
-        self.show_toast(t);
+    pub fn toast_action(&self, text: &str, button: &str, then: impl Fn() + 'static) {
+        self.show_message(text, Some((button, Box::new(then))));
     }
 
     /// Puts files back to how they were at a checkpoint or recovery point.
@@ -1260,7 +1258,7 @@ impl App {
     }
 
     pub fn start_work(self: &Rc<Self>, title: &str, cancel: &Cancel) {
-        self.hide_toast();
+        self.hide_message();
         self.working.replace(Some(cancel.clone()));
         self.busy.label.set_text(&format!("{title}\u{2026}"));
         self.busy.progress.set_fraction(0.0);

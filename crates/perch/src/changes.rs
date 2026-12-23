@@ -96,7 +96,9 @@ impl Changes {
         let over = gtk::Overlay::builder().child(&scroll).css_classes(["message-frame"]).build();
         over.add_overlay(&hint);
         message.buffer().connect_changed(move |b| hint.set_visible(b.char_count() == 0));
-        let amend = gtk::CheckButton::builder().label("Change the last commit (amend)").build();
+        // Breaks into two lines, because the sidebar can get small.
+        let amend = gtk::CheckButton::builder().child(&ui::text("Change the last commit (amend)", &[])).build();
+        amend.update_property(&[gtk::accessible::Property::Label("Change the last commit (amend)")]);
         let commit = gtk::Button::builder().css_classes(["suggested-action"]).label("Commit").build();
         let form = ui::column(8);
         form.add_css_class("commit-box");
@@ -655,7 +657,10 @@ impl App {
         }
         match self.act("Taking the commit back", |r, cache, cancel, _| r.undo_last_commit(cache, cancel)).await {
             Ok((message, _)) => {
-                self.changes.set_text(&message);
+                // Something that was typed already must not get lost.
+                let typed = self.changes.text();
+                let both = if typed.is_empty() { message } else { format!("{typed}\n\n{message}") };
+                self.changes.set_text(&both);
                 self.show_view("changes");
                 self.toast("The commit was taken back. Its changes are here again.");
             }

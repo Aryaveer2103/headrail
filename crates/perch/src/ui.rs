@@ -41,6 +41,27 @@ pub fn text(text: &str, classes: &[&str]) -> gtk::Label {
         .build()
 }
 
+/// On a scaled screen GTK draws hinted letters without their top row of pixels
+/// (seen with GTK 4.24 at 1.5, not when it draws with cairo). Hinting has no use
+/// there, so turn it off. In its automatic mode GTK does not ask for our wish.
+pub fn keep_letters_whole(window: &adw::ApplicationWindow) {
+    window.connect_realize(|w| {
+        let Some(surface) = w.surface() else { return };
+        let set = |s: &gtk::gdk::Surface| {
+            let settings = gtk::Settings::for_display(&s.display());
+            if s.scale() == 1.0 {
+                settings.reset_property("gtk-font-rendering");
+                settings.reset_property("gtk-xft-hinting");
+            } else {
+                settings.set_gtk_font_rendering(gtk::FontRendering::Manual);
+                settings.set_gtk_xft_hinting(0);
+            }
+        };
+        set(&surface);
+        surface.connect_scale_notify(set);
+    });
+}
+
 pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
     let b = gtk::Button::builder()
         .icon_name(icon)
@@ -98,6 +119,30 @@ pub fn clock(seconds: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A path in the build script made the build fail after the folder was moved.
+    #[test]
+    fn the_build_script_knows_no_fixed_path() {
+        assert!(!include_str!("../build.rs").contains("env!(\"CARGO_MANIFEST_DIR"));
+    }
+
+    /// GTK puts these on parts of its own widgets. A rule for them once laid an
+    /// empty bar over the first lines of every scrolled list.
+    #[test]
+    fn styles_leave_the_classes_of_gtk_alone() {
+        let css = include_str!("style.css");
+        for theirs in
+            ["top", "bottom", "left", "right", "start", "end", "horizontal", "vertical", "top-bar", "bottom-bar"]
+        {
+            for rule in css.split('}').filter_map(|r| r.split('{').next()) {
+                let rule = rule.rsplit("*/").next().unwrap_or(rule);
+                let used = rule
+                    .split([' ', ',', '>', ':', '\n'])
+                    .any(|part| part.split('.').skip(1).any(|class| class == theirs));
+                assert!(!used, "a rule uses .{theirs}: {rule}");
+            }
+        }
+    }
+
     #[test]
     fn times_in_words() {
         let t = |d: i64| super::ago_at(1_000_000_000 - d, 1_000_000_000);

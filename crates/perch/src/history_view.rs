@@ -31,6 +31,8 @@ pub struct History {
     pub main: gtk::Box,
     pub pane: DiffPane,
     pub search: gtk::SearchEntry,
+    line: gtk::Box,
+    menu: gtk::MenuButton,
     paned: gtk::Paned,
     files: FileList,
     store: gio::ListStore,
@@ -150,6 +152,8 @@ impl History {
 
         let subject = ui::text("", &["title-4"]);
         subject.set_selectable(true);
+        subject.set_lines(4);
+        subject.set_ellipsize(gtk::pango::EllipsizeMode::End);
         subject.set_hexpand(true);
         let body = ui::text("", &[]);
         body.set_selectable(true);
@@ -219,7 +223,8 @@ impl History {
             pane,
             search,
             paned,
-
+            line,
+            menu,
             files,
             store,
             selection,
@@ -251,6 +256,10 @@ impl History {
     pub fn make_narrow(&self, b: &adw::Breakpoint) {
         b.add_setter(&self.paned, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
         b.add_setter(&self.paned, "position", Some(&150.to_value()));
+        b.add_setter(&self.line, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
+        b.add_setter(&self.line, "spacing", Some(&6.to_value()));
+        b.add_setter(&self.menu, "halign", Some(&gtk::Align::Start.to_value()));
+        b.add_setter(&self.body_scroll, "max-content-height", Some(&70.to_value()));
     }
 
     pub fn reset(&self) {

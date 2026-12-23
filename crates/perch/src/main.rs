@@ -10,6 +10,7 @@ mod file_list;
 mod github_view;
 mod highlight;
 mod history_view;
+mod messages;
 mod picker;
 mod review_view;
 mod settings;
