@@ -58,3 +58,6 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: The hook runs before the agent goes on, not in the background, or the agent could change files first. Perch gives up after 5 seconds, and Review says that a checkpoint is missing.
 - 2026-12-23: The prompt that the agent sends is thrown away unread. A test searches the whole home folder and all git objects for it.
 - 2026-12-23: Claude Code's local settings file must be ignored by git. Perch offers a line for .gitignore, as it never edits files inside .git.
+- 2026-12-23: Cleaning up commits does not use `git rebase`. New commits are built on the side with merge-tree and commit-tree, the final files are compared, and one update-ref moves the branch. So there is no half-done state, and the working files are never touched.
+- 2026-12-23: Cleaning up covers only commits that are on no server, have no tag and are no merge, and that sit on top of the branch. There is no "do it anyway".
+- 2026-12-23: Dropping one commit onto another always shows the combined message first, because a slip of the mouse should not combine anything. Moving asks nothing, as it has Undo.

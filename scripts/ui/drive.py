@@ -261,6 +261,16 @@ class Desk:
         self.x.click((x + (w // 2 if dx is None else dx)) * self.scale, (y + h // 2) * self.scale, button)
         time.sleep(0.25)
 
+    def drag(self, text, onto, at=0.5, shot=None):
+        """Drags the row with one text onto the row with another. `at` is the
+        height in that row: 0 is its top edge, 1 its bottom edge."""
+        x, y, w, h = self.spot(text, exact=True)
+        _, y2, _, h2 = self.spot(onto, exact=True)
+        # The rows are two lines high, and the text is the upper one.
+        top, high = y2 - 1, h2 * 2 + 2
+        self.x.drag(x + 20, y + h // 2, x + 24, round(top + high * at), lambda: shot and self.shot(shot))
+        time.sleep(0.3)
+
     def press(self, node, **k):
         """Uses the control the way a screen reader does."""
         if isinstance(node, str):
@@ -281,7 +291,7 @@ class Desk:
 class X:
     """Just enough of Xlib and XTest to click and type."""
 
-    NAMES = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9, "enter": 0xFF0D, "esc": 0xFF1B, "tab": 0xFF09, "space": 0x20, "up": 0xFF52, "down": 0xFF54, "left": 0xFF51, "right": 0xFF53, "pagedown": 0xFF56, "pageup": 0xFF55, "home": 0xFF50, "end": 0xFF57, "backspace": 0xFF08, "delete": 0xFFFF, "f5": 0xFFC2, "f1": 0xFFBE, "menu": 0xFF67}
+    NAMES = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9, "enter": 0xFF0D, "esc": 0xFF1B, "tab": 0xFF09, "space": 0x20, "up": 0xFF52, "down": 0xFF54, "left": 0xFF51, "right": 0xFF53, "pagedown": 0xFF56, "pageup": 0xFF55, "home": 0xFF50, "end": 0xFF57, "backspace": 0xFF08, "delete": 0xFFFF, "f5": 0xFFC2, "f2": 0xFFBF, "f1": 0xFFBE, "menu": 0xFF67}
 
     def __init__(self, display):
         self.l = ctypes.CDLL("libX11.so.6")
@@ -303,6 +313,18 @@ class X:
         self.l.XKeycodeToKeysym.restype = ctypes.c_ulong
         self.l.XKeycodeToKeysym.argtypes = [p, ctypes.c_ubyte, i]
         self.l.XGetGeometry.argtypes = [p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(i), ctypes.POINTER(i), ctypes.POINTER(u), ctypes.POINTER(u), ctypes.POINTER(u), ctypes.POINTER(u)]
+
+    def drag(self, x1, y1, x2, y2, before_drop):
+        move = lambda x, y: (self.t.XTestFakeMotionEvent(self.d, -1, x, y, 0), self.l.XSync(self.d, 0), time.sleep(0.02))
+        move(x1, y1)
+        self.t.XTestFakeButtonEvent(self.d, 1, 1, 0)
+        for i in range(1, 16):
+            move(x1 + (x2 - x1) * i // 15, y1 + (y2 - y1) * i // 15)
+        move(x2 + 1, y2)
+        time.sleep(0.3)
+        before_drop()
+        self.t.XTestFakeButtonEvent(self.d, 1, 0, 0)
+        self.l.XSync(self.d, 0)
 
     def arrow(self, size):
         """Gives the bare display a normal pointer instead of a small cross."""

@@ -389,13 +389,12 @@ impl Row {
                 LineKind::Context => format!("Line {}", l.new),
             };
             let tick = match (v.purpose.get(), l.kind) {
-                (Purpose::Commit, LineKind::Add | LineKind::Delete) => {
-                    if v.is_on(i as usize) {
-                        ", in the commit"
-                    } else {
-                        ", not in the commit"
-                    }
-                }
+                (Purpose::Commit, LineKind::Add | LineKind::Delete) => match (v.is_on(i as usize), v.splitting.get()) {
+                    (true, false) => ", in the commit",
+                    (false, false) => ", not in the commit",
+                    (true, true) => ", in the first commit",
+                    (false, true) => ", in the second commit",
+                },
                 _ => "",
             };
             format!("{what}{tick}: {}", s.text(i as usize))
@@ -532,6 +531,8 @@ pub struct Inner {
     shown: RefCell<Option<Shown>>,
     name: RefCell<String>,
     purpose: Cell<Purpose>,
+    /// The ticks choose between two commits.
+    splitting: Cell<bool>,
     split: Cell<bool>,
     other_colors: Cell<bool>,
     /// Which changed lines are in the commit. Empty means all of them.
@@ -821,6 +822,7 @@ impl DiffView {
             shown: RefCell::new(None),
             name: RefCell::default(),
             purpose: Cell::new(Purpose::Read),
+            splitting: Cell::new(false),
             split: Cell::new(false),
             other_colors: Cell::new(false),
             on: RefCell::default(),
@@ -897,6 +899,9 @@ impl DiffView {
 
     pub fn set_purpose(&self, p: Purpose) {
         self.purpose.set(p);
+    }
+    pub fn set_splitting(&self) {
+        self.splitting.set(true);
     }
     pub fn set_other_colors(&self, on: bool) {
         self.other_colors.set(on);

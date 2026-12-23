@@ -9,6 +9,7 @@ mod github;
 mod hostile;
 mod reading;
 mod review;
+mod rewrite;
 mod snapshot;
 mod stash;
 mod sync;

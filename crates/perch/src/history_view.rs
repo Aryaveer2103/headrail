@@ -51,6 +51,10 @@ pub struct History {
     /// The branch on show, if it is not the current one.
     other: RefCell<Option<String>>,
     commit: RefCell<Option<Commit>>,
+    /// The commits that may be cleaned up, newest first.
+    pub own: RefCell<Vec<String>>,
+    /// The commit to choose when the list was read again.
+    next: RefCell<Option<String>>,
     commit_files: RefCell<Vec<CommitFile>>,
     /// What the list was made from, to skip needless work.
     made_from: RefCell<String>,
@@ -66,9 +70,10 @@ fn get(o: &glib::Object) -> Option<std::cell::Ref<'_, Row>> {
     o.downcast_ref::<glib::BoxedAnyObject>().map(glib::BoxedAnyObject::borrow)
 }
 
-fn factory() -> gtk::SignalListItemFactory {
+fn factory(app: &Rc<App>) -> gtk::SignalListItemFactory {
     let f = gtk::SignalListItemFactory::new();
-    f.connect_setup(|_, o| {
+    let app = Rc::downgrade(app);
+    f.connect_setup(move |_, o| {
         let Some(item) = o.downcast_ref::<gtk::ListItem>() else { return };
         let b = ui::cell(gtk::Orientation::Vertical, 2);
         let first = ui::cell(gtk::Orientation::Horizontal, 6);
@@ -86,6 +91,27 @@ fn factory() -> gtk::SignalListItemFactory {
         b.append(&first);
         b.append(&ui::label("", &["caption", "dim-label"]));
         item.set_child(Some(&b));
+        let Some(app) = app.upgrade() else { return };
+        let i = item.downgrade();
+        app.connect_commit_row(&b, move || {
+            let o = i.upgrade()?.item()?;
+            get(&o).map(|r| r.commit.id.clone())
+        });
+        let click = gtk::GestureClick::builder().button(3).build();
+        click.connect_pressed(glib::clone!(
+            #[weak]
+            app,
+            #[weak]
+            item,
+            #[weak]
+            b,
+            move |_, _, x, y| {
+                app.history.selection.set_selected(item.position());
+                let place = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+                app.pop_menu(&commit_menu(), b.upcast_ref(), place);
+            }
+        ));
+        b.add_controller(click);
     });
     f.connect_bind(|_, o| {
         let Some(item) = o.downcast_ref::<gtk::ListItem>() else { return };
@@ -115,11 +141,44 @@ fn factory() -> gtk::SignalListItemFactory {
     f
 }
 
+/// What can be done with a commit, for the button and for a right click.
+fn commit_menu() -> gio::Menu {
+    let m = gio::Menu::new();
+    let part = |list: &[(&str, &str)]| {
+        let s = gio::Menu::new();
+        list.iter().for_each(|(text, action)| s.append(Some(text), Some(action)));
+        s
+    };
+    m.append_section(
+        None,
+        &part(&[
+            ("Undo what this commit did (revert)\u{2026}", "win.revert"),
+            ("Copy it to the current branch (cherry-pick)\u{2026}", "win.cherry-pick"),
+            ("New branch from here\u{2026}", "win.branch-here"),
+        ]),
+    );
+    let clean = gio::Menu::new();
+    clean.append_submenu(
+        Some("Clean up"),
+        &part(&[
+            ("Change the message\u{2026}", "win.reword"),
+            ("Combine with the older one below\u{2026}", "win.combine"),
+            ("Split into two\u{2026}", "win.split"),
+            ("Move up (newer)", "win.commit-newer"),
+            ("Move down (older)", "win.commit-older"),
+        ]),
+    );
+    m.append_section(None, &clean);
+    m.append_section(None, &part(&[("Give it a tag\u{2026}", "win.tag"), ("Delete a tag\u{2026}", "win.delete-tag")]));
+    m.append_section(None, &part(&[("Copy the commit number", "win.copy-hash")]));
+    m
+}
+
 impl History {
     pub fn new() -> Self {
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let selection = gtk::SingleSelection::builder().model(&store).autoselect(false).can_unselect(true).build();
-        let list = gtk::ListView::builder().model(&selection).factory(&factory()).css_classes(["commits"]).build();
+        let list = gtk::ListView::builder().model(&selection).css_classes(["commits"]).build();
         list.update_property(&[gtk::accessible::Property::Label("Commits")]);
         let scroll =
             gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
@@ -166,20 +225,11 @@ impl History {
         let meta = ui::label("", &["dim-label"]);
         meta.set_selectable(true);
         let tags = ui::label("", &["tag"]);
-        let m = gio::Menu::new();
-        let a = gio::Menu::new();
-        a.append(Some("Undo what this commit did (revert)\u{2026}"), Some("win.revert"));
-        a.append(Some("Copy it to the current branch (cherry-pick)\u{2026}"), Some("win.cherry-pick"));
-        a.append(Some("New branch from here\u{2026}"), Some("win.branch-here"));
-        let b = gio::Menu::new();
-        b.append(Some("Give it a tag\u{2026}"), Some("win.tag"));
-        b.append(Some("Delete a tag\u{2026}"), Some("win.delete-tag"));
-        let c = gio::Menu::new();
-        c.append(Some("Copy the commit number"), Some("win.copy-hash"));
-        for s in [a, b, c] {
-            m.append_section(None, &s);
-        }
-        let menu = gtk::MenuButton::builder().label("This commit").menu_model(&m).valign(gtk::Align::Start).build();
+        let menu = gtk::MenuButton::builder()
+            .label("This commit")
+            .menu_model(&commit_menu())
+            .valign(gtk::Align::Start)
+            .build();
         let line = ui::row(12);
         line.append(&subject);
         line.append(&menu);
@@ -241,6 +291,8 @@ impl History {
             tags,
             other: RefCell::default(),
             commit: RefCell::default(),
+            own: RefCell::default(),
+            next: RefCell::default(),
             commit_files: RefCell::default(),
             made_from: RefCell::default(),
             end: Cell::new(false),
@@ -269,6 +321,8 @@ impl History {
         self.search.set_text("");
         self.other.replace(None);
         self.commit.replace(None);
+        self.own.replace(Vec::new());
+        self.next.replace(None);
         self.commit_files.replace(Vec::new());
         self.made_from.replace(String::new());
         self.huge.replace(None);
@@ -279,6 +333,20 @@ impl History {
         self.loading.set(false);
     }
 
+    pub fn id_at(&self, i: usize) -> Option<String> {
+        let o = self.store.item(i as u32)?;
+        get(&o).map(|r| r.commit.id.clone())
+    }
+
+    pub fn subject(&self, id: &str) -> Option<String> {
+        let rows = (0..self.store.n_items()).filter_map(|i| self.store.item(i));
+        rows.filter_map(|o| get(&o).filter(|r| r.commit.id == id).map(|r| r.commit.subject.clone())).next()
+    }
+
+    pub fn choose_next(&self, id: &str) {
+        self.next.replace(Some(id.to_owned()));
+    }
+
     fn from(&self) -> String {
         self.other.borrow().clone().unwrap_or_else(|| "HEAD".into())
     }
@@ -287,6 +355,23 @@ impl History {
 impl App {
     pub fn connect_history(self: &Rc<Self>) {
         let h = &self.history;
+        h.list.set_factory(Some(&factory(self)));
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, _, mods| {
+                use gtk::gdk::{Key, ModifierType};
+                if key == Key::Menu || (key == Key::F10 && mods.contains(ModifierType::SHIFT_MASK)) {
+                    app.history.menu.popup();
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+        h.list.add_controller(keys);
         h.selection.connect_selected_item_notify(glib::clone!(
             #[weak(rename_to = app)]
             self,
@@ -373,7 +458,9 @@ impl App {
                     } else {
                         repo.log(&from, 0, count, &stop)?
                     };
-                    Ok((list, unsent(&repo, &from, &stop)))
+                    // Only what is on show in full order can be dragged around.
+                    let own = if from == "HEAD" && !searching { repo.own_commits(&stop)? } else { Vec::new() };
+                    Ok((list, unsent(&repo, &from, &stop), own))
                 })
                 .await;
                 if cancel.is_cancelled() || !app.is_current(&s) {
@@ -382,7 +469,8 @@ impl App {
                 let h = &app.history;
                 h.loading.set(false);
                 match r {
-                    Ok((list, new)) => {
+                    Ok((list, new, own)) => {
+                        h.own.replace(own.into_iter().map(|c| c.id).collect());
                         h.end.set(searching || list.len() < count);
                         app.history_arrived(list, &new, searching);
                     }
@@ -400,7 +488,7 @@ impl App {
 
     fn history_arrived(self: &Rc<Self>, list: Vec<Commit>, new: &HashSet<String>, searching: bool) {
         let h = &self.history;
-        let keep = h.commit.borrow().as_ref().map(|c| c.id.clone());
+        let keep = h.next.take().or_else(|| h.commit.borrow().as_ref().map(|c| c.id.clone()));
         let at = keep.and_then(|k| list.iter().position(|c| c.id == k));
         let first = h.store.item(0).and_then(|o| get(&o).map(|r| r.commit.id.clone()));
         // Usually only new commits came on top. Then the rest stays in place.
@@ -595,7 +683,7 @@ impl App {
         self.history.other.replace(None);
     }
 
-    fn picked(&self) -> Option<Commit> {
+    pub fn picked(&self) -> Option<Commit> {
         self.history.commit.borrow().clone().filter(|_| self.is_showing("history"))
     }
 

@@ -231,7 +231,8 @@ fn a_repo_is_created_and_connected() {
     assert_eq!(h.args(), "repo\ncreate\n--private\n--description=--public\n--\nMy-shop\n");
     assert!(r.remotes().unwrap().is_empty());
     // The address follows how gh is set up.
-    h.gh("[ $1 = config ] && echo ssh || echo https://github.com/tea/My-shop");
+    // The general setting says https and the one for this server ssh, as real gh does.
+    h.gh("[ $1 = config ] && { [ \"$4 $5\" = '--host github.com' ] && echo ssh || echo https; } || echo https://github.com/tea/My-shop");
     assert_eq!(make(true).unwrap(), "https://github.com/tea/My-shop");
     assert_eq!(h.t.git(&["remote", "get-url", "origin"]), "git@github.com:tea/My-shop.git");
     h.t.git(&["remote", "remove", "origin"]);

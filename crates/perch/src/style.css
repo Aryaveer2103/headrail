@@ -97,6 +97,11 @@ listview.diff > row:focus-visible { outline: 1px solid var(--accent-bg-color); o
 statuspage.compact > scrolledwindow > viewport > box { padding: 14px; }
 statuspage.compact .title { font-size: 1.1em; }
 /* An outline is drawn on top of what is inside. */
+listview.commits .drop-above { box-shadow: 0 -9px 0 -6px var(--accent-bg-color); }
+listview.commits .drop-below { box-shadow: 0 9px 0 -6px var(--accent-bg-color); }
+listview.commits .drop-into { outline: 2px solid var(--accent-bg-color); outline-offset: 5px; border-radius: 4px; box-shadow: none; }
+.drag-chip { padding: 5px 10px; border: 1px solid var(--accent-bg-color); border-radius: 6px; background: var(--window-bg-color); color: var(--window-fg-color); }
+.split-names { padding: 0 14px 12px; border-bottom: 1px solid var(--line); }
 .drop-here { outline: 3px solid var(--accent-bg-color); outline-offset: -3px; }
 
 /* The window gets this class while the dark style is on. */

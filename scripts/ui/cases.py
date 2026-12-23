@@ -930,6 +930,108 @@ def test_history():
         d.see("v2.0.0")
 
 
+def test_clean_up_commits():
+    with Desk() as d:
+        r = demo.shop(d)
+        for n in ("alpha", "beta", "gamma", "delta"):
+            demo.write(r, f"{n}.txt", f"{n} 1\n{n} 2\n")
+            demo.write(r, f"docs/{n}.md", f"# {n}\n")
+            d.git("add", "-A", cwd=r)
+            d.git("commit", "-qm", f"Add {n}", cwd=r)
+        demo.write(r, "public/style.css", "/* not committed */\n")
+        log = lambda: d.git("log", "--format=%s", "origin/main..", cwd=r).split("\n")[:-1]
+        head = lambda: d.git("rev-parse", "HEAD", cwd=r)
+        start, tree = head(), d.git("rev-parse", "HEAD^{tree}", cwd=r)
+        want = lambda *names: d.wait(lambda: log() == [f"Add {n}" for n in names], f"{names}, not {log()}")
+
+        def undo():
+            d.press("Undo", exact=True)
+            d.wait(lambda: head() == start, "the old commits")
+            d.see("Your commits are as they were before")
+            d.wait(lambda: d.spot("Add delta", exact=True)[1] < d.spot("Add alpha", exact=True)[1], "the old list")
+
+        d.start(r, wait="Changes (1)")
+        d.do("show-history")
+        d.see("Add delta")
+        # Drag to another place, shown by a line.
+        d.drag("Add delta", "Add beta", at=0.95, shot="drag-between")
+        want("gamma", "beta", "delta", "alpha")
+        d.see("Commit moved. Your files are the same.")
+        undo()
+        d.drag("Add alpha", "Add delta", at=0.05)
+        want("alpha", "delta", "gamma", "beta")
+        undo()
+        # Below the last one that may move, and not further.
+        d.drag("Add delta", "Explain how to run it", at=0.05)
+        want("gamma", "beta", "alpha", "delta")
+        undo()
+        d.drag("Add delta", "Serve the cart", at=0.5)
+        assert head() == start
+        # One that is on the server does not move, and Perch says why.
+        d.drag("Explain how to run it", "Add gamma", at=0.05)
+        d.see("This commit is on the server already")
+        assert head() == start
+        # Drop one onto another.
+        d.drag("Add delta", "Add alpha", at=0.5, shot="drag-onto")
+        d.see("Make one commit of two")
+        d.shot("combine")
+        d.press("Combine", exact=True)
+        want("gamma", "beta", "alpha")
+        assert d.git("log", "-1", "--format=%B", "HEAD~2", cwd=r).split() == "Add alpha Add delta".split()
+        undo()
+        # The same by keyboard.
+        d.click("Add gamma")
+        d.key("alt+up")
+        want("gamma", "delta", "beta", "alpha")
+        d.see("Commit moved")
+        time.sleep(0.4)
+        d.key("alt+down")
+        want("delta", "gamma", "beta", "alpha")
+        d.see("Commit moved")
+        time.sleep(0.4)
+        d.key("f2")
+        d.see("Change the message")
+        d.key("ctrl+a")
+        d.type("Better words")
+        d.shot("reword")
+        d.key("enter")
+        d.wait(lambda: log()[1] == "Better words", "the new message")
+        d.see("The message was changed")
+        # Its details show up at once, and so does the menu on a right click.
+        d.see("Better words, Sam Doe")
+        d.click("Better words", button=3)
+        d.see("Clean up")
+        d.shot("commit-menu")
+        d.key("esc")
+        d.do("combine")
+        d.see("Make one commit of two")
+        d.key("esc")
+        # Split by a file and one line.
+        d.do("split")
+        d.see("Split into two commits")
+        yes = lambda: d.find("Split", "button", exact=True).get_state_set().contains(d.Atspi.StateType.SENSITIVE)
+        assert not yes()
+        d.click("gamma.txt", exact=True, last=True)
+        d.see("Added line 2, in the second commit: gamma 2")
+        x, y, w, h = d.spot("gamma 2")
+        d.x.click(x + 8, y + h // 2)
+        d.see("Added line 2, in the first commit: gamma 2")
+        assert not yes()
+        d.click("Second commit: everything else")
+        d.type("The rest")
+        d.wait(yes, "the button")
+        d.shot("split-commit")
+        d.press("Split", exact=True)
+        d.see("One commit is two now")
+        assert log() == ["Add delta", "The rest", "Better words", "Add beta", "Add alpha"], log()
+        assert d.git("show", "--format=", "--name-only", "HEAD~2", cwd=r).split() == ["gamma.txt"]
+        assert d.git("show", "HEAD~2:gamma.txt", cwd=r) == "gamma 2\n"
+        # Through all of this the files stayed as they were.
+        assert d.git("rev-parse", "HEAD^{tree}", cwd=r) == tree
+        assert d.git("status", "--porcelain", cwd=r) == " M public/style.css\n"
+        assert (r / "public/style.css").read_text() == "/* not committed */\n"
+
+
 def make_conflict(d, r):
     d.git("switch", "-q", "fix-rounding", cwd=r)
     p = r / "src/money.ts"

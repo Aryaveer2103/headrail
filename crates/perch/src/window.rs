@@ -165,6 +165,11 @@ pub static COMMANDS: &[Command] = &[
     cmd("branch-here", "New branch from the chosen commit", &[], true),
     cmd("tag", "Give the chosen commit a tag", &[], true),
     cmd("delete-tag", "Delete a tag of the chosen commit", &[], true),
+    cmd("reword", "Change the message of the chosen commit", &["F2"], true),
+    cmd("commit-newer", "Move the chosen commit up (newer)", &["<Alt>Up"], true),
+    cmd("commit-older", "Move the chosen commit down (older)", &["<Alt>Down"], true),
+    cmd("combine", "Combine the chosen commit with the older one below it", &[], true),
+    cmd("split", "Split the chosen commit into two", &[], true),
     cmd("copy-hash", "Copy the number of the chosen commit", &[], true),
     cmd("commit-message", "Write a commit message", &["<Ctrl>g"], true),
     cmd("undo-commit", "Undo the last commit", &[], true),
@@ -705,6 +710,11 @@ impl App {
             "branch-here" => ui::spawn(app.branch_here()),
             "tag" => ui::spawn(app.tag_commit()),
             "delete-tag" => ui::spawn(app.delete_tag()),
+            "reword" => ui::spawn(app.reword()),
+            "commit-newer" => ui::spawn(app.step_commit(true)),
+            "commit-older" => ui::spawn(app.step_commit(false)),
+            "combine" => ui::spawn(app.combine_with_older()),
+            "split" => ui::spawn(app.split()),
             "copy-hash" => self.copy_hash(),
             "show-review" => self.show_view("review"),
             "checkpoint" => ui::spawn(app.checkpoint()),
@@ -809,7 +819,11 @@ impl App {
             danger.append(Some(text), Some(action));
         }
         m.append_section(None, &danger);
-        let p = gtk::PopoverMenu::from_model(Some(&m));
+        self.pop_menu(&m, at, place);
+    }
+
+    pub fn pop_menu(&self, m: &gio::Menu, at: &gtk::Widget, place: gdk::Rectangle) {
+        let p = gtk::PopoverMenu::from_model(Some(m));
         p.set_parent(at);
         p.set_pointing_to(Some(&place));
         p.set_has_arrow(false);

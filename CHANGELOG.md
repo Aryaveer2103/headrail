@@ -11,6 +11,7 @@ First public test version.
 - Create, rename, delete, merge and switch branches. Bring your changes along or leave them behind.
 - Review mode: checkpoints, live changes, reviewed marks, warnings, restore.
 - History with search, revert, cherry-pick and tags.
+- Clean up commits that are not on a server yet: drag to reorder, drop one onto another to combine, change a message, split one into two. With undo.
 - Settle merge conflicts.
 - Put chosen files, blocks or lines aside with a name, look inside, and bring them back on any branch.
 - Save a checkpoint by itself whenever Claude Code or Codex starts, with `perch checkpoint --agent NAME` for others.

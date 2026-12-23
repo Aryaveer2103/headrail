@@ -3,6 +3,7 @@ mod agent_view;
 mod app_dialogs;
 mod branches;
 mod changes;
+mod clean_view;
 mod command;
 mod conflicts;
 mod dialogs;

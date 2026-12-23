@@ -411,9 +411,12 @@ pub fn create_repo(repo: &Repo, new: &NewRepo, program: Option<&Path>, cancel: &
         Error::new(Kind::Io, "gh said nothing about the new repo. Look on GitHub whether it is there.")
             .with_details(text.clone())
     })?;
-    let ssh = run(&["config", "get", "git_protocol"]).output().is_ok_and(|o| o.text().trim() == "ssh");
+    // Each server has its own setting, and the general one can differ.
+    let ssh = |host: &str| {
+        run(&["config", "get", "git_protocol", "--host", host]).output().is_ok_and(|o| o.text().trim() == "ssh")
+    };
     let address = match Place::of(page) {
-        Some(p) if ssh => format!("git@{}:{}/{}.git", p.host, p.owner, p.name),
+        Some(p) if ssh(&p.host) => format!("git@{}:{}/{}.git", p.host, p.owner, p.name),
         _ => format!("{page}.git"),
     };
     repo.add_remote("origin", &address)?;
