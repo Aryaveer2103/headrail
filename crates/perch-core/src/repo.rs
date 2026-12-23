@@ -67,16 +67,22 @@ impl Repo {
             return Err(Error::new(Kind::NotARepo, "This folder does not exist."));
         }
         let here = Git::at(path);
-        let git_dir = one_path(&here, "--absolute-git-dir")?;
+        let git_dir = one_path(&here, "--absolute-git-dir").map_err(|e| {
+            // Perch tells git not to use a bare repo that it finds by chance,
+            // and git before 2.45 means the inside of a .git folder by that too.
+            if !e.details.contains("cannot use bare repository") {
+                e
+            } else if is_inside_git_folder(path) {
+                inside_git_folder()
+            } else {
+                bare_repo()
+            }
+        })?;
         let bare = here.quiet(["rev-parse", "--is-bare-repository"]).checked()?.text();
         if bare == "true" {
-            return Err(Error::unsupported(
-                "This is a bare repo. It has no working files, so there is nothing for Perch to show.",
-            ));
+            return Err(if is_inside_git_folder(path) { inside_git_folder() } else { bare_repo() });
         }
-        let root = one_path(&here, "--show-toplevel").map_err(|_| {
-            Error::new(Kind::NotARepo, "This is the inside of a .git folder. Open the folder above it.")
-        })?;
+        let root = one_path(&here, "--show-toplevel").map_err(|_| inside_git_folder())?;
         // The setting core.worktree can name any folder, for example the user's
         // home. Submodules use it too, but there the folder points back.
         let points_back = root.join(".git").canonicalize().is_ok_and(|d| d == git_dir)
@@ -169,6 +175,18 @@ impl Repo {
     pub fn null_oid(&self) -> String {
         "0".repeat(if self.sha256 { 64 } else { 40 })
     }
+}
+
+fn inside_git_folder() -> Error {
+    Error::new(Kind::NotARepo, "This is the inside of a .git folder. Open the folder above it.")
+}
+
+fn bare_repo() -> Error {
+    Error::unsupported("This is a bare repo. It has no working files, so there is nothing for Perch to show.")
+}
+
+fn is_inside_git_folder(path: &Path) -> bool {
+    path.canonicalize().is_ok_and(|p| p.components().any(|c| c.as_os_str() == ".git"))
 }
 
 fn one_path(git: &Git, what: &str) -> Result<PathBuf> {

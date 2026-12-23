@@ -162,9 +162,17 @@ fn folders_that_are_not_repos_say_so() {
     assert_eq!(kind(d.path()), Kind::NotARepo);
     assert_eq!(kind(&d.path().join("missing")), Kind::NotARepo);
     let t = TestRepo::empty();
-    assert_eq!(kind(&t.path(".git")), Kind::NotARepo);
+    // Git before 2.45 says something else here, so look at the words too.
+    for inside in [".git", ".git/hooks", ".git/refs/heads"] {
+        std::fs::create_dir_all(t.path(inside)).unwrap();
+        let e = Repo::open(&t.path(inside), None).unwrap_err();
+        assert_eq!(e.kind, Kind::NotARepo);
+        assert!(e.message.contains("inside of a .git folder"), "{inside}: {}", e.message);
+    }
     t.git(&["init", "-q", "--bare", "b.git"]);
-    assert!(Repo::open(&t.path("b.git"), None).is_err());
+    let e = Repo::open(&t.path("b.git"), None).unwrap_err();
+    assert_eq!(e.kind, Kind::Unsupported);
+    assert!(e.message.contains("bare repo"), "{}", e.message);
 }
 
 /// A repo can arrive as a zip file with hostile settings in it.
