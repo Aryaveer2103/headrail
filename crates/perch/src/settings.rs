@@ -1,7 +1,7 @@
 //! What Perch remembers between runs. Plain JSON in the user's config folder.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -52,6 +52,9 @@ pub struct Settings {
     pub clone_folder: Option<PathBuf>,
     /// For each repo: the checkpoint that Review compares with.
     pub compare_with: BTreeMap<PathBuf, String>,
+    /// The git folders of repos that get a checkpoint when an agent starts whose
+    /// settings are the same for all repos.
+    pub agent_checkpoints: BTreeSet<PathBuf>,
 }
 
 impl Default for Settings {
@@ -72,6 +75,7 @@ impl Default for Settings {
             terminal: String::new(),
             clone_folder: None,
             compare_with: BTreeMap::new(),
+            agent_checkpoints: BTreeSet::new(),
         }
     }
 }
@@ -91,6 +95,11 @@ impl Settings {
             let _ = std::fs::rename(file, file.with_extension("json.damaged"));
             Self::default()
         })
+    }
+
+    /// Reads them and leaves the file alone, also when it is damaged.
+    pub fn peek(file: &Path) -> Self {
+        std::fs::read(file).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
     }
 
     pub fn save(&self, file: &Path) -> std::io::Result<()> {

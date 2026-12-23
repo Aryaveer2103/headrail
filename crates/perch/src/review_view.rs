@@ -8,6 +8,7 @@ use crate::file_list::{FileList, FileRow, Tick};
 use crate::picker::{Item, Picker};
 use crate::settings::state_dir;
 use crate::ui;
+use crate::window::menu_button;
 use crate::window::{App, Session};
 use adw::prelude::*;
 use gtk::glib;
@@ -28,6 +29,7 @@ pub struct Review {
     buttons: gtk::Box,
     pub list: FileList,
     base_button: gtk::MenuButton,
+    pub problem: gtk::Label,
     base_label: gtk::Label,
     base_picker: Picker,
     save: gtk::Button,
@@ -66,6 +68,11 @@ impl Review {
         let base_picker = Picker::new("Find a checkpoint", "Compare with");
         base_picker.set_empty("Nothing found", "");
         let pop = gtk::Popover::builder().child(&base_picker.root).has_arrow(false).halign(gtk::Align::Start).build();
+        base_picker.footer.append(&menu_button(
+            "Save one whenever my agent starts\u{2026}",
+            "win.agent-checkpoints",
+            &pop,
+        ));
         let base_button =
             gtk::MenuButton::builder().child(&line).popover(&pop).css_classes(["flat", "base-button"]).build();
 
@@ -89,6 +96,9 @@ impl Review {
         card.append(&ui::label("Changes since", &["caption", "dim-label"]));
         card.append(&base_button);
         card.append(&buttons);
+        let problem = ui::text("", &["caption", "error"]);
+        problem.set_visible(false);
+        card.append(&problem);
 
         let progress_text = ui::label("", &["caption-heading"]);
         progress_text.set_hexpand(true);
@@ -143,6 +153,7 @@ impl Review {
             put_back_label,
             buttons,
             list,
+            problem,
             base_button,
             base_label,
             base_picker,
@@ -219,8 +230,8 @@ impl Review {
 fn title(p: &Point) -> String {
     let when = ui::clock((p.meta.created / 1000) as i64);
     match p.meta.kind {
-        PointKind::Checkpoint => format!("Checkpoint, {when}"),
-        PointKind::Recovery => format!("{}, {when}", p.title),
+        PointKind::Checkpoint if !p.is_automatic() => format!("Checkpoint, {when}"),
+        _ => format!("{}, {when}", p.title),
     }
 }
 
@@ -455,7 +466,7 @@ impl App {
             "Checkpoints show up here. Perch also saves the state by itself before it changes your files.",
         );
         picker.set_items(points.iter().map(|p| point_item(p, None)).collect());
-        let hint = "Perch keeps the newest 20, and everything from the last 60 days.";
+        let hint = "Your own checkpoints stay until you delete them. Perch keeps the newest 50 that it saved for an agent, and what it saved before changing your files for at least 60 days.";
         let Some(p) =
             self.pick_from("Checkpoints and recovery", hint, &picker).await.and_then(|i| points.into_iter().nth(i))
         else {
@@ -505,6 +516,7 @@ impl App {
         if !self.is_showing("review") || !v.loaded.get() {
             return;
         }
+        self.show_checkpoint_problem();
         let cancel = Cancel::new();
         v.working.replace(cancel.clone()).cancel();
         let (repo, ids, base, cache, stop) =
@@ -771,6 +783,7 @@ fn point_item(p: &Point, now: Option<&str>) -> Item {
     Item {
         title: title(p),
         detail: match (&p.meta.branch, p.meta.kind) {
+            (Some(b), _) if p.is_automatic() => format!("Saved by itself on {b}"),
             (Some(b), PointKind::Checkpoint) => format!("Saved by you on {b}"),
             (Some(b), PointKind::Recovery) => format!("Saved by Perch on {b}"),
             (None, _) => "Saved without a branch".into(),

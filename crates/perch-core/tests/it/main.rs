@@ -1,4 +1,5 @@
 //! Tests on real, temporary repos. They never see the user's own files.
+mod agents;
 mod branches;
 mod broken;
 mod commit;

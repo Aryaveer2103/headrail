@@ -1,7 +1,9 @@
 mod add_repo;
+mod agent_view;
 mod app_dialogs;
 mod branches;
 mod changes;
+mod command;
 mod conflicts;
 mod dialogs;
 mod diff_pane;
@@ -40,6 +42,9 @@ fn main() -> glib::ExitCode {
     // Before anything that needs a display.
     if std::env::args_os().nth(1).is_some_and(|a| a == "--version" || a == "-V") {
         println!("perch {}", env!("CARGO_PKG_VERSION"));
+        return glib::ExitCode::SUCCESS;
+    }
+    if command::run(&std::env::args_os().skip(1).collect::<Vec<_>>()) {
         return glib::ExitCode::SUCCESS;
     }
     let gtk_app = adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::HANDLES_OPEN).build();

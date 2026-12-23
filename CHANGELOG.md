@@ -13,5 +13,6 @@ First public test version.
 - History with search, revert, cherry-pick and tags.
 - Settle merge conflicts.
 - Put chosen files, blocks or lines aside with a name, look inside, and bring them back on any branch.
+- Save a checkpoint by itself whenever Claude Code or Codex starts, with `perch checkpoint --agent NAME` for others.
 - Several repos at once, each in its own window.
 - Pull requests through GitHub's `gh` tool.

@@ -537,6 +537,105 @@ def test_a_question_and_undo_stay_with_their_repo():
         assert (b.with_name("moved") / "public/style.css").read_bytes() == before
 
 
+def hook(d, file, cwd, prompt="SECRET-PROMPT"):
+    """Does what an agent does before a prompt: runs each command with a shell and the prompt as JSON."""
+    import json, subprocess
+    out = []
+    if not file.exists():
+        return out
+    for g in json.loads(file.read_text()).get("hooks", {}).get("UserPromptSubmit", []):
+        for h in g["hooks"]:
+            t = time.time()
+            r = subprocess.run(h["command"], shell=True, cwd=cwd, env=d.env, input=json.dumps({"prompt": prompt, "cwd": str(cwd)}), capture_output=True, text=True, timeout=h.get("timeout", 60))
+            assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), r
+            out.append(time.time() - t)
+    return out
+
+
+def test_checkpoints_when_an_agent_starts():
+    import json
+    with Desk() as d:
+        a, b = (demo.shop(d, n, server=False) for n in ("one", "two"))
+        home = d.dir / "home"
+        (home / ".claude").mkdir()
+        (home / ".codex").mkdir()
+        codex, claude = home / ".codex/hooks.json", a / ".claude/settings.local.json"
+        mine = '{\n    "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}\n}\n'
+        codex.write_text(mine)
+        points = lambda r: d.git("for-each-ref", "--format=%(contents:subject)", "refs/perch/checkpoint", cwd=r).split("\n")[:-1]
+        d.start(a, wait="Current repo: one")
+        d.do("agent-checkpoints")
+        d.see("Checkpoints for your agent")
+        d.shot("agent-off")
+        assert codex.read_text() == mine and not claude.exists()
+        d.click("Its settings for this folder")
+        d.see("new file")
+        d.click("Its settings for all projects")
+        d.see("everything else in it stays")
+        d.shot("agent-on")
+        # Looking at the change has written nothing yet.
+        assert codex.read_text() == mine and not claude.exists()
+        d.press("Save", exact=True)
+        d.see("One more step in Codex")
+        d.shot("agent-codex")
+        d.press("Close", exact=True) if d.find("Close", "button", exact=True) else d.key("esc")
+        assert "say done" in codex.read_text()
+        assert ".claude" not in d.git("status", "--porcelain", "-uall", cwd=a).replace(".gitignore", "")
+        # Both agents start in both repos. Only the chosen one gets checkpoints.
+        assert len(hook(d, claude, a)) == 1 and points(a) == ["Before Claude Code"]
+        demo.write(a, "a.txt", "1\n")
+        assert len(hook(d, codex, a / "src")) == 1 and points(a) == ["Before Claude Code", "Before Codex"]
+        hook(d, codex, b)
+        hook(d, codex, home)
+        assert not points(b)
+        # Nothing changed: no new one. A huge prompt does no harm.
+        hook(d, claude, a, "SECRET-PROMPT" * 100_000)
+        assert len(points(a)) == 2
+        # The prompt is nowhere: not in git, not in Perch's own files.
+        found = subprocess.run(["grep", "-rlaF", "SECRET-PROMPT", str(d.dir)], capture_output=True, text=True).stdout
+        assert not found, found
+        assert b"SECRET" not in subprocess.run(["git", "cat-file", "--batch-all-objects", "--batch"], cwd=a, env=d.env, capture_output=True, check=True).stdout
+        # The app shows them by agent and time.
+        d.do("show-review")
+        d.click("The last commit")
+        d.see("Before Claude Code")
+        d.shot("agent-points")
+        d.key("esc")
+        # A second repo needs no new entry in Codex, so no new approval either.
+        text = codex.read_text()
+        d.again(b)
+        windows(d, "one", "two")
+        d.do("agent-checkpoints", window=2)
+        d.wait(lambda: len(d.all("Codex", "switch")) or d.all("Codex"), "the form")
+        d.window = 2
+        d.click("Its settings for all projects")
+        d.press("Save", exact=True)
+        d.gone("Checkpoints for your agent")
+        assert codex.read_text() == text
+        hook(d, codex, b)
+        assert points(b) == ["Before Codex"]
+        # Off in one repo leaves the other. Off in both leaves the file as it was.
+        d.do("agent-checkpoints")
+        d.see("Checkpoints for your agent")
+        d.click("Its settings for all projects")
+        d.press("Save", exact=True)
+        d.gone("Checkpoints for your agent")
+        assert codex.read_text() == text
+        d.do("close-window")
+        windows(d, "one")
+        d.window = 1
+        d.do("agent-checkpoints")
+        d.see("Checkpoints for your agent")
+        d.click("Its settings for this folder")
+        d.click("Its settings for all projects")
+        d.see("goes away, because it holds nothing else")
+        d.press("Save", exact=True)
+        d.gone("Checkpoints for your agent")
+        assert codex.read_text() == mine and not claude.exists()
+        kept = sorted(f.name.split("-", 2)[2] for f in (home / ".local/state/perch/settings-backups").iterdir())
+        assert kept == ["gitignore", "hooks.json", "hooks.json", "settings.local.json"], kept
+
+
 def test_review_an_agent():
     with Desk() as d:
         r = demo.shop(d)

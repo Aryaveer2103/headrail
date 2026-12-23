@@ -3,6 +3,7 @@
 //! Every repo action goes through the installed `git` program (see [`git`]).
 //! Perch never edits files inside `.git` itself.
 
+pub mod agents;
 pub mod branch;
 pub mod clone;
 pub mod commit;

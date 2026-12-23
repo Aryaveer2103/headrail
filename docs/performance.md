@@ -41,6 +41,14 @@ So all lists keep up with a 144 Hz screen. Side by side and the history did not 
 - File changes come from inotify in batches. If the system runs out of watches, Perch looks every 5 seconds while its window is active, and says nothing about it.
 - Caches have a size limit.
 
+## Checkpoints when an agent starts
+`perch checkpoint` as the agent sees it, 15 times each, on 2026-12-23. The target is 300 ms on a normal repo.
+
+| Repo | Something changed | Nothing changed |
+|---|---|---|
+| 300 files | 81 ms (slowest 117) | 58 ms (slowest 63) |
+| 10,000 files | 201 ms (slowest 297) | 141 ms (slowest 195) |
+
 ## More than one window
 All windows live in one process, so they share almost everything. Measured on 2026-12-23 with small repos (PSS): one window 104 MB, and each further window about 6 MB more (six windows: 134 MB).
 

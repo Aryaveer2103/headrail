@@ -53,3 +53,8 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: One process, one window per repo. "Quit" (Ctrl+Q) closes all windows and remembers them; "Close this window" is Ctrl+W. Windows closed within two seconds of each other count as one step, because logging out closes them one by one.
 - 2026-12-23: The Undo button of a message works only while the repo that it belongs to is still open in that window.
 - 2026-12-23: The menu got one new entry only, "Open in a new window", at the foot of the list of repos.
+- 2026-12-23: Automatic checkpoints for Codex go into the user's own hooks.json, because the file in the project is shared through git. The entry says --only-chosen, so Perch does nothing in repos where it is off, and Codex needs one approval for all repos.
+- 2026-12-23: The entry in the agent's settings is added as text and checked by reading the result, so the user's layout stays. Comments or an unknown form: Perch changes nothing and says so.
+- 2026-12-23: The hook runs before the agent goes on, not in the background, or the agent could change files first. Perch gives up after 5 seconds, and Review says that a checkpoint is missing.
+- 2026-12-23: The prompt that the agent sends is thrown away unread. A test searches the whole home folder and all git objects for it.
+- 2026-12-23: Claude Code's local settings file must be ignored by git. Perch offers a line for .gitignore, as it never edits files inside .git.

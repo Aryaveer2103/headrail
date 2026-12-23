@@ -52,6 +52,13 @@ pub struct Point {
     pub meta: Meta,
 }
 
+impl Point {
+    /// Saved by itself when an agent started.
+    pub fn is_automatic(&self) -> bool {
+        self.meta.kind == PointKind::Checkpoint && self.meta.agent.is_some()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Meta {
     pub kind: PointKind,
@@ -59,6 +66,9 @@ pub struct Meta {
     pub created: u64,
     pub branch: Option<String>,
     pub head: Option<String>,
+    /// The agent that was about to start, when nobody pressed a button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     /// The working folder, because worktrees share their refs.
     pub worktree: String,
     /// LFS files that were unchanged. The point holds git's small pointer and
@@ -376,7 +386,7 @@ impl Repo {
     /// Saves the state of all files.
     pub fn save_point(&self, kind: PointKind, title: &str, cache: &IdCache, cancel: &Cancel) -> Result<Point> {
         let scan = self.scan(cache, &[], cancel)?;
-        self.store(kind, title, &scan, cancel)
+        self.store(kind, title, None, &scan, cancel)
     }
 
     /// Saves everything before a risky action. Fails if one of `touched`, the
@@ -403,12 +413,19 @@ impl Repo {
                 format!("Perch could not save a copy of \u{201c}{p}\u{201d}, so it changed nothing."),
             ));
         }
-        let point = self.store(PointKind::Recovery, title, &scan, cancel).map_err(wrap)?;
+        let point = self.store(PointKind::Recovery, title, None, &scan, cancel).map_err(wrap)?;
         self.prune_recovery(&point);
         Ok((point, scan))
     }
 
-    fn store(&self, kind: PointKind, title: &str, scan: &Scan, cancel: &Cancel) -> Result<Point> {
+    pub(crate) fn store(
+        &self,
+        kind: PointKind,
+        title: &str,
+        agent: Option<String>,
+        scan: &Scan,
+        cancel: &Cancel,
+    ) -> Result<Point> {
         let index = self.index_entries()?;
         let have: BTreeSet<&str> = index.iter().map(|e| e.oid.as_str()).collect();
         let mut regular = Vec::new();
@@ -476,6 +493,7 @@ impl Repo {
             created,
             branch: branch.ok().then(|| branch.text()),
             head: head.clone(),
+            agent,
             worktree: encode(&RepoPath::new(self.root().as_os_str().as_bytes())),
             lfs: scan.lfs.iter().map(encode).collect(),
             modes: Modes::of(scan.entries.keys().filter_map(|p| Some((p, scan.stats.get(p)?)))),
@@ -565,7 +583,7 @@ impl Repo {
     }
 
     /// Drops recovery points older than 60 days, but always keeps the last 20.
-    /// Checkpoints are only ever deleted by the user.
+    /// Checkpoints made by the user are only ever deleted by the user.
     fn prune_recovery(&self, newest: &Point) {
         let old = newest.meta.created.saturating_sub(60 * 24 * 3600 * 1000);
         for p in self.points().unwrap_or_default().iter().filter(|p| p.meta.kind == PointKind::Recovery).skip(20) {

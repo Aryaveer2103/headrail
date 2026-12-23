@@ -133,7 +133,7 @@ impl App {
         page.add(&programs);
 
         if self.session().is_some() {
-            let you = adw::PreferencesGroup::builder().title("You").build();
+            let you = adw::PreferencesGroup::builder().title("This repo").build();
             let r = adw::ActionRow::builder()
                 .title("Name and email")
                 .subtitle("Git writes them into every commit")
@@ -148,6 +148,18 @@ impl App {
                         app.refresh();
                     }
                 })
+            ));
+            you.add(&r);
+            let r = adw::ActionRow::builder()
+                .title("Checkpoints for your agent")
+                .subtitle("Save one by itself whenever Claude Code or Codex starts working in this repo")
+                .activatable(true)
+                .build();
+            r.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            r.connect_activated(glib::clone!(
+                #[weak(rename_to = app)]
+                self,
+                move |_| ui::spawn(app.agent_checkpoints())
             ));
             you.add(&r);
             page.add(&you);
