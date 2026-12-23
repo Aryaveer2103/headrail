@@ -63,11 +63,14 @@ class Desk:
             if os.path.exists(f"/tmp/.X11-unix/X{n}"):
                 continue
             size = f"{self.size[0]}x{self.size[1]}x24"
-            self.server = subprocess.Popen(["Xvfb", f":{n}", "-screen", "0", size, "-nolisten", "tcp", "-noreset"], stderr=subprocess.DEVNULL)
+            self.server = subprocess.Popen(["Xvfb", f":{n}", "-screen", "0", size, "-nolisten", "tcp", "-noreset"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             for _ in range(100):
                 if os.path.exists(f"/tmp/.X11-unix/X{n}"):
                     return f":{n}"
                 time.sleep(0.05)
+            # A forgotten one would live on after the test.
+            self.server.kill()
+            self.server.wait()
         raise SystemExit("Xvfb did not start")
 
     def git(self, *args, cwd):

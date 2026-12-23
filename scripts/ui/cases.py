@@ -1317,7 +1317,8 @@ def test_oh_no_with_a_server():
         clean = (r / "README.md").read_text()
         oh_no(d, "My push was rejected")
         d.press("Get them and combine", exact=True)
-        d.see("Choose what to keep")
+        # Not "what to keep": the page before says that too, while the fix still runs.
+        d.see("The server\u2019s commits and yours change the same lines")
         before = repo_state(d, r)
         oh_no(d, "I am stuck in a merge or rebase", "oh-no-stuck")
         d.see("1 file still has conflicts")
