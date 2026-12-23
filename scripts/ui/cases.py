@@ -446,6 +446,22 @@ def test_undo_keeps_what_was_typed():
         assert "Explain how to run it" in d.text_of("More details, optional")
 
 
+def test_fast_typing_picks_the_right_branch():
+    """Enter right after the last letter, as fast as someone who knows the name."""
+    with Desk() as d:
+        r = demo.shop(d)
+        d.start(r, wait="Current branch: main")
+        for name, letters in (("fix-rounding", "fix"), ("gift-cards", "gift"), ("main", "mai")):
+            d.do("switch-branch")
+            d.see("gift-cards", role="label", exact=True)
+            time.sleep(0.3)
+            for c in letters:
+                d.x.char(c)
+            d.key("enter")
+            d.see(f"Current branch: {name}")
+            time.sleep(0.3)
+
+
 def test_history_by_key_selects_no_text():
     with Desk() as d:
         d.start(demo.shop(d, server=False), wait="No changes")

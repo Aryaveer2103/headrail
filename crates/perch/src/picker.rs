@@ -82,7 +82,9 @@ impl Picker {
             move || stack.set_visible_child_name(if filtered.n_items() == 0 { "empty" } else { "list" })
         };
         filtered.connect_items_changed(move |_, _, _, _| show());
-        search.connect_search_changed(move |s| {
+        // Not `search-changed`: it comes a moment later, so Enter right after the
+        // last letter would choose from the list as it was before.
+        search.connect_changed(move |s| {
             *words.borrow_mut() = s.text().to_lowercase().split_whitespace().map(str::to_owned).collect();
             filter.changed(gtk::FilterChange::Different);
         });

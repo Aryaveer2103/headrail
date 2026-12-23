@@ -113,7 +113,12 @@ class Desk:
 
     def __exit__(self, *e):
         text = self.stop()
-        bad = [l for l in text.splitlines() if "gdk_frame_timings_submitted" not in l and any(w in l for w in ("CRITICAL", "WARNING", "panicked", "ERROR", "perch:"))]
+        known = ["gdk_frame_timings_submitted"]
+        if subprocess.run(["pkg-config", "--modversion", "gtk4"], capture_output=True, text=True).stdout.startswith("4.18."):
+            # Debian 13: libadwaita's own label for the heading of a question
+            # says this when it breaks into two lines. It looks right.
+            known.append("Trying to measure GtkLabel")
+        bad = [l for l in text.splitlines() if not any(k in l for k in known) and any(w in l for w in ("CRITICAL", "WARNING", "panicked", "ERROR", "perch:"))]
         if bad:
             print("app log:", *dict.fromkeys(bad), sep="\n  ")
 
@@ -205,7 +210,9 @@ class Desk:
         raise SystemExit(f"waited too long for {what} (see .scratch/shots/fail-*.png)\n" + (self.dir / "log").read_text())
 
     def text_of(self, name):
-        return self.Atspi.Text.get_text(self.see(name), 0, -1)
+        # GTK 4.18 (Debian 13) gives nothing back for -1 as the end.
+        n = self.see(name)
+        return self.Atspi.Text.get_text(n, 0, self.Atspi.Text.get_character_count(n))
 
     def see(self, text, **k):
         return self.wait(lambda: self.find(text, **k), repr(text))
