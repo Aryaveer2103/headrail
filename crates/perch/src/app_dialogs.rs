@@ -58,7 +58,7 @@ impl App {
 
     fn change(self: &Rc<Self>, f: impl FnOnce(&mut crate::settings::Settings)) {
         f(&mut self.settings.borrow_mut());
-        self.apply_look();
+        self.apply_look_everywhere();
         self.save_settings();
     }
 

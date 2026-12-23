@@ -50,3 +50,6 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: Bringing a stash back is our own three-way merge (git merge-tree) into the working files, not `git stash pop`. Pop refuses as soon as a file has other changes, and that is normal after putting only some lines aside. Either everything fits or nothing changes. Only if no changed file is in the way may git leave conflicts to settle.
 - 2026-12-23: Single lines of a new file cannot be put aside, only the whole file. A stash has no place for half of a new file.
 - 2026-12-23: Helper commits made by Perch (stash, checkpoints) carry the name "Perch", so they work before git knows the user's name.
+- 2026-12-23: One process, one window per repo. "Quit" (Ctrl+Q) closes all windows and remembers them; "Close this window" is Ctrl+W. Windows closed within two seconds of each other count as one step, because logging out closes them one by one.
+- 2026-12-23: The Undo button of a message works only while the repo that it belongs to is still open in that window.
+- 2026-12-23: The menu got one new entry only, "Open in a new window", at the foot of the list of repos.

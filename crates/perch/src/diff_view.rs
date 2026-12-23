@@ -526,7 +526,7 @@ type BlockAction = Box<dyn Fn(usize)>;
 
 pub struct Inner {
     pub root: gtk::ScrolledWindow,
-    list: gtk::ListView,
+    pub list: gtk::ListView,
     lines: Lines,
     selection: gtk::MultiSelection,
     shown: RefCell<Option<Shown>>,

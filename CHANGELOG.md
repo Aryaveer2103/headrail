@@ -12,4 +12,6 @@ First public test version.
 - Review mode: checkpoints, live changes, reviewed marks, warnings, restore.
 - History with search, revert, cherry-pick and tags.
 - Settle merge conflicts.
+- Put chosen files, blocks or lines aside with a name, look inside, and bring them back on any branch.
+- Several repos at once, each in its own window.
 - Pull requests through GitHub's `gh` tool.

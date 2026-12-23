@@ -23,10 +23,11 @@ mod tools;
 mod ui;
 mod watcher;
 mod window;
+mod windows;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use std::cell::RefCell;
+use std::cell::OnceCell;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -42,7 +43,6 @@ fn main() -> glib::ExitCode {
         return glib::ExitCode::SUCCESS;
     }
     let gtk_app = adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::HANDLES_OPEN).build();
-    let app: Rc<RefCell<Option<Rc<window::App>>>> = Rc::default();
     gtk_app.connect_startup(|_| {
         let icons = glib::Bytes::from_static(include_bytes!(concat!(env!("OUT_DIR"), "/icons.gresource")));
         match gio::Resource::from_data(&icons) {
@@ -57,23 +57,17 @@ fn main() -> glib::ExitCode {
             icons.add_resource_path("/perch/icons");
         }
     });
-    let show = move |g: &adw::Application, path: Option<std::path::PathBuf>| {
-        let existing = app.borrow().clone().filter(|a| a.window.application().is_some());
-        let (a, new) = match existing {
-            Some(a) => (a, false),
-            None => {
-                let a = window::App::new(g, started);
-                app.replace(Some(a.clone()));
-                (a, true)
-            }
-        };
-        if new || path.is_some() {
-            a.start(path);
+    // Made at the first use, because a second Perch only sends its folder to
+    // the first one and ends.
+    let all: Rc<OnceCell<Rc<windows::Windows>>> = Rc::default();
+    let get = move |g: &adw::Application| all.get_or_init(|| windows::Windows::new(g, started)).clone();
+    let g2 = get.clone();
+    gtk_app.connect_activate(move |g| g2(g).activate());
+    gtk_app.connect_open(move |g, files, _| {
+        let all = get(g);
+        for p in files.iter().filter_map(gio::prelude::FileExt::path) {
+            all.open(p);
         }
-        a.window.present();
-    };
-    let s = show.clone();
-    gtk_app.connect_activate(move |g| s(g, None));
-    gtk_app.connect_open(move |g, files, _| show(g, files.first().and_then(gio::prelude::FileExt::path)));
+    });
     gtk_app.run()
 }

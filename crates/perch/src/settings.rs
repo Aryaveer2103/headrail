@@ -14,11 +14,29 @@ pub enum Theme {
     Dark,
 }
 
+/// A window to open again at the next start.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenWindow {
+    pub repo: PathBuf,
+    pub width: i32,
+    pub height: i32,
+    pub maximized: bool,
+}
+
+impl Default for OpenWindow {
+    fn default() -> Self {
+        Self { repo: PathBuf::new(), width: 1180, height: 760, maximized: false }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub repos: Vec<PathBuf>,
     pub last_repo: Option<PathBuf>,
+    /// What was open when Perch was closed.
+    pub windows: Vec<OpenWindow>,
     /// Repos whose own programs the user agreed to, with what was agreed.
     pub trusted: BTreeMap<PathBuf, String>,
     pub width: i32,
@@ -41,6 +59,7 @@ impl Default for Settings {
         Self {
             repos: Vec::new(),
             last_repo: None,
+            windows: Vec::new(),
             trusted: BTreeMap::new(),
             width: 1180,
             height: 760,
@@ -96,6 +115,7 @@ impl Settings {
         self.repos.retain(|r| r != repo);
         self.trusted.remove(repo);
         self.compare_with.remove(repo);
+        self.windows.retain(|w| w.repo != repo);
         if self.last_repo.as_deref() == Some(repo) {
             self.last_repo = None;
         }

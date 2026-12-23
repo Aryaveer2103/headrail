@@ -124,12 +124,27 @@ class Desk:
 
     # ---------------------------------------------------------------- actions
 
-    def do(self, action, pause=0.25):
+    # The window that clicks and actions go to. Without a window manager the
+    # newest window covers the others, so only that one can be clicked.
+    window = 1
+
+    def do(self, action, pause=0.25, window=None):
         """Runs a window action, as a menu item or shortcut would."""
-        path = "/" + APP_ID.replace(".", "/") + "/window/1"
+        window = window or self.window
+        path = "/" + APP_ID.replace(".", "/") + f"/window/{window}"
         r = subprocess.run(["gdbus", "call", "--session", "-d", APP_ID, "-o", path, "-m", "org.gtk.Actions.Activate", action, "[]", "{}"], env=self.env, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         time.sleep(pause)
+
+    def again(self, *args):
+        """Starts Perch once more while it runs, like a click in a file manager."""
+        subprocess.run([str(self.binary), *map(str, args)], env=self.env, check=True, timeout=10, stdout=self.log, stderr=self.log)
+
+    def wait_end(self):
+        self.app.wait(8)
+
+    def titles(self):
+        return sorted(n.get_name() for n in self.all(role="frame"))
 
     def shot(self, name):
         time.sleep(0.35)

@@ -7,11 +7,12 @@ use crate::history_view::History;
 use crate::messages::{Messages, Then};
 use crate::picker::{Item, Picker};
 use crate::review_view::Review;
-use crate::settings::{Settings, Theme};
+use crate::settings::{OpenWindow, Settings, Theme};
 use crate::sync_view::SyncButton;
 use crate::timing;
 use crate::ui;
 use crate::watcher::{Touched, Watcher};
+use crate::windows::{self, Windows};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use perch_core::conflict::Sides;
@@ -23,7 +24,7 @@ use perch_core::status::{FileChange, Status};
 use perch_core::{Cancel, Error, Kind, Repo, RepoPath, Result, sync};
 use std::cell::{Cell, OnceCell, Ref, RefCell};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -101,7 +102,9 @@ struct Busy {
 
 pub struct App {
     pub window: adw::ApplicationWindow,
-    pub settings: RefCell<Settings>,
+    /// One set for all windows.
+    pub settings: Rc<RefCell<Settings>>,
+    windows: Weak<Windows>,
     session: RefCell<Option<Rc<Session>>>,
     /// Around everything. Only for messages while no repo is open.
     messages: Rc<Messages>,
@@ -146,6 +149,7 @@ pub static COMMANDS: &[Command] = &[
     cmd("clone-repo", "Clone a repo from a link", &["<Ctrl><Shift>o"], false),
     cmd("new-repo", "Create a new repo", &["<Ctrl>n"], false),
     cmd("switch-repo", "Switch to another repo", &["<Ctrl>t"], false),
+    cmd("new-window", "Open a repo in a new window", &["<Ctrl><Alt>n"], false),
     cmd("forget-repo", "Remove this repo from the list", &["<Ctrl>BackSpace"], true),
     cmd("show-changes", "Show changes", &["<Ctrl>1"], true),
     cmd("show-review", "Review what changed since a checkpoint", &["<Ctrl>3"], true),
@@ -192,22 +196,27 @@ pub static COMMANDS: &[Command] = &[
     cmd("settings", "Settings", &["<Ctrl>comma"], false),
     cmd("shortcuts", "Keyboard shortcuts", &["<Ctrl>question", "F1"], false),
     cmd("about", "About Perch", &[], false),
-    cmd("quit", "Quit", &["<Ctrl>q"], false),
+    cmd("close-window", "Close this window", &["<Ctrl>w"], false),
+    cmd("quit", "Quit and close all windows", &["<Ctrl>q"], false),
 ];
 
 /// Windows up to this width get the narrow layout.
 const NARROW: i32 = 860;
 
 impl App {
-    pub fn new(gtk_app: &adw::Application, started: Instant) -> Rc<Self> {
-        let file = Settings::file();
-        let settings = Settings::load(&file);
+    pub fn new(all: &Rc<Windows>, gtk_app: &adw::Application, size: Option<&OpenWindow>, started: Instant) -> Rc<Self> {
+        let settings = all.settings.clone();
+        let settings = settings.borrow();
+        let (width, height, maximized) = match size {
+            Some(w) => (w.width, w.height, w.maximized),
+            None => (settings.width, settings.height, settings.maximized),
+        };
         let window = adw::ApplicationWindow::builder()
             .application(gtk_app)
             .title("Perch")
-            .default_width(settings.width)
-            .default_height(settings.height)
-            .maximized(settings.maximized)
+            .default_width(width)
+            .default_height(height)
+            .maximized(maximized)
             .width_request(480)
             .height_request(480)
             .build();
@@ -222,6 +231,7 @@ impl App {
             ("Open a folder\u{2026}", "win.add-repo"),
             ("Clone from a link\u{2026}", "win.clone-repo"),
             ("Create a new repo\u{2026}", "win.new-repo"),
+            ("Open in a new window\u{2026}", "win.new-window"),
         ] {
             repo_picker.footer.append(&menu_button(label, action, &pop));
         }
@@ -343,9 +353,11 @@ impl App {
         let messages = Messages::around(&content);
         window.set_content(Some(&messages.root));
 
+        drop(settings);
         let app = Rc::new(Self {
             window,
-            settings: RefCell::new(settings),
+            settings: all.settings.clone(),
+            windows: Rc::downgrade(all),
             session: RefCell::new(None),
             messages,
             repo_messages,
@@ -368,17 +380,20 @@ impl App {
             review,
             history,
         });
+        #[cfg(debug_assertions)]
+        crate::testing::count(&app);
         app.add_tabs(&tabs_box, &[("changes", "Changes"), ("review", "Review"), ("history", "History")]);
         app.fit_narrow_windows(&paned);
-        app.connect(&paned, &pop, &file);
+        app.connect(&paned, &pop);
         app.connect_changes();
         app.connect_branches();
         app.connect_review();
         app.connect_history();
         app.keep_times_fresh();
         let style = adw::StyleManager::default();
-        let w = app.window.clone();
+        let w = app.window.downgrade();
         let dark = move |s: &adw::StyleManager| {
+            let Some(w) = w.upgrade() else { return };
             if s.is_dark() {
                 w.add_css_class("dark");
             } else {
@@ -481,8 +496,7 @@ impl App {
         }
     }
 
-    fn connect(self: &Rc<Self>, paned: &gtk::Paned, pop: &gtk::Popover, file: &Path) {
-        let file = file.to_owned();
+    fn connect(self: &Rc<Self>, paned: &gtk::Paned, pop: &gtk::Popover) {
         let p = paned.clone();
         self.window.connect_close_request(glib::clone!(
             #[weak(rename_to = app)]
@@ -497,15 +511,16 @@ impl App {
                 {
                     let mut s = app.settings.borrow_mut();
                     s.maximized = w.is_maximized();
-                    if !s.maximized {
-                        (s.width, s.height) = (w.width(), w.height());
-                    }
+                    (s.width, s.height) = w.default_size();
                     // In a narrow window the sidebar is smaller than the user chose.
                     if w.width() > NARROW {
                         s.sidebar = p.position();
                     }
                 }
-                if let Err(e) = app.settings.borrow().save(&file) {
+                if let Some(all) = app.windows() {
+                    all.closing(&app);
+                }
+                if let Err(e) = app.settings.borrow().save(&Settings::file()) {
                     eprintln!("perch: the settings could not be saved: {e}");
                 }
                 if let Some(s) = app.session.take() {
@@ -588,7 +603,29 @@ impl App {
         }
     }
 
-    pub fn apply_look(&self) {
+    pub fn windows(&self) -> Option<Rc<Windows>> {
+        self.windows.upgrade()
+    }
+
+    /// After a change in the settings, which are the same for all windows.
+    pub fn apply_look_everywhere(&self) {
+        windows::each(&self.windows, |a| a.apply_look());
+    }
+
+    /// What to remember about this window.
+    pub fn as_open(&self) -> Option<OpenWindow> {
+        let repo = self.session()?.repo.root().to_owned();
+        // GTK keeps this up to date. The drawn size would leave out the border.
+        let (width, height) = self.window.default_size();
+        Some(OpenWindow { repo, width, height, maximized: self.window.is_maximized() })
+    }
+
+    /// Shows no repo and is not about to.
+    pub fn is_empty(&self) -> bool {
+        self.session().is_none() && self.pages.visible_child_name().as_deref() != Some("opening") && !self.is_busy()
+    }
+
+    fn apply_look(&self) {
         let s = self.settings.borrow();
         adw::StyleManager::default().set_color_scheme(match s.theme {
             Theme::System => adw::ColorScheme::Default,
@@ -726,7 +763,13 @@ impl App {
             }
             #[cfg(debug_assertions)]
             "test-places" => crate::testing::write_places(&self.window),
-            "quit" => self.window.close(),
+            "new-window" => ui::spawn(app.new_window()),
+            "close-window" => self.window.close(),
+            "quit" => {
+                if let Some(w) = self.windows() {
+                    w.quit();
+                }
+            }
             _ => debug_assert!(false, "nothing handles {name}"),
         }
     }
@@ -807,11 +850,29 @@ impl App {
                 ui::spawn(async move { app.restore(point, None).await });
             }
         );
-        self.show_message(text, Some(("Undo", Box::new(undo))));
+        self.toast_action(text, "Undo", undo);
     }
 
-    pub fn toast_action(&self, text: &str, button: &str, then: impl Fn() + 'static) {
-        self.show_message(text, Some((button, Box::new(then))));
+    pub fn toast_action(self: &Rc<Self>, text: &str, button: &str, then: impl Fn() + 'static) {
+        let (app, made_in) = (Rc::downgrade(self), self.session().map(|s| Rc::downgrade(&s)));
+        let same = move || {
+            let now = app.upgrade().and_then(|a| a.session());
+            match (now, made_in.as_ref().and_then(Weak::upgrade)) {
+                (Some(a), Some(b)) => Rc::ptr_eq(&a, &b),
+                _ => false,
+            }
+        };
+        self.show_message(
+            text,
+            Some((
+                button,
+                Box::new(move || {
+                    if same() {
+                        then();
+                    }
+                }),
+            )),
+        );
     }
 
     /// Puts files back to how they were at a checkpoint or recovery point.
@@ -869,10 +930,9 @@ impl App {
         );
     }
 
-    /// Opens what was open last time, or the welcome page.
+    /// Opens a folder in this fresh window, or the welcome page.
     pub fn start(self: &Rc<Self>, given: Option<PathBuf>) {
-        let last = given.or_else(|| self.settings.borrow().last_repo.clone());
-        match last {
+        match given {
             Some(p) => self.open(p),
             None => self.pages.set_visible_child_name("welcome"),
         }
@@ -886,6 +946,9 @@ impl App {
         let path = path.canonicalize().unwrap_or(path);
         if self.session().is_some_and(|s| s.repo.root() == path) {
             self.refresh();
+            return;
+        }
+        if self.show_other(&path) {
             return;
         }
         let clicked = Instant::now();
@@ -913,6 +976,8 @@ impl App {
                     return;
                 }
                 match r {
+                    // The folder was inside a repo that another window has.
+                    Ok(Ok((repo, ..))) if app.show_other(repo.root()) => {}
                     Ok(Ok((repo, st, facts))) => {
                         if repo.root() != path {
                             app.toast(&format!("Opened {}, the repo that contains this folder", repo.name()));
@@ -928,9 +993,29 @@ impl App {
         ));
     }
 
+    /// If another window has this repo, that window comes to the front.
+    fn show_other(self: &Rc<Self>, root: &Path) -> bool {
+        let Some(other) = self.windows().and_then(|w| w.with(root)).filter(|a| !Rc::ptr_eq(a, self)) else {
+            return false;
+        };
+        other.window.present();
+        if self.session().is_none() {
+            // This window was only made for it.
+            self.window.close();
+        }
+        true
+    }
+
     fn close_session(&self) {
         if let Some(old) = self.session.take() {
             old.closed.cancel();
+        }
+        // Questions and Undo buttons belong to the repo that was open.
+        self.hide_message();
+        let mut last = None;
+        while let Some(d) = self.window.visible_dialog().filter(|d| last.as_ref() != Some(d)) {
+            d.force_close();
+            last = Some(d);
         }
         self.changes.reset();
         self.review.reset();
@@ -947,7 +1032,6 @@ impl App {
                 s.trusted.insert(root.clone(), a);
             }
         }
-        self.save_settings();
         let (tx, rx) = async_channel::bounded(1);
         let s = Rc::new(Session {
             repo: Arc::new(repo),
@@ -961,6 +1045,10 @@ impl App {
             folders_old: Cell::new(true),
         });
         self.session.replace(Some(s.clone()));
+        if let Some(w) = self.windows() {
+            w.remember();
+        }
+        self.save_settings();
         self.repo_button.set(&s.repo.name());
         self.repo_button.button.set_tooltip_text(Some(&short(&root)));
         self.window.set_title(Some(&format!("{} \u{2013} Perch", s.repo.name())));

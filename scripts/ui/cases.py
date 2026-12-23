@@ -415,6 +415,128 @@ def test_put_aside_and_bring_back():
         assert read() == before
 
 
+def windows(d, *names):
+    want = sorted(f"{n} \u2013 Perch" for n in names)
+    d.wait(lambda: d.titles() == want, f"the windows {want}")
+
+
+def test_several_windows():
+    import json
+    with Desk() as d:
+        a, b, c = (demo.shop(d, n, server=False) for n in ("one", "two", "three"))
+        d.start(a, wait="Current repo: one")
+        d.again(b)
+        windows(d, "one", "two")
+        # A repo that is open already gets no second window, not even through one of its folders or a link.
+        (d.dir / "home/link").symlink_to(b)
+        for p in (b, b / "src", a / "src", d.dir / "home/link"):
+            d.again(p)
+        time.sleep(0.8)
+        windows(d, "one", "two")
+        # Two actions at the same moment. Each one stays in its own repo.
+        demo.write(a, "a.txt", "from one\n")
+        demo.write(b, "b.txt", "from two\n")
+        points = lambda r: d.git("for-each-ref", "--format=%(refname)", "refs/perch/checkpoint", cwd=r).count("\n")
+        for _ in range(3):
+            d.do("checkpoint", pause=0, window=1)
+            d.do("checkpoint", pause=0, window=2)
+            time.sleep(0.6)
+        assert points(a) == 3 and points(b) == 3, (points(a), points(b))
+        # An open question in one window does not stop the other one, and its answer stays there.
+        d.do("discard-all", window=2)
+        d.see("Discard the changes in 1 file?")
+        d.do("stash", window=1)
+        d.see("Put changes aside")
+        d.press("Discard", exact=True)
+        d.wait(lambda: not (b / "b.txt").exists(), "the change in two to go")
+        assert (a / "a.txt").read_text() == "from one\n"
+        d.press("Put aside", exact=True)
+        d.wait(lambda: not (a / "a.txt").exists(), "the change in one to go")
+        assert d.git("stash", "list", cwd=a) and not d.git("stash", "list", cwd=b)
+        # The list of repos for a new window.
+        d.config_file = d.dir / "home/.config/perch/settings.json"
+        d.again(c)
+        windows(d, "one", "two", "three")
+        d.do("close-window", window=2)
+        windows(d, "one", "three")
+        d.window = 3
+        d.do("new-window")
+        d.see("Open in a new window")
+        d.shot("new-window")
+        d.click("two", exact=True)
+        windows(d, "one", "two", "three")
+        d.window = 1
+        # Quit remembers all of them.
+        d.do("quit", window=1)
+        d.wait_end()
+        assert {pathlib.Path(w["repo"]).name for w in json.loads(d.config_file.read_text())["windows"]} == {"one", "two", "three"}
+        d.start()
+        windows(d, "one", "two", "three")
+        # Closing windows one by one leaves only the last.
+        d.do("close-window", window=1)
+        time.sleep(2.2)
+        d.do("close-window", window=2)
+        time.sleep(2.2)
+        left = d.titles()
+        assert len(left) == 1, left
+        d.do("close-window", window=3)
+        d.wait_end()
+        d.start()
+        time.sleep(0.5)
+        assert d.titles() == left, (d.titles(), left)
+
+
+def test_a_closed_window_leaves_nothing_behind():
+    import collections, json
+    with Desk() as d:
+        a, b = (demo.shop(d, n, server=False) for n in ("one", "two"))
+        demo.edit(b)
+        d.start(a, wait="Current repo: one")
+        for i in range(4):
+            d.again(b)
+            windows(d, "one", "two")
+            d.do("show-history", window=i + 2)
+            d.do("show-changes", window=i + 2)
+            d.do("discard-all", window=i + 2)
+            d.see("Discard the changes in 3 files?")
+            d.press("Cancel", exact=True)
+            time.sleep(0.4)
+            d.do("close-window", window=i + 2)
+            windows(d, "one")
+            size = json.loads((d.dir / "home/.config/perch/settings.json").read_text())
+            assert (size["width"], size["height"]) == d.size, "the next window has another size"
+        time.sleep(1)
+        alive = collections.Counter(p[6] for p in d.places() if p[0] == "Alive")
+        assert set(alive.values()) == {1}, alive
+
+
+def test_a_question_and_undo_stay_with_their_repo():
+    with Desk() as d:
+        a, b = (demo.shop(d, n, server=False) for n in ("one", "two"))
+        for r in (a, b):
+            demo.edit(r)
+        d.config(repos=[str(a), str(b)])
+        d.start(a, wait="Current repo: one")
+        before = (b / "public/style.css").read_bytes()
+        d.do("discard-all")
+        d.press("Discard", exact=True)
+        d.see("Changes discarded")
+        # The same window shows the other repo now. The Undo of the first one is gone.
+        d.do("switch-repo")
+        d.click("two")
+        d.see("Current repo: two")
+        assert not d.all("Undo", "button", exact=True)
+        assert (b / "public/style.css").read_bytes() == before
+        # The folder of an open repo goes away while a question is open.
+        d.do("discard-all")
+        d.see("Discard the changes in 3 files?")
+        b.rename(b.with_name("moved"))
+        d.do("refresh")
+        d.see("This folder is gone")
+        d.gone("Discard the changes in 3 files?")
+        assert (b.with_name("moved") / "public/style.css").read_bytes() == before
+
+
 def test_review_an_agent():
     with Desk() as d:
         r = demo.shop(d)

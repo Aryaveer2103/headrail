@@ -5,6 +5,29 @@ use crate::diff_view::Row;
 use adw::prelude::*;
 use std::fmt::Write as _;
 
+type Gone = Box<dyn Fn() -> bool>;
+
+thread_local! {
+    static MADE: std::cell::RefCell<Vec<(&'static str, Gone)>> = std::cell::RefCell::default();
+}
+
+fn note<T: IsA<gtk::glib::Object>>(name: &'static str, o: &T) {
+    let w = o.downgrade();
+    MADE.with_borrow_mut(|m| m.push((name, Box::new(move || w.upgrade().is_none()))));
+}
+
+/// Remembers a new window, to see later that closing it freed everything.
+pub fn count(app: &std::rc::Rc<crate::window::App>) {
+    let w = std::rc::Rc::downgrade(app);
+    MADE.with_borrow_mut(|m| m.push(("App", Box::new(move || w.strong_count() == 0))));
+    note("window", &app.window);
+    note("changes list", &app.changes.pane.view.list);
+    note("review list", &app.review.pane.view.list);
+    note("history", &app.history.side);
+    note("sync", &app.sync.root);
+    note("branch button", &app.branch_button.button);
+}
+
 pub fn write_places(window: &adw::ApplicationWindow) {
     let Some(file) = std::env::var_os("PERCH_TEST_PLACES") else {
         return;
@@ -19,6 +42,10 @@ pub fn write_places(window: &adw::ApplicationWindow) {
     icons(window.upcast_ref(), &theme, &mut out);
     let focus = gtk::prelude::RootExt::focus(window).map_or("nothing", |f| f.type_().name());
     let _ = writeln!(out, "Focus\t0\t0\t1\t1\t1\t{focus}");
+    MADE.with_borrow_mut(|m| m.retain(|(_, gone)| !gone()));
+    for name in MADE.with_borrow(|m| m.iter().map(|(n, _)| *n).collect::<Vec<_>>()) {
+        let _ = writeln!(out, "Alive\t0\t0\t1\t1\t1\t{name}");
+    }
     // How small the window can get before something is cut off.
     if let Some(c) = window.content() {
         let _ = writeln!(
