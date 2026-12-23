@@ -150,8 +150,8 @@ impl DiffPane {
             Content::Text(t) => {
                 self.counts.set_text(&format!("+{} \u{2212}{}", t.added(), t.deleted()));
                 self.counts.update_property(&[gtk::accessible::Property::Label(&format!(
-                    "{} lines added, {} deleted",
-                    t.added(),
+                    "{} added, {} deleted",
+                    ui::count(t.added(), "line", "lines"),
                     t.deleted()
                 ))]);
                 self.view.show(

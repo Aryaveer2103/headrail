@@ -316,7 +316,7 @@ mod row {
             let mut h = line;
             for l in self.layouts.borrow().iter().flatten() {
                 l.set_width(room * pango::SCALE);
-                h = h.max(l.pixel_size().1);
+                h = h.max(l.pixel_size().1 + ABOVE + BELOW);
             }
             (h, h, -1, -1)
         }
@@ -334,16 +334,25 @@ glib::wrapper! {
 
 /// Moves `y` a little so that the letters stand on a whole pixel. Between two
 /// pixels, GTK redraws one line too few and leaves specks of old text behind.
-fn on_pixel(l: &pango::Layout, y: f32) -> f32 {
+fn on_pixel(l: &pango::Layout, y: f32, scale: f32) -> f32 {
     let base = l.baseline() as f32 / pango::SCALE as f32;
-    (y + base).round() - base
+    ((y + base) * scale).round() / scale - base
 }
+
+/// Space above and below the text of a row.
+const ABOVE: i32 = 1;
+const BELOW: i32 = 2;
 
 impl Row {
     #[cfg(debug_assertions)]
     pub fn first_text(&self) -> String {
         let l = self.imp().layouts.borrow();
         l.iter().flatten().map(|l| l.text().to_string()).collect::<Vec<_>>().join(" | ")
+    }
+
+    /// How many pixels of the screen one unit has.
+    fn scale(&self) -> f32 {
+        self.native().and_then(|n| n.surface()).map_or(1.0, |s| s.scale() as f32)
     }
 
     fn kind(&self, v: &Inner) -> Option<RowKind> {
@@ -457,7 +466,7 @@ impl Row {
             at += g.sign;
             if let Some(t) = layout {
                 s.save();
-                s.translate(&graphene::Point::new(at.round(), on_pixel(t, 0.0)));
+                s.translate(&graphene::Point::new(at.round(), on_pixel(t, ABOVE as f32, self.scale())));
                 s.append_layout(t, &self.color());
                 s.restore();
             }
@@ -558,7 +567,7 @@ impl Inner {
         }
         let l = self.list.create_pango_layout(Some("0000000000"));
         let (w, h) = l.pixel_size();
-        let size = ((w + 9) / 10, h.max(1) + 3);
+        let size = ((w + 9) / 10, h.max(1) + ABOVE + BELOW);
         if self.list.is_mapped() {
             self.size.set(size);
         }
@@ -591,7 +600,7 @@ impl Inner {
             _ => x + w - tw - 4.0,
         };
         s.save();
-        s.translate(&graphene::Point::new(x.round(), on_pixel(&l, 1.0)));
+        s.translate(&graphene::Point::new(x.round(), on_pixel(&l, ABOVE as f32, row.scale())));
         s.append_layout(&l, color);
         s.restore();
     }
@@ -601,7 +610,7 @@ impl Inner {
         let s = shown.as_ref().expect("rows exist only while a diff is shown");
         let text = s.text(i);
         let p = palette(adw::StyleManager::default().is_dark(), self.other_colors.get());
-        let attrs = pango::AttrList::new();
+        let attrs = plain();
         if let Some(lang) = s.lang {
             let mut spans = Vec::new();
             highlight::line(lang, &text, s.state(i), &mut spans);
@@ -772,7 +781,24 @@ fn different(a: &str, b: &str) -> Option<std::ops::Range<usize>> {
         .sum();
     let r = start..a.len() - end;
     let shared = a[..start].trim().len() + a[a.len() - end..].trim().len();
-    (!r.is_empty() && shared * 3 >= a.trim().len()).then_some(r)
+    (!r.is_empty() && shared * 3 >= a.trim().len()).then(|| from_word_start(a, r))
+}
+
+/// "a simple" to "a small and simple" is "small and " and not "mall and s".
+/// Both say the same, so take the one that begins with a word.
+fn from_word_start(a: &str, r: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    let in_word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut at = r.clone();
+    loop {
+        let before = a[..at.start].chars().next_back();
+        if !before.is_some_and(in_word) || !a[at.start..].starts_with(in_word) {
+            return at;
+        }
+        match (before, a[..at.end].chars().next_back()) {
+            (Some(x), Some(y)) if x == y => at = at.start - x.len_utf8()..at.end - x.len_utf8(),
+            _ => return r,
+        }
+    }
 }
 
 impl DiffView {
@@ -838,6 +864,8 @@ impl DiffView {
         };
         let again = restyle.clone();
         adw::StyleManager::default().connect_dark_notify(move |_| again());
+        let again = restyle.clone();
+        gtk::Settings::for_display(&v.list.display()).connect_gtk_xft_hinting_notify(move |_| again());
         v.list.connect_map(move |_| restyle());
         v
     }
@@ -1130,6 +1158,13 @@ fn new_bar(v: &Rc<Inner>) -> Rc<Bar> {
     b
 }
 
+/// Long lines break without a hyphen, because it would look like a part of the code.
+fn plain() -> pango::AttrList {
+    let attrs = pango::AttrList::new();
+    attrs.insert(pango::AttrInt::new_insert_hyphens(false));
+    attrs
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1140,6 +1175,11 @@ mod tests {
             Content::Text(t) => Arc::new(t),
             c => panic!("{c:?}"),
         }
+    }
+
+    #[test]
+    fn long_lines_get_no_hyphens() {
+        assert!(plain().to_str().contains("insert-hyphens false"), "{}", plain().to_str());
     }
 
     #[test]
@@ -1161,6 +1201,10 @@ mod tests {
         assert_eq!(different("completely", "other text"), None);
         assert_eq!(different("é1é", "é2é"), Some(2..3));
         assert_eq!(different("aa", "aaa"), None);
+        let long = "a small and simple app";
+        assert_eq!(&long[different(long, "a simple app").unwrap()], "small and ");
+        assert_eq!(different("a simple app", long), None);
+        assert_eq!(different("let ab = é;", "let ac = é;"), Some(5..6));
     }
 
     #[test]
