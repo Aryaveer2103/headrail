@@ -46,3 +46,4 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: The prompt that a hook receives is never stored or logged, not even its first words.
 - 2026-12-23: Our own Markdown reader (perch-core/src/markdown.rs) and no library, because a label needs Pango markup and pictures must never be loaded. Links that are not web pages stay plain text.
 - 2026-12-23: A new repo on GitHub is private unless the user switches that off. Creating one cannot be cancelled halfway, because then nobody would know whether it exists.
+- 2026-12-23: Boxes inside list rows use `ui::cell`, never `gtk::Box::new`. The reason is written there. perf cannot run here without changing a system setting, so the cause was found with a small sampler and a debugger breakpoint.

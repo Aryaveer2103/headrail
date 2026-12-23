@@ -70,8 +70,8 @@ fn factory() -> gtk::SignalListItemFactory {
     let f = gtk::SignalListItemFactory::new();
     f.connect_setup(|_, o| {
         let Some(item) = o.downcast_ref::<gtk::ListItem>() else { return };
-        let b = ui::column(2);
-        let first = ui::row(6);
+        let b = ui::cell(gtk::Orientation::Vertical, 2);
+        let first = ui::cell(gtk::Orientation::Horizontal, 6);
         let subject = ui::label("", &[]);
         subject.set_hexpand(true);
         first.append(&subject);

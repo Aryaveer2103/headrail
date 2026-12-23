@@ -393,10 +393,10 @@ impl Inner {
     }
 
     fn widgets(self: &Rc<Self>) -> Rc<Widgets> {
-        let root = ui::row(8);
+        let root = ui::cell(gtk::Orientation::Horizontal, 8);
         let tick = gtk::CheckButton::builder().valign(gtk::Align::Center).focusable(false).build();
         tick.update_property(&[gtk::accessible::Property::Label(self.tick_label)]);
-        let texts = ui::column(0);
+        let texts = ui::cell(gtk::Orientation::Vertical, 0);
         texts.set_hexpand(true);
         texts.set_valign(gtk::Align::Center);
         let name = ui::label("", &["file-name"]);

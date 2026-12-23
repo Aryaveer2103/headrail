@@ -226,9 +226,13 @@ fn inline(s: &str, refs: &Refs, depth: u8, in_link: bool) -> String {
     }
     let mut at = 0;
     let mut before = ' ';
+    // Signs that turned out to mean nothing. After many of them this is not
+    // Markdown that anybody wrote, so the rest stays as it is.
+    let mut useless = 0;
     while let Some(c) = s[at..].chars().next() {
         let rest = near(&s[at..]);
         let used = match c {
+            _ if useless > 200 => None,
             '\\' => rest[1..].chars().next().filter(char::is_ascii_punctuation).map(|n| {
                 escape_char(n, &mut out);
                 2
@@ -264,6 +268,7 @@ fn inline(s: &str, refs: &Refs, depth: u8, in_link: bool) -> String {
             _ => None,
         };
         let used = used.unwrap_or_else(|| {
+            useless += usize::from("`![<*_~".contains(c));
             escape_char(c, &mut out);
             c.len_utf8()
         });
@@ -501,6 +506,6 @@ mod tests {
         let t = std::time::Instant::now();
         m(&"[".repeat(60_000));
         m(&"*a ".repeat(20_000));
-        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
+        assert!(t.elapsed().as_secs() < 1, "{:?}", t.elapsed());
     }
 }

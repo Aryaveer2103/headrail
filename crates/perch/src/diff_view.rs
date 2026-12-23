@@ -877,7 +877,7 @@ impl DiffView {
             let (Some(v), Some(item)) = (w.upgrade(), item.downcast_ref::<gtk::ListItem>()) else {
                 return;
             };
-            item.set_child(Some(&gtk::Box::new(gtk::Orientation::Vertical, 0)));
+            item.set_child(Some(&crate::ui::cell(gtk::Orientation::Vertical, 0)));
             let w = Rc::downgrade(&v);
             // Lines above came or went: same row, other place.
             item.connect_position_notify(move |item| {
@@ -1111,7 +1111,8 @@ fn new_row(v: &Rc<Inner>) -> Row {
 }
 
 fn new_bar(v: &Rc<Inner>) -> Rc<Bar> {
-    let root = gtk::Box::builder().spacing(8).css_classes(["block-bar"]).build();
+    let root = crate::ui::cell(gtk::Orientation::Horizontal, 8);
+    root.add_css_class("block-bar");
     let check = gtk::CheckButton::builder().tooltip_text("Put this block into the commit").build();
     check.update_property(&[gtk::accessible::Property::Label("Put this block into the commit")]);
     let label = gtk::Label::builder()

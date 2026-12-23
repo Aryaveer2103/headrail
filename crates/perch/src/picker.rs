@@ -181,9 +181,9 @@ fn factory() -> gtk::SignalListItemFactory {
         let Some(item) = o.downcast_ref::<gtk::ListItem>() else {
             return;
         };
-        let line = ui::row(10);
+        let line = ui::cell(gtk::Orientation::Horizontal, 10);
         line.append(&gtk::Image::new());
-        let texts = ui::column(0);
+        let texts = ui::cell(gtk::Orientation::Vertical, 0);
         texts.set_hexpand(true);
         texts.set_valign(gtk::Align::Center);
         texts.append(&ui::label("", &[]));

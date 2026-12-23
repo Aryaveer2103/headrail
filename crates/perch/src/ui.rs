@@ -81,6 +81,14 @@ pub fn column(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Vertical, spacing)
 }
 
+/// A box for the rows of long lists. The theme has rules like
+/// `scrolledwindow + actionbar > revealer > box`. Because of them GTK works
+/// out the style of every single `box` again, and that was more than half of
+/// the time while scrolling. With another name the rows share one style.
+pub fn cell(o: gtk::Orientation, spacing: i32) -> gtk::Box {
+    gtk::Box::builder().css_name("cell").orientation(o).spacing(spacing).build()
+}
+
 pub fn count(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
 }
