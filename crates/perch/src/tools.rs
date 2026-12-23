@@ -68,6 +68,28 @@ static TERMINALS: &[Terminal] = &[
     terminal("xterm", "xterm", &["-e"]),
 ];
 
+/// A coding agent that runs in a terminal. Perch starts the plain program and
+/// never adds options, so an agent asks for permission as it always does.
+pub struct Agent {
+    pub name: &'static str,
+    pub program: &'static str,
+}
+
+pub static AGENTS: &[Agent] = &[
+    Agent { name: "Claude Code", program: "claude" },
+    Agent { name: "Codex", program: "codex" },
+    Agent { name: "Gemini CLI", program: "gemini" },
+    Agent { name: "OpenCode", program: "opencode" },
+    Agent { name: "Cursor Agent", program: "cursor-agent" },
+    Agent { name: "Copilot CLI", program: "copilot" },
+    Agent { name: "Aider", program: "aider" },
+    Agent { name: "Amp", program: "amp" },
+];
+
+pub fn agents() -> Vec<&'static Agent> {
+    AGENTS.iter().filter(|a| here(a.program)).collect()
+}
+
 fn here(program: &str) -> bool {
     glib::find_program_in_path(program).is_some()
 }
@@ -122,6 +144,16 @@ impl App {
         if !ok {
             self.toast("Perch found no terminal that it knows");
         }
+    }
+
+    /// Opens a terminal in any folder, with an agent in it if one is given.
+    pub fn terminal_at(&self, folder: &Path, agent: Option<&Agent>) -> bool {
+        let Some(t) = self.terminal() else { return false };
+        let words = match agent {
+            Some(a) => command(t.program, t.run, &[a.program.into()]),
+            None => command(t.program, &[], &[]),
+        };
+        start(&words, folder).is_ok()
     }
 
     /// Opens the whole repo in the chosen editor.

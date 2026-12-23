@@ -7,6 +7,7 @@ mod common;
 mod discard;
 mod github;
 mod hostile;
+mod parallel;
 mod reading;
 mod review;
 mod rewrite;

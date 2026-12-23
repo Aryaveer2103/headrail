@@ -68,3 +68,8 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: The graph draws at most 8 lanes. More would leave no room for the messages in the sidebar. Lanes further right share a grey line.
 - 2026-12-23: Graph colours were computed: every two stay apart with normal sight and without red or green cones, and each stands out from the background. A unit test checks this. Merges are rings and the current commit has a double ring, so nothing depends on colour alone.
 - 2026-12-23: Dragging commits works only in "This branch". In the graph, rows next to each other often do not belong together.
+- 2026-12-23: Workspaces start from the last commit, not from uncommitted changes. The dialog says so. Mixing both would make "keep this one" hard to understand.
+- 2026-12-23: "Keep this one" brings everything over or nothing. If the same places changed in both, it names the files and explains the way over a commit and a merge, where conflicts can be settled one by one.
+- 2026-12-23: Perch cannot know if an agent is finished or crashed. It shows which programs run in the folder, and nothing more.
+- 2026-12-23: Removing a workspace needs a saved copy of all files, and a second look right before, so an agent that still writes keeps its folder. Its branch stays if it has commits.
+- 2026-12-23: No field for the task. Passing a text to an agent would mean options, and a text that starts with "-" could turn into one.

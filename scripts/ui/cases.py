@@ -1636,3 +1636,138 @@ def test_a_hostile_repo():
         assert d.app.poll() is None
         assert not r.exists(), "the folder was made again"
         d.shot("folder-gone")
+
+
+AGENTS = ("claude", "codex", "gemini", "opencode", "cursor-agent", "copilot", "aider", "amp")
+
+
+def fake_agents(d, **scripts):
+    """Puts a script in the place of every agent, so that no test can ever
+    start a real one, and a "terminal" that only runs what it is given."""
+    import os
+    b = d.dir / "bin"
+    b.mkdir()
+    terminal = 'printf "%s|" "$PWD" "$@" >>"$HOME/started"; echo >>"$HOME/started"\n[ $# = 0 ] || exec "$@"'
+    for n, script in {**dict.fromkeys(AGENTS, "exit 0"), "xdg-terminal-exec": terminal, **scripts}.items():
+        (b / n).write_text(f"#!/bin/sh\n{script}\n")
+        (b / n).chmod(0o755)
+    d.env["PATH"] = f"{b}:{os.environ['PATH']}"
+
+
+def own_state(d, r):
+    """Without the branches that belong to the workspaces."""
+    refs, *rest = repo_state(d, r)
+    return [l for l in refs if "/parallel/" not in l], *rest
+
+
+def test_agents_side_by_side():
+    """Small scripts play the agents. Their "terminal" runs them in the folder."""
+    with Desk() as d:
+        fake_agents(
+            d,
+            # Changes the same file as the next one, and goes on for a while.
+            claude='printf "/* claude */\\n" >>public/style.css; echo new >claude.txt\nwhile [ ! -e "$HOME/finish" ]; do sleep 0.1; done',
+            codex='printf "/* codex */\\n" >>public/style.css; git -c user.name=C -c user.email=c@example.com commit -qam "By codex"',
+        )
+        r = demo.shop(d)
+        demo.write(r, ".env", "SECRET=1\n")
+        demo.write(r, ".git/info/exclude", ".env\n")
+        demo.write(r, "README.md", "my own change\n")
+        before = own_state(d, r)
+        d.start(r, wait="README.md")
+        d.key("ctrl+shift+e")
+        d.see("New workspaces")
+        d.see("Your 1 uncommitted change stays here")
+        d.see("May hold passwords or keys")
+        time.sleep(0.5)
+        d.shot("parallel-new")
+        d.press("Make them", exact=True)
+        d.see("Claude Code is running")
+        d.see("2 files changed")
+        d.see("1 commit")
+        top = next((d.dir / "home/.local/share/perch/workspaces").iterdir())
+        assert sorted(p.name for p in top.iterdir()) == ["claude", "codex"]
+        assert not (top / "claude/.env").exists()
+        started = (d.dir / "home/started").read_text().splitlines()
+        assert sorted(started) == [f"{top}/claude|claude|", f"{top}/codex|codex|"], started
+        time.sleep(0.4)
+        d.shot("parallel")
+        # It is live.
+        demo.write(top / "codex", "more.txt", "1\n")
+        d.see("2 files changed · +2 −0 · 1 commit")
+        assert own_state(d, r) == before
+        d.press("Compare…", exact=True)
+        d.see("Both changed this file, and not in the same way")
+        d.see("codex */")
+        d.see("claude */")
+        time.sleep(0.3)
+        d.shot("parallel-compare")
+        d.click("claude.txt", exact=True)
+        d.see("Only “claude” changed this file")
+        time.sleep(0.6)
+        d.shot("parallel-compare-one")
+        d.key("esc")
+        # One that is still at work asks first.
+        d.press("Keep this one: claude", exact=True)
+        d.see("Claude Code is running. Keep it already?")
+        d.press("Cancel", exact=True)
+        (d.dir / "home/finish").touch()
+        d.see("Nothing is running there")
+        d.press("Keep this one: codex", exact=True)
+        d.see("Nothing is committed yet")
+        d.see("more.txt")
+        assert "codex" in (r / "public/style.css").read_text()
+        assert (r / "README.md").read_text() == "my own change\n"
+        d.shot("parallel-kept")
+        d.press("Undo", exact=True)
+        d.see("Everything is as it was before")
+        assert own_state(d, r) == before
+        # Removing says what is unfinished, and it comes back whole.
+        d.key("ctrl+shift+e")
+        d.press("Remove “claude”…", exact=True)
+        d.see("2 changed files")
+        d.press("Remove", exact=True)
+        d.see("Bring back a removed workspace")
+        d.wait(lambda: not (top / "claude").exists(), "the folder to go")
+        d.press("Bring back a removed workspace…", exact=True)
+        d.see("It comes back in the same place")
+        d.press("claude, removed just now", exact=True)
+        d.wait(lambda: (top / "claude/claude.txt").exists(), "the files")
+        d.wait(lambda: d.find("Keep this one: claude", role="button"), "its card")
+        # A third one that crashes at once.
+        d.press("Add…", exact=True)
+        d.see("New workspaces")
+        time.sleep(0.4)
+        d.key("esc")
+        assert own_state(d, r) == before
+
+
+def test_agent_that_crashes_and_worktrees_of_others():
+    with Desk() as d:
+        fake_agents(d, claude="echo half >half.txt; kill -SEGV $$")
+        r = demo.shop(d)
+        other = d.dir / "home/other-tool"
+        d.git("worktree", "add", "-q", "--detach", str(other), cwd=r)
+        demo.write(other, "theirs.txt", "x\n")
+        before = own_state(d, r)
+        d.start(r, wait="No changes")
+        d.do("parallel")
+        d.see("Other folders of this repo (worktrees)")
+        d.see("1 file changed")
+        d.press("Add…", exact=True)
+        d.see("New workspaces")
+        time.sleep(0.4)
+        d.press("Make them", exact=True)
+        d.wait(lambda: d.find("Keep this one: claude", role="button"), "its card")
+        d.see("Nothing is running there")
+        d.see("1 file changed")
+        time.sleep(0.4)
+        d.shot("parallel-others")
+        d.press("Remove “other-tool”…", exact=True)
+        d.see("Another tool made this one")
+        d.press("Cancel", exact=True)
+        assert (other / "theirs.txt").exists()
+        # Looking at one opens its own window.
+        d.press("Look at it: claude", exact=True)
+        d.wait(lambda: d.find("half.txt"), "the other window")
+        assert own_state(d, r) == before

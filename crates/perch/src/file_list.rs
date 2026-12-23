@@ -24,6 +24,11 @@ pub enum Kind {
     Renamed,
     Other,
     Conflict,
+    /// For two workspaces next to each other.
+    First,
+    Second,
+    Both,
+    Same,
 }
 
 impl From<Change> for Kind {
@@ -60,6 +65,10 @@ impl Kind {
             Self::Renamed => ("R", "kind-modified", "Renamed"),
             Self::Other => ("T", "kind-modified", "Type changed"),
             Self::Conflict => ("!", "kind-conflict", "Conflict"),
+            Self::First => ("1", "kind-modified", "Changed only in the first"),
+            Self::Second => ("2", "kind-modified", "Changed only in the second"),
+            Self::Both => ("\u{2260}", "kind-conflict", "Different in both"),
+            Self::Same => ("=", "kind-new", "The same in both"),
         }
     }
 }
@@ -117,6 +126,12 @@ pub struct Inner {
 
 #[derive(Clone)]
 pub struct FileList(Rc<Inner>);
+
+impl From<Rc<Inner>> for FileList {
+    fn from(i: Rc<Inner>) -> Self {
+        Self(i)
+    }
+}
 
 impl std::ops::Deref for FileList {
     type Target = Inner;
@@ -228,6 +243,11 @@ impl FileList {
 
     /// Shows these files, which must be sorted by path. Rows that stay keep
     /// their place, and so does the selection.
+    /// For handlers that the list itself holds.
+    pub fn weak(&self) -> Weak<Inner> {
+        Rc::downgrade(&self.0)
+    }
+
     pub fn set_rows(&self, rows: Vec<FileRow>) {
         let current = self.current();
         self.quiet.set(true);

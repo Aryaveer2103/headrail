@@ -202,7 +202,7 @@ fn one_path(git: &Git, what: &str) -> Result<PathBuf> {
 
 /// Reads the settings stored in the repo and keeps those that start programs.
 /// Reading settings does not run anything.
-fn risky_settings(git: &Git) -> Result<TrustRequest> {
+pub(crate) fn risky_settings(git: &Git) -> Result<TrustRequest> {
     let out = git.quiet(["config", "--list", "--includes", "--show-scope", "-z"]).checked()?.stdout;
     let mut parts = out.split(|b| *b == 0);
     let mut settings = Vec::new();
@@ -248,4 +248,10 @@ fn is_risky(key: &str, value: &str) -> bool {
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Tells folders with the same name apart.
+pub(crate) fn short_hash(p: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    hex(&Sha256::digest(p.as_os_str().as_bytes()))[..6].to_owned()
 }

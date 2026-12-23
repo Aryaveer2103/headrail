@@ -782,7 +782,7 @@ impl App {
     }
 }
 
-fn scrolled(body: &gtk::Box) -> gtk::Widget {
+pub fn scrolled(body: &gtk::Box) -> gtk::Widget {
     let clamp = adw::Clamp::builder().maximum_size(560).child(body).build();
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -792,7 +792,7 @@ fn scrolled(body: &gtk::Box) -> gtk::Widget {
         .upcast()
 }
 
-fn page(title: &str, body: &gtk::Widget, start: Option<&gtk::Widget>) -> adw::NavigationPage {
+pub fn page(title: &str, body: &gtk::Widget, start: Option<&gtk::Widget>) -> adw::NavigationPage {
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(body));

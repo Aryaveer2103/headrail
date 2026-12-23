@@ -12,6 +12,7 @@ First public test version.
 - Review mode: checkpoints, live changes, reviewed marks, warnings, restore.
 - History with search, revert, cherry-pick and tags.
 - Clean up commits that are not on a server yet: drag to reorder, drop one onto another to combine, change a message, split one into two. With undo.
+- Try it in parallel: two to four workspaces of one repo, an agent in each, all on one screen. Compare them file by file and keep the better one.
 - Commit graph: "All branches" in History shows how all branches came together, with branch and tag names.
 - "Oh no": a button for when something went wrong. It looks at the repo, explains the fix, and can undo it.
 - Settle merge conflicts.

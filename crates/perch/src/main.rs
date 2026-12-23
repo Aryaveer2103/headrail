@@ -16,6 +16,7 @@ mod highlight;
 mod history_view;
 mod messages;
 mod ohno_view;
+mod parallel_view;
 mod picker;
 mod review_view;
 mod settings;

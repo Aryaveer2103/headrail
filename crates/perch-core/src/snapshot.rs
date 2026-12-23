@@ -180,7 +180,11 @@ fn encode(p: &RepoPath) -> String {
     }
 }
 
-fn decode(s: &str) -> RepoPath {
+pub(crate) fn encode_path(p: &std::path::Path) -> String {
+    encode(&RepoPath::new(p.as_os_str().as_bytes()))
+}
+
+pub(crate) fn decode(s: &str) -> RepoPath {
     match s.strip_prefix("hex:") {
         Some(h) => {
             let b: Vec<u8> =
@@ -513,7 +517,7 @@ impl Repo {
             branch: branch.ok().then(|| branch.text()),
             head: head.clone(),
             agent,
-            worktree: encode(&RepoPath::new(self.root().as_os_str().as_bytes())),
+            worktree: encode_path(self.root()),
             lfs: scan.lfs.iter().map(encode).collect(),
             modes: Modes::of(scan.entries.keys().filter_map(|p| Some((p, scan.stats.get(p)?)))),
             private: Vec::new(),
@@ -569,12 +573,19 @@ impl Repo {
 
     /// All points of this working folder, newest first.
     pub fn points(&self) -> Result<Vec<Point>> {
+        let here = encode_path(self.root());
+        let mut v = self.all_points()?;
+        v.retain(|p| p.meta.worktree == here);
+        Ok(v)
+    }
+
+    /// Also those of the other worktrees of this repo.
+    pub(crate) fn all_points(&self) -> Result<Vec<Point>> {
         let out = self
             .git()
             .quiet(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(tree)%00%(contents)%00", "refs/perch/"])
             .checked()?
             .stdout;
-        let here = encode(&RepoPath::new(self.root().as_os_str().as_bytes()));
         let f: Vec<_> = out.split(|b| *b == 0).map(String::from_utf8_lossy).collect();
         let mut v: Vec<Point> = f
             .as_chunks::<4>()
@@ -591,7 +602,6 @@ impl Repo {
                     meta,
                 })
             })
-            .filter(|p| p.meta.worktree == here)
             .collect();
         v.sort_by(|a, b| (b.meta.created, &b.reference).cmp(&(a.meta.created, &a.reference)));
         Ok(v)

@@ -164,6 +164,7 @@ pub static COMMANDS: &[Command] = &[
     cmd("restore-all", "Restore all files to the checkpoint", &[], true),
     cmd("mark-reviewed", "Mark this file as reviewed and go to the next", &["<Ctrl>m"], true),
     cmd("oh-no", "Something went wrong (oh no!)", &["<Ctrl><Shift>h"], true),
+    cmd("parallel", "Try it in parallel: several agents side by side", &["<Ctrl><Shift>e"], true),
     cmd("saved-states", "Checkpoints and recovery", &["<Ctrl><Shift>z"], true),
     cmd("show-history", "Show history", &["<Ctrl>2"], true),
     cmd("history-branch", "Show the history of another branch", &[], true),
@@ -275,6 +276,7 @@ impl App {
                 ("Show in the browser", "win.view-online"),
             ],
             &[
+                ("Try it in parallel\u{2026}", "win.parallel"),
                 ("Oh no! Something went wrong\u{2026}", "win.oh-no"),
                 ("Checkpoints and recovery\u{2026}", "win.saved-states"),
                 ("Put changes aside (stash)\u{2026}", "win.stash"),
@@ -759,6 +761,7 @@ impl App {
             "rename-branch" => ui::spawn(app.rename_branch()),
             "delete-branch" => ui::spawn(app.delete_branch()),
             "oh-no" => ui::spawn(app.oh_no()),
+            "parallel" => ui::spawn(app.parallel()),
             "deleted-branches" => ui::spawn(app.deleted_branches()),
             "merge" => ui::spawn(app.merge_branch()),
             "pull-requests" => ui::spawn(app.pull_requests()),

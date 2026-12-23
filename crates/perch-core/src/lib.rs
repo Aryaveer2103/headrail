@@ -20,6 +20,7 @@ pub mod history;
 pub mod markdown;
 pub mod memory;
 pub mod object;
+pub mod parallel;
 pub mod path;
 pub mod pictures;
 pub mod repo;

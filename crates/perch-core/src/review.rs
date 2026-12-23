@@ -7,7 +7,7 @@ use crate::files;
 use crate::git::Cancel;
 use crate::path::RepoPath;
 use crate::repo::{Repo, hex};
-use crate::snapshot::{Entry, IdCache, Point};
+use crate::snapshot::{Entry, IdCache, Point, Scan};
 use crate::status::{Change, FileChange};
 use crate::warnings::{self, Warning};
 use serde::{Deserialize, Serialize};
@@ -125,6 +125,15 @@ impl Repo {
     /// Everything that is different from a checkpoint, also after new commits
     /// or on another branch.
     pub fn changed_since(&self, point: &Point, cache: &IdCache, cancel: &Cancel) -> Result<Vec<ReviewFile>> {
+        Ok(self.changed_since_with(point, cache, cancel)?.0)
+    }
+
+    pub(crate) fn changed_since_with(
+        &self,
+        point: &Point,
+        cache: &IdCache,
+        cancel: &Cancel,
+    ) -> Result<(Vec<ReviewFile>, Scan)> {
         let then = self.entries_of(&point.tree)?;
         // Files from the checkpoint count even if they are ignored by now.
         let known: Vec<RepoPath> = then.iter().filter(|(_, e)| e.mode != 0o160000).map(|(p, _)| p.clone()).collect();
@@ -157,7 +166,7 @@ impl Repo {
             }
         }
         v.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(v)
+        Ok((v, now))
     }
 
     pub fn review_diff(&self, f: &ReviewFile, limit: usize, cancel: &Cancel) -> Result<Diff> {
