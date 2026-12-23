@@ -40,19 +40,34 @@ Pull requests need the [GitHub CLI](https://cli.github.com) (`gh auth login`). E
 ![Changes: tick files, blocks or single lines](docs/launch/changes.png)
 
 - **Commit what you mean.** Whole files, blocks or single lines. Amend, or take the last commit back.
-- **Branches, merge and stash.** If you switch with unfinished work, Perch asks whether it comes along or waits.
+- **Branches and merge.** If you switch with unfinished work, Perch asks whether it comes along or waits.
 - **Get and send.** Fetch, pull, push and publish. If the server has news, Perch says what to do.
 - **Conflicts.** Choose a side, edit it yourself, or stop and go back.
-- **History.** Search, look at any commit, revert it, copy it to another branch, or tag it.
+- **History.** Search, look at any commit, revert it, copy it to another branch, or tag it. *All branches* draws how they came together.
+- **Clean up before you push.** Drag commits to reorder them, drop one onto another to combine them, reword or split them. Your files stay the same, and commits that are on the server are left alone.
+- **Put changes aside (stash).** Everything, or only the files, blocks or lines you pick. Name them, look inside, and bring them back on any branch.
+- **Several windows**, one for each repo.
 - **Pull requests.** See them with their checks, switch to one, open a new one.
 - **Pictures and side by side** views, dark mode, and blue and orange instead of green and red.
 - **The keyboard does everything.** `Ctrl+K` finds any action.
+
+## Oh no!
+
+The lifebuoy button next to the menu is for when something went wrong: a commit on the wrong branch, a forgotten file, lost work, a deleted branch, a refused push, a merge you are stuck in, or a password in a commit.
+
+Perch looks at the repo first and puts what fits at the top. Then it says what happened, what the fix will do and what it leaves alone. There is one button for the fix, and then *Undo*. If a password is already on the server, Perch says the part that matters: change it at the service first, because deleting it from git is not enough. A few things have no undo, such as stopping a long rebase, and Perch says so before you press the button.
+
+## Two agents, keep the better one
+
+*Try it in parallel* in the menu makes two to four copies of your repo, outside of it, and opens a terminal with Claude Code, Codex or another agent in each. One screen shows what each of them changed. Compare any two file by file and press *Keep this one*: its work arrives in your folder as ordinary changes to read, and nothing is committed for you.
+
+Perch starts the plain agent and never adds options, so it asks you for permission as always. Ignored files such as `.env` are copied only if you tick them. The copies are git worktrees, so other tools see them too.
 
 ## Review mode
 
 If an agent deletes a failing test, everything passes. That is easy to miss in a long diff.
 
-1. **Save a checkpoint** before the agent starts. It includes new files and does not touch your branch.
+1. **Save a checkpoint** before the agent starts. It includes new files and does not touch your branch. For Claude Code and Codex, Perch can set up a hook that does this by itself.
 2. **Watch.** Files show up while the agent edits them, and your place in the diff stays.
 3. **Read and tick.** Mark files or blocks as reviewed. If one changes again, its mark goes away.
 4. **Look at the warnings.** Simple rules point at deleted or skipped tests, possible secrets, new dependencies, changed CI files and big deletions.
@@ -70,7 +85,7 @@ It works with any agent, because it only looks at files. There is no AI in Perch
 - It uses the git on your computer, with arguments and never through a shell.
 - It uses the network only for what you ask: git, and `gh` for pull requests. Your login stays with them.
 
-The tests crash the engine halfway through a restore and through a commit, and check that nothing is lost. [One file of tests](crates/perch-core/tests/it/hostile.rs) plays a repo that wants to do harm. The reasons behind these choices are in [DECISIONS.md](DECISIONS.md).
+The tests crash the engine in the middle of its work, fill the disk, and let a script write files the whole time, and check that nothing is lost. [One file of tests](crates/perch-core/tests/it/hostile.rs) plays a repo that wants to do harm. The reasons behind these choices are in [DECISIONS.md](DECISIONS.md).
 
 ## Numbers
 
@@ -88,7 +103,10 @@ I did not measure other apps, so I don't claim to be faster than any.
 
 ## What it can't do
 
-- No rebase, blame, commit graph or worktree management.
+- No blame, and no rebase onto another branch.
+- Cleaning up works only for commits that are not pushed yet and are not merges.
+- The graph draws eight lines side by side. More of them share a grey one.
+- Workspaces start from your last commit, without uncommitted changes, ignored files or installed packages.
 - Pull requests are for GitHub only.
 - Changes inside a submodule are not shown, only that it moved.
 - A renamed file shows as deleted and new until it is committed.

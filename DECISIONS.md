@@ -73,3 +73,5 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: Perch cannot know if an agent is finished or crashed. It shows which programs run in the folder, and nothing more.
 - 2026-12-23: Removing a workspace needs a saved copy of all files, and a second look right before, so an agent that still writes keeps its folder. Its branch stays if it has commits.
 - 2026-12-23: No field for the task. Passing a text to an agent would mean options, and a text that starts with "-" could turn into one.
+- 2026-12-23: The switch for the graph shows up only if there is another branch. The first look at History stays as simple as it was.
+- 2026-12-23: A recovery point is tried five times within a fraction of a second if files change while it is saved. After that Perch does nothing and says so.

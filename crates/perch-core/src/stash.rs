@@ -282,7 +282,7 @@ impl Repo {
                 ));
             }
         };
-        self.write_merged(&merged, &scan, cancel)?;
+        self.write_or_go_back(&merged, &scan, &point, cache, cancel)?;
         if !keep {
             let name = self.stash_name(&s.commit)?;
             self.git().user(["stash", "drop", "--quiet", &name]).checked()?;
@@ -374,11 +374,38 @@ impl Repo {
             .collect()))
     }
 
-    /// Writes the outcome of `merge_into_files`.
-    pub(crate) fn write_merged(
+    /// Writes the outcome of `merge_into_files`, all of it or nothing. If it
+    /// cannot go on, the files go back to how they were at `before`.
+    pub(crate) fn write_or_go_back(
         &self,
         merged: &[(RepoPath, Option<Entry>)],
         scan: &Scan,
+        before: &Point,
+        cache: &IdCache,
+        cancel: &Cancel,
+    ) -> Result<()> {
+        let mut touched = Vec::new();
+        let Err(e) = self.write_merged(merged, scan, &mut touched, cancel) else { return Ok(()) };
+        // Only the files that were written here. If somebody else changed
+        // another one meanwhile, that stays.
+        let left = !touched.is_empty() && self.restore(before, Some(&touched), cache, &Cancel::new()).is_err();
+        let end = if left {
+            format!(
+                " Some files are changed already. \u{201c}{}\u{201d} under Checkpoints and recovery has them as they were.",
+                before.title
+            )
+        } else {
+            " Your files are as they were before.".into()
+        };
+        Err(Error { message: format!("{}{end}", e.message), ..e })
+    }
+
+    /// Writes the outcome of `merge_into_files`.
+    fn write_merged(
+        &self,
+        merged: &[(RepoPath, Option<Entry>)],
+        scan: &Scan,
+        touched: &mut Vec<RepoPath>,
         cancel: &Cancel,
     ) -> Result<()> {
         // All contents first, so that a missing one stops before any change.
@@ -399,6 +426,7 @@ impl Repo {
         // Deleted files first, so that a folder can take a file's place.
         for (p, _) in merged.iter().filter(|(_, e)| e.is_none()) {
             files::remove(self.root(), p, scan.stats.get(p))?;
+            touched.push(p.clone());
             crash_point();
         }
         for (p, e) in merged {
@@ -425,6 +453,7 @@ impl Repo {
                 done?;
                 r.finish(saved)?;
             }
+            touched.push(p.clone());
             crash_point();
         }
         Ok(())

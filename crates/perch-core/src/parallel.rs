@@ -9,7 +9,7 @@ use crate::diff::Diff;
 use crate::error::{Error, Kind, Result};
 use crate::git::{Cancel, OnLine};
 use crate::path::RepoPath;
-use crate::repo::{Opened, Repo, risky_settings};
+use crate::repo::{Opened, Repo};
 use crate::review::{ReviewFile, Source, Summary, SummaryCache};
 use crate::snapshot::{Entries, Entry, IdCache, Meta, Point, PointKind, crash_point, encode_path, temp_index};
 use crate::status::Change;
@@ -193,8 +193,7 @@ impl Repo {
     /// Opens another folder of the same repo. The user has agreed to the
     /// settings of this one, so only other settings need a new question.
     pub fn open_workspace(&self, w: &Workspace) -> Result<Self> {
-        let known = risky_settings(self.git())?.fingerprint();
-        let r = match Self::open(&w.path, Some(&known))? {
+        let r = match Self::open(&w.path, self.agreed())? {
             Opened::Ready(r) => r,
             Opened::NeedsTrust(_) => {
                 return Err(Error::new(
@@ -215,15 +214,20 @@ impl Repo {
         Ok(r)
     }
 
-    /// Small ignored files, such as `.env`, that a new copy will not have.
-    pub fn ignored_files(&self, cancel: &Cancel) -> Result<Vec<Ignored>> {
+    /// Everything that git ignores. Whole folders end with a slash.
+    fn ignored_here(&self, cancel: &Cancel) -> Result<Vec<RepoPath>> {
         let out = self
             .git()
             .quiet(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])
             .cancel(cancel)
             .checked()?
             .stdout;
-        let list = out.split(|b| *b == 0).filter(|p| !p.is_empty() && !p.ends_with(b"/")).map(RepoPath::new);
+        Ok(out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(RepoPath::new).collect())
+    }
+
+    /// Small ignored files, such as `.env`, that a new copy will not have.
+    pub fn ignored_files(&self, cancel: &Cancel) -> Result<Vec<Ignored>> {
+        let list = self.ignored_here(cancel)?.into_iter().filter(|p| !p.as_bytes().ends_with(b"/"));
         let small =
             |p: &RepoPath| fs::symlink_metadata(p.on_disk(self.root())).is_ok_and(|m| m.is_file() && m.len() <= SMALL);
         Ok(list
@@ -270,7 +274,12 @@ impl Repo {
             let path = folder.join(path.file_name().unwrap_or_default());
             let r = cancel.check().and_then(|()| self.make_one(&path, &branch, &head, copy, cancel, on_line));
             if let Err(e) = r {
-                made.push((path, branch));
+                // If the folder is not ours, git said no because somebody else
+                // made it just now.
+                let ours = self.workspaces()?.iter().any(|w| w.path == path && w.branch.as_ref() == Some(&branch));
+                if ours || !path.exists() {
+                    made.push((path, branch));
+                }
                 self.unmake(&made, &head);
                 return Err(e);
             }
@@ -520,7 +529,7 @@ impl Repo {
                 ),
             )
         })?;
-        self.write_merged(&merged, &scan, cancel)?;
+        self.write_or_go_back(&merged, &scan, &before, cache, cancel)?;
         Ok(Kept { before, files: merged.into_iter().map(|(p, _)| p).collect() })
     }
 
@@ -538,8 +547,7 @@ impl Repo {
         if n > 0 {
             v.push(format!("{n} changed {}.", if n == 1 { "file" } else { "files" }));
         }
-        let ignored = r.ignored_files(cancel)?;
-        let names: Vec<String> = ignored.iter().take(3).map(|i| i.path.to_string()).collect();
+        let names: Vec<String> = r.ignored_here(cancel)?.iter().take(3).map(ToString::to_string).collect();
         if !names.is_empty() {
             v.push(format!("Ignored files are not saved, for example {}.", names.join(", ")));
         }

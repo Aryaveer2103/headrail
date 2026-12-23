@@ -288,3 +288,257 @@ fn a_repo_that_disappears_gives_errors_and_is_not_made_again() {
     assert!(r.save_point(PointKind::Checkpoint, "y", &t.cache, &c).is_err());
     assert!(!t.root.exists());
 }
+
+/// An agent can change the settings that all copies share, for example with
+/// `git config`. Perch must not start a program because of that.
+#[test]
+fn an_agent_cannot_sneak_in_a_program() {
+    let t = TestRepo::with(&[("a", "1\n")]);
+    let (r, c) = (t.repo(), Cancel::new());
+    let folder = t.root.parent().unwrap().join("copies");
+    let w = r.make_workspaces(&folder, &["x".into()], &[], &c, &mut |_| {}).unwrap().remove(0);
+    let ran = folder.join("ran");
+    std::fs::write(w.path.join(".gitattributes"), "* filter=evil\n").unwrap();
+    t.git(&["config", "filter.evil.clean", &format!("touch {}; cat", ran.display())]);
+    let look = r.look_at(&w, &t.cache, &mut Default::default(), &c);
+    assert_eq!(look.unwrap_err().kind, Kind::Untrusted);
+    assert_eq!(r.keep_workspace(&w, &t.cache, &c).unwrap_err().kind, Kind::Untrusted);
+    assert_eq!(r.remove_workspace(&w, &t.cache, &c).unwrap_err().kind, Kind::Untrusted);
+    assert!(!ran.exists() && w.path.exists());
+    t.git(&["config", "--remove-section", "filter.evil"]);
+    // Or put a link to something else in the place of its folder.
+    let precious = folder.join("precious");
+    std::fs::rename(&w.path, &precious).unwrap();
+    std::os::unix::fs::symlink(&precious, &w.path).unwrap();
+    assert!(r.remove_workspace(&w, &t.cache, &c).is_err());
+    assert!(precious.join("a").exists());
+}
+
+/// Odd names all the way: made by an agent, looked at, compared, kept, removed.
+#[test]
+fn odd_names_go_through_a_workspace() {
+    let t = TestRepo::with(&[("a", "1\n")]);
+    let (r, c) = (t.repo(), Cancel::new());
+    let folder = t.root.parent().unwrap().join("co pies\n$(x)");
+    let w = r.make_workspaces(&folder, &["x".into()], &[], &c, &mut |_| {}).unwrap().remove(0);
+    let names: [&[u8]; 7] =
+        [b"new\nline", b"-rf", b":(glob)*", b"sp ace\t", b"\xff\xfe", b"quote\"'$(touch x)", b"deep/\xe2\x80\xae/f"];
+    for n in names {
+        let p = w.path.join(std::ffi::OsStr::from_bytes(n));
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, n).unwrap();
+    }
+    let g = r.look_at(&w, &t.cache, &mut Default::default(), &c).unwrap();
+    assert_eq!(g.files.len(), 7);
+    let k = r.keep_workspace(&w, &t.cache, &c).unwrap();
+    assert_eq!(k.files.len(), 7);
+    for n in names {
+        assert_eq!(std::fs::read(t.root.join(std::ffi::OsStr::from_bytes(n))).unwrap(), n);
+    }
+    r.remove_workspace(&w, &t.cache, &c).unwrap();
+    let gone = r.removed_workspaces().unwrap().remove(0);
+    assert_eq!(gone.path, w.path);
+    r.bring_back_workspace(&gone, &c).unwrap();
+    assert_eq!(std::fs::read(w.path.join(std::ffi::OsStr::from_bytes(names[4]))).unwrap(), names[4]);
+}
+
+/// Runs inside a disk of a few megabytes, see below.
+#[test]
+#[ignore = "only started by the test below"]
+fn full_disk_helper() {
+    use perch_core::commit::Pick;
+    use perch_core::fix::Target;
+    use perch_core::rewrite::Group;
+    let Some(what) = std::env::var_os("PERCH_TEST_FIX") else { return };
+    let what = what.to_str().unwrap();
+    let disk = std::path::PathBuf::from(std::env::var_os("TMPDIR").unwrap());
+    let mut results = (0, 0);
+    // From nothing left to enough.
+    for kb in [0, 4, 8, 16, 28, 40, 56, 80, 120, 200, 400] {
+        let t = TestRepo::with(&[("a.txt", &"line\n".repeat(3000)), ("b.txt", "b\n"), ("c.txt", "c\n")]);
+        for n in ["one", "two", "three"] {
+            t.write(format!("{n}.txt"), n.repeat(3000));
+            t.commit_all(n);
+        }
+        let (r, c) = (t.repo(), Cancel::new());
+        let folder = t.root.parent().unwrap().join("copies");
+        let make = |n: &str| r.make_workspaces(&folder, &[n.to_owned()], &[], &c, &mut |_| {});
+        let w = make("w").unwrap().remove(0);
+        for i in 0..6 {
+            // Not the same twice, or the disk could store them as one.
+            let text: String = (0..900).map(|n| format!("{i} {}\n", n * 7919 % 1000 + i)).collect();
+            std::fs::write(w.path.join(format!("new{i}.txt")), text).unwrap();
+        }
+        std::fs::write(w.path.join("b.txt"), "from the agent\n").unwrap();
+        t.write("c.txt", "not committed\n");
+        if what == "stash" {
+            t.write("a.txt", "changed\n".repeat(4000));
+            r.stash("s", &t.cache, &c).unwrap();
+        }
+        let refs = || {
+            let all = t.git(&["for-each-ref", "--format=%(refname) %(objectname)"]);
+            all.lines().filter(|l| !l.contains("refs/perch")).map(str::to_owned).collect::<Vec<_>>()
+        };
+        let theirs = || std::fs::read_dir(&w.path).map_or(0, Iterator::count);
+        let before = (t.everything(), refs(), t.git(&["status", "--porcelain"]), theirs());
+        let own: Vec<String> = r.own_commits(&c).unwrap().into_iter().map(|c| c.id).collect();
+
+        let filler = disk.join("filler");
+        let mut f = std::fs::File::create(&filler).unwrap();
+        while std::io::Write::write(&mut f, &[7; 4096]).is_ok_and(|n| n == 4096) {}
+        let size = f.metadata().unwrap().len();
+        f.set_len(size.saturating_sub(kb * 1024)).unwrap();
+        let done = match what {
+            "keep" => r.keep_workspace(&w, &t.cache, &c).map(drop),
+            "make" => make("second").map(drop),
+            "remove" => r.remove_workspace(&w, &t.cache, &c).map(drop),
+            "order" => {
+                let order = [&own[0], &own[1]].map(|id| Group::same(id));
+                r.arrange(&order, &own[0], &t.cache, &c).map(drop)
+            }
+            "move" => r.move_commits(2, &Target::New("other"), &t.cache, &c).map(drop),
+            "back" => r.take_back(2, &t.cache, &c).map(drop),
+            "last" => {
+                let f = t.file("c.txt");
+                let picks = [Pick { file: &f, lines: None }];
+                r.change_last(&picks, "better", &t.cache, &c, &mut |_| {}).map(drop)
+            }
+            "out" => r.take_out(&[RepoPath::from("two.txt")], true, &t.cache, &c).map(drop),
+            _ => {
+                let s = r.stashes().unwrap().remove(0);
+                r.bring_back(&s, false, &t.cache, &c).map(drop)
+            }
+        };
+        drop(f);
+        std::fs::remove_file(&filler).unwrap();
+        match done {
+            Ok(()) => results.1 += 1,
+            Err(e) => {
+                results.0 += 1;
+                let now = (t.everything(), refs(), t.git(&["status", "--porcelain"]), theirs());
+                let at = format!("{what} with {kb} KB: {e} {}", e.details);
+                if e.message.contains("under Checkpoints and recovery") {
+                    // It says so, and it is true.
+                    let p = r.points().unwrap().into_iter().find(|p| e.message.contains(&p.title)).expect(&at);
+                    r.restore(&p, None, &t.cache, &c).unwrap();
+                    assert_eq!(t.everything(), before.0, "{at}");
+                } else {
+                    assert!(
+                        now == before,
+                        "{at}\n{:?}\n{:?}",
+                        (&now.1, &now.2, now.3),
+                        (&before.1, &before.2, before.3)
+                    );
+                }
+                let (ok, out) = t.try_git(&["fsck", "--connectivity-only"]);
+                assert!(ok, "{at}: {out}");
+            }
+        }
+    }
+    assert!(results.0 > 0 && results.1 > 0, "{what}: {results:?} failed and worked");
+}
+
+/// A disk that is really full, made without root. Every new action either
+/// works, or leaves everything as it was.
+#[test]
+fn a_full_disk_loses_nothing() {
+    use std::process::Command;
+    let mount = "mount -t tmpfs -o size=5m none \"$TMPDIR\"";
+    let dir = tempfile::tempdir().unwrap();
+    let small = |script: &str| {
+        let mut c = Command::new("unshare");
+        c.args(["-rm", "sh", "-c", script, "sh"]).arg(std::env::current_exe().unwrap()).env("TMPDIR", dir.path());
+        c
+    };
+    if !small(mount).status().is_ok_and(|s| s.success()) {
+        eprintln!("this computer does not let users make a small disk, so this was not tested");
+        return;
+    }
+    let all = ["keep", "make", "remove", "order", "move", "back", "last", "out", "stash"];
+    let run =
+        format!("{mount} && exec \"$1\" --ignored --exact hostile::full_disk_helper --test-threads=1 --nocapture");
+    let started: Vec<_> = all
+        .iter()
+        .map(|w| {
+            let mut c = small(&run);
+            c.env("PERCH_TEST_FIX", w).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+            (w, c.spawn().unwrap())
+        })
+        .collect();
+    let mut bad = String::new();
+    for (w, c) in started {
+        let o = c.wait_with_output().unwrap();
+        if !o.status.success() {
+            bad += &format!("--- {w}\n{}{}\n", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        }
+    }
+    assert!(bad.is_empty(), "{bad}");
+}
+
+/// An agent makes and changes files the whole time while Perch works and undoes.
+#[test]
+fn an_agent_that_writes_meanwhile_loses_nothing() {
+    use perch_core::fix::Target;
+    use perch_core::rewrite::Group;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let t = TestRepo::with(&[("a.txt", "a\n"), ("busy.txt", "0\n")]);
+    for n in ["one", "two", "three"] {
+        t.write(format!("{n}.txt"), n);
+        t.commit_all(n);
+    }
+    let (r, c) = (t.repo(), Cancel::new());
+    let folder = t.root.parent().unwrap().join("copies");
+    let w = r.make_workspaces(&folder, &["w".into()], &[], &c, &mut |_| {}).unwrap().remove(0);
+    std::fs::write(w.path.join("a.txt"), "agent\n").unwrap();
+    std::fs::write(w.path.join("new.txt"), "new\n").unwrap();
+    let head = t.git(&["rev-parse", "HEAD"]);
+    let (stop, root) = (AtomicBool::new(false), t.root.clone());
+    // Ends the thread also when something in between fails.
+    struct Stop<'a>(&'a AtomicBool);
+    impl Drop for Stop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    // Perch may refuse while files change, but must work a moment later.
+    fn soon<T>(mut f: impl FnMut() -> perch_core::Result<T>) -> T {
+        for _ in 0..30 {
+            match f() {
+                Ok(x) => return x,
+                Err(e) => assert!(matches!(e.kind, Kind::RecoveryFailed | Kind::ChangedMeanwhile), "{e}"),
+            }
+        }
+        panic!("never worked");
+    }
+    let made = std::thread::scope(|s| {
+        let agent = s.spawn(|| {
+            let mut n = 0;
+            while !stop.load(Ordering::Relaxed) {
+                n += 1;
+                std::fs::write(root.join("busy.txt"), format!("{n}\n")).unwrap();
+                std::fs::write(root.join(format!("made {n}.txt")), format!("{n}\n")).unwrap();
+                // In bursts, as agents do.
+                std::thread::sleep(std::time::Duration::from_millis(if n % 5 == 0 { 60 } else { 2 }));
+            }
+            n
+        });
+        let guard = Stop(&stop);
+        for _ in 0..4 {
+            let k = soon(|| r.keep_workspace(&w, &t.cache, &c));
+            soon(|| r.restore(&k.before, Some(&k.files), &t.cache, &c));
+            let own: Vec<String> = r.own_commits(&c).unwrap().into_iter().map(|c| c.id).collect();
+            let order = [&own[0], &own[1]].map(|id| Group::same(id));
+            let x = soon(|| r.arrange(&order, &own[0], &t.cache, &c));
+            soon(|| r.undo_rewrite(&x));
+            let x = soon(|| r.move_commits(1, &Target::New("moved"), &t.cache, &c)).undo.unwrap();
+            soon(|| r.undo_fix(&x, &t.cache, &c));
+        }
+        drop(guard);
+        agent.join().unwrap()
+    });
+    assert_eq!(t.read("busy.txt"), format!("{made}\n"));
+    for n in 1..=made {
+        assert_eq!(t.read(format!("made {n}.txt")), format!("{n}\n"));
+    }
+    assert_eq!((t.git(&["rev-parse", "HEAD"]), t.read("a.txt").as_str()), (head, "a\n"));
+}

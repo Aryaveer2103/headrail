@@ -153,6 +153,19 @@ pub struct Tips {
     pub names: HashMap<String, Vec<Name>>,
 }
 
+impl Tips {
+    /// Whether there is any branch besides the current one, here or on a server.
+    pub fn has_other_branches(&self) -> bool {
+        let all = || self.names.values().flatten();
+        let current = all().find(|n| n.kind == NameKind::Current).map(|n| n.name.as_str());
+        all().any(|n| match n.kind {
+            NameKind::Branch => true,
+            NameKind::Server => n.name.split_once('/').map(|(_, b)| b) != current,
+            NameKind::Current | NameKind::Tag => false,
+        })
+    }
+}
+
 impl Repo {
     /// Every branch and tag, here and on servers. Not what Perch and git keep
     /// for themselves, such as recovery points and stashes.

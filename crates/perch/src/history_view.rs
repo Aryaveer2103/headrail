@@ -49,6 +49,8 @@ struct Widgets {
 struct Graph {
     tips: Tips,
     lanes: Lanes,
+    /// Without other branches there is nothing to switch to.
+    others: bool,
 }
 
 impl Graph {
@@ -93,6 +95,7 @@ pub struct History {
     top: gtk::Box,
     this: gtk::ToggleButton,
     every: gtk::ToggleButton,
+    switch: gtk::Box,
     graph: RefCell<Graph>,
     detail: gtk::Stack,
     subject: gtk::Label,
@@ -304,6 +307,7 @@ impl History {
         let switch = ui::row(0);
         switch.set_css_classes(&["linked", "which"]);
         switch.set_homogeneous(true);
+        switch.set_visible(false);
         switch.append(&this);
         switch.append(&every);
         let search =
@@ -394,6 +398,7 @@ impl History {
             top,
             this,
             every,
+            switch,
             graph: RefCell::default(),
             detail,
             subject,
@@ -639,7 +644,9 @@ impl App {
                     let own = if from == "HEAD" && !searching { repo.own_commits(&stop)? } else { Vec::new() };
                     let new = unsent_of(&repo, Start::One(&from), &stop);
                     let mut g = Graph::default();
-                    Ok((g.rows(list, &new, false), own, g))
+                    let rows = g.rows(list, &new, false);
+                    g.others = repo.tips()?.has_other_branches();
+                    Ok((rows, own, g))
                 })
                 .await;
                 if cancel.is_cancelled() || !app.is_current(&s) {
@@ -649,6 +656,7 @@ impl App {
                 h.loading.set(false);
                 match r {
                     Ok((list, own, graph)) => {
+                        h.switch.set_visible(graph.others || h.shows_all());
                         h.graph.replace(graph);
                         h.own.replace(own.into_iter().map(|c| c.id).collect());
                         h.end.set(searching || list.len() < count);

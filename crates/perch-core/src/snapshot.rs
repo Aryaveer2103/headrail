@@ -429,16 +429,32 @@ impl Repo {
             )
             .with_details(e.details),
         };
-        let scan = self.scan(cache, touched, cancel).map_err(wrap)?;
+        // An agent may be writing right now. Between two writes there is room.
+        let mut tries = 0;
+        let (scan, point) = loop {
+            tries += 1;
+            let scan = self.scan(cache, touched, cancel).map_err(wrap)?;
+            self.all_saved(&scan, touched)?;
+            match self.store(PointKind::Recovery, title, None, &scan, cancel) {
+                Ok(p) => break (scan, p),
+                Err(e) if e.kind == Kind::ChangedMeanwhile && tries < 5 => {
+                    std::thread::sleep(std::time::Duration::from_millis(20 * tries));
+                }
+                Err(e) => return Err(wrap(e)),
+            }
+        };
+        self.prune_recovery(&point);
+        Ok((point, scan))
+    }
+
+    fn all_saved(&self, scan: &Scan, touched: &[RepoPath]) -> Result<()> {
         if let Some(p) = touched.iter().find(|p| scan.not_saved.contains(p)) {
             return Err(Error::new(
                 Kind::RecoveryFailed,
                 format!("Perch could not save a copy of \u{201c}{p}\u{201d}, so it changed nothing."),
             ));
         }
-        let point = self.store(PointKind::Recovery, title, None, &scan, cancel).map_err(wrap)?;
-        self.prune_recovery(&point);
-        Ok((point, scan))
+        Ok(())
     }
 
     pub(crate) fn store(

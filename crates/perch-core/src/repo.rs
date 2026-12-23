@@ -14,6 +14,8 @@ pub struct Repo {
     git_dir: PathBuf,
     common_dir: PathBuf,
     sha256: bool,
+    /// The risky settings that the user agreed to when it was opened.
+    agreed: Option<String>,
 }
 
 /// A setting stored in the repo itself that makes git start a program.
@@ -101,8 +103,9 @@ impl Repo {
         if !request.settings.is_empty() && trusted != Some(request.fingerprint().as_str()) {
             return Ok(Opened::NeedsTrust(request));
         }
+        let agreed = (!request.settings.is_empty()).then(|| request.fingerprint());
         let format = git.quiet(["rev-parse", "--show-object-format"]).checked()?.text();
-        Ok(Opened::Ready(Self { git, root, git_dir, common_dir, sha256: format == "sha256" }))
+        Ok(Opened::Ready(Self { git, root, git_dir, common_dir, sha256: format == "sha256", agreed }))
     }
 
     /// For callers that have already handled trust.
@@ -111,6 +114,10 @@ impl Repo {
             Opened::Ready(r) => Ok(r),
             Opened::NeedsTrust(_) => Err(Error::new(Kind::Untrusted, "This repo's own settings can start programs.")),
         }
+    }
+
+    pub(crate) fn agreed(&self) -> Option<&str> {
+        self.agreed.as_deref()
     }
 
     pub fn git(&self) -> &Git {
@@ -202,7 +209,7 @@ fn one_path(git: &Git, what: &str) -> Result<PathBuf> {
 
 /// Reads the settings stored in the repo and keeps those that start programs.
 /// Reading settings does not run anything.
-pub(crate) fn risky_settings(git: &Git) -> Result<TrustRequest> {
+fn risky_settings(git: &Git) -> Result<TrustRequest> {
     let out = git.quiet(["config", "--list", "--includes", "--show-scope", "-z"]).checked()?.stdout;
     let mut parts = out.split(|b| *b == 0);
     let mut settings = Vec::new();

@@ -277,6 +277,10 @@ fn the_graph_joins_every_commit_to_its_parents() {
     assert_eq!(names(&tips[1]), [(NameKind::Branch, "b1"), (NameKind::Tag, "v1")]);
     assert_eq!(names(&tips[2]), [(NameKind::Branch, "b2"), (NameKind::Server, "origin/b2")]);
     assert_eq!(names(now.head.as_ref().unwrap()), [(NameKind::Current, "main")]);
+    assert!(now.has_other_branches());
+    let one = TestRepo::with(&[("a", "0\n")]);
+    one.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    assert!(!one.repo().tips().unwrap().has_other_branches());
     let all = r.log_all(&now, 0, 1000, &c).unwrap();
     assert_eq!(all.len(), 121, "all commits once, and nothing that Perch keeps for itself");
     assert!(all.iter().all(|c| c.subject != "hidden"));
