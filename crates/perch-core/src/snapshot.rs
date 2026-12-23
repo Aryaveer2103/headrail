@@ -828,7 +828,9 @@ pub(crate) fn crash_point() {
         if let Some(n) = left
             && n.fetch_sub(1, Ordering::SeqCst) == 1
         {
-            std::process::abort();
+            // As sudden as a power cut, and the desktop does not report it as a crash.
+            // SAFETY: raise only sends a signal to this process.
+            unsafe { libc::raise(libc::SIGKILL) };
         }
     }
 }

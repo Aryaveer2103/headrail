@@ -59,7 +59,7 @@ fn heading(e: &Error) -> &'static str {
         Kind::Auth => "The server did not accept your login",
         Kind::HostKey => "This server is not known yet",
         Kind::Network => "No connection to the server",
-        Kind::RemoteNotFound => "The server has no such repo",
+        Kind::RemoteNotFound => "Not on the server",
         Kind::PushRejected => "The server did not accept this",
         Kind::Diverged => "Both sides have new commits",
         Kind::Conflict => "Some changes do not fit together",

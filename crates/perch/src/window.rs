@@ -464,6 +464,8 @@ impl App {
         self.views.set_visible_child_name(name);
         if let Some((_, b)) = self.tabs.get().and_then(|t| t.iter().find(|t| t.0 == name)) {
             b.set_active(true);
+            // Otherwise GTK picks something in the new view, such as a commit's title, and selects its text.
+            b.grab_focus();
         }
         self.refresh_review();
         self.refresh_history();

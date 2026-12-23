@@ -446,6 +446,19 @@ def test_undo_keeps_what_was_typed():
         assert "Explain how to run it" in d.text_of("More details, optional")
 
 
+def test_history_by_key_selects_no_text():
+    with Desk() as d:
+        d.start(demo.shop(d, server=False), wait="No changes")
+        d.do("commit-message")
+        d.key("ctrl+2")
+        d.see("Explain how to run it")
+        time.sleep(0.5)
+        assert next(p[6] for p in d.places() if p[0] == "Focus") == "GtkToggleButton"
+        # And a plain title when there is no server at all.
+        d.do("pull")
+        d.see("Not on the server")
+
+
 def letters(scale):
     with Desk(size=(1180 * scale, 760 * scale), scale=scale) as d:
         d.start(demo.shop(d), wait="No changes")

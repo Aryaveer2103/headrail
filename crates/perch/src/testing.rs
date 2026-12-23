@@ -14,6 +14,8 @@ pub fn write_places(window: &adw::ApplicationWindow) {
     let fonts = gtk::Settings::for_display(&gtk::prelude::WidgetExt::display(window));
     let plain = fonts.gtk_font_rendering() == gtk::FontRendering::Manual && fonts.gtk_xft_hinting() == 0;
     let _ = writeln!(out, "Letters\t0\t0\t1\t1\t1\t{}", if plain { "not hinted" } else { "hinted" });
+    let focus = gtk::prelude::RootExt::focus(window).map_or("nothing", |f| f.type_().name());
+    let _ = writeln!(out, "Focus\t0\t0\t1\t1\t1\t{focus}");
     // How small the window can get before something is cut off.
     if let Some(c) = window.content() {
         let _ = writeln!(
