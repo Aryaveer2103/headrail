@@ -187,7 +187,12 @@ impl App {
     }
 
     pub async fn push(self: Rc<Self>) {
-        match self.act("Sending commits", |r, _, cancel, on_line| r.push(cancel, on_line)).await {
+        let r = self.act("Sending commits", |r, _, cancel, on_line| r.push(cancel, on_line)).await;
+        if let Some(s) = self.session() {
+            let refused = |e: &Error| matches!(e.kind, Kind::Diverged | Kind::PushRejected);
+            s.push_refused.set(r.as_ref().is_err_and(refused));
+        }
+        match r {
             Ok(()) => self.toast("Everything is on the server now"),
             Err(e) if e.kind == Kind::Diverged => {
                 let body = "Someone added commits to this branch on the server. Get them first, then send yours.";

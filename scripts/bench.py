@@ -67,7 +67,9 @@ class Bus:
         self.c.call_sync(self.id, self.path + "/window/1", "org.gtk.Actions", "Activate", self.GLib.Variant("(sava{sv})", (action, [], {})), None, 0, 5000, None)
 
     def open(self, folder):
-        self.c.call_sync(self.id, self.path, "org.freedesktop.Application", "Open", self.GLib.Variant("(asa{sv})", ([folder.as_uri()], {})), None, 0, 5000, None)
+        """In the first window, not in one of its own."""
+        v = self.GLib.Variant("(sava{sv})", ("timing-open", [self.GLib.Variant("s", str(folder))], {}))
+        self.c.call_sync(self.id, self.path + "/window/1", "org.gtk.Actions", "Activate", v, None, 0, 5000, None)
 
 
 def fast_import(root, blocks):
@@ -89,17 +91,27 @@ def data(b):
 
 
 def big_repo(root):
-    """10,000 files, and 50,000 commits that each change one of them."""
+    """10,000 files, and 50,000 commits that each change one of them, on six
+    branches that are merged into main again and again."""
     now = int(time.time())
 
     def blocks():
-        yield b"commit refs/heads/main\ncommitter A Person <a@example.com> %d +0000\n" % (now - 50_000 * 600) + data(b"Start")
+        yield b"commit refs/heads/main\nmark :1\ncommitter A Person <a@example.com> %d +0000\n" % (now - 50_000 * 600) + data(b"Start")
         for i in range(10_000):
             yield b"M 644 inline src/part%02d/file%04d.rs\n" % (i % 100, i) + data(b"".join(b"let value_%d = %d;\n" % (n, n * i) for n in range(40)))
         yield b"M 644 inline big.txt\n" + data(b"".join(b"line %d of a long file\n" % n for n in range(12_000)))
+        last = [1] * 6
         for i in range(1, 50_000):
-            yield b"commit refs/heads/main\ncommitter Person %d <p%d@example.com> %d +0000\n" % (i % 40, i % 40, now - (50_000 - i) * 600)
-            yield data(b"Change number %d in part %d" % (i, i % 100)) + b"M 644 inline src/part%02d/file%04d.rs\n" % (i % 100, i % 10_000) + data(b"let value = %d;\n" % i)
+            lane = i % 6
+            name = b"side%d" % lane if lane else b"main"
+            yield b"commit refs/heads/%s\nmark :%d\ncommitter Person %d <p%d@example.com> %d +0000\n" % (name, i + 1, i % 40, i % 40, now - (50_000 - i) * 600)
+            yield data(b"Change number %d in part %d" % (i, i % 100)) + b"from :%d\n" % last[lane]
+            last[lane] = i + 1
+            if i % 12 == 0:
+                side = i // 12 % 5 + 1
+                yield b"merge :%d\n" % last[side]
+                last[side] = i + 1
+            yield b"M 644 inline src/part%02d/file%04d.rs\n" % (i % 100, i % 10_000) + data(b"let value = %d;\n" % i)
 
     fast_import(root, blocks())
     # A diff with 10,000 changed lines, and a few ordinary changes.
@@ -199,6 +211,13 @@ def main():
         report("history of 50,000: frames per second while scrolling", f[0] / 6, "fps")
         report("history of 50,000: time per frame, 95% of frames", f[2], "ms", 16)
         report("history of 50,000: slowest frame", f[3], "ms")
+        bus.do("all-branches")
+        time.sleep(1.5)
+        f = scroll(d, bus, 150, 400, 6)
+        report("graph of 50,000: frames per second while scrolling", f[0] / 6, "fps")
+        report("graph of 50,000: time per frame, 95% of frames", f[2], "ms", 16)
+        report("graph of 50,000: slowest frame", f[3], "ms")
+        bus.do("all-branches")
         report("memory with the big repo, after scrolling (PSS)", pss(d), "MB", 150)
 
         print("engine")

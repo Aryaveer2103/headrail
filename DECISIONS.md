@@ -61,3 +61,10 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: Cleaning up commits does not use `git rebase`. New commits are built on the side with merge-tree and commit-tree, the final files are compared, and one update-ref moves the branch. So there is no half-done state, and the working files are never touched.
 - 2026-12-23: Cleaning up covers only commits that are on no server, have no tag and are no merge, and that sit on top of the branch. There is no "do it anyway".
 - 2026-12-23: Dropping one commit onto another always shows the combined message first, because a slip of the mouse should not combine anything. Moving asks nothing, as it has Undo.
+- 2026-12-23: "Oh no" lists all problems but puts those that fit first. For the others it says why it does nothing. If the server has older versions of the user's own commits, Perch does not guess.
+- 2026-12-23: Taking a file out of commits works for the whole file, not for the line with the password. The file then shows up as a change, where the line can be removed. Commits that held nothing else go away.
+- 2026-12-23: For a password on the server there is no button that changes old commits. The first thing on that page is to change it at the service.
+- 2026-12-23: Undo refuses when the result was pushed meanwhile, also for cleaned up commits. Going back would leave two versions of the same work.
+- 2026-12-23: The graph draws at most 8 lanes. More would leave no room for the messages in the sidebar. Lanes further right share a grey line.
+- 2026-12-23: Graph colours were computed: every two stay apart with normal sight and without red or green cones, and each stands out from the background. A unit test checks this. Merges are rings and the current commit has a double ring, so nothing depends on colour alone.
+- 2026-12-23: Dragging commits works only in "This branch". In the graph, rows next to each other often do not belong together.

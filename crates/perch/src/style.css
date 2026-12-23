@@ -120,3 +120,16 @@ listview.commits .drop-into { outline: 2px solid var(--accent-bg-color); outline
 .perch-message-button { min-height: 28px; padding: 0 14px; border-radius: 14px; background: rgba(255,255,255,0.16); color: #fff; }
 .perch-message-button:hover { background: rgba(255,255,255,0.24); }
 .perch-message .flat { min-height: 28px; min-width: 28px; padding: 0; border-radius: 14px; color: #fff; }
+
+.oh-no { padding: 6px 18px 24px 18px; }
+.oh-no button.pill { margin-top: 6px; }
+.details-card { border: 1px solid var(--line); border-radius: 12px; background: var(--card-bg-color); }
+.details-card textview { padding: 10px 14px; background: transparent; }
+.details-card textview text { background: transparent; }
+
+/* All branches in History. The lines must touch from row to row. */
+.which button { min-height: 24px; padding: 0 8px; font-weight: 500; }
+listview.commits.with-graph > row { padding: 0 12px 0 8px; margin: 0 6px; min-height: 50px; border-radius: 0; }
+listview.commits .tag.chip-current { background: var(--accent-bg-color); color: var(--accent-fg-color); }
+listview.commits .tag.chip-tag { background: color-mix(in srgb, #d98a1f 24%, transparent); border-radius: 4px; }
+listview.commits .tag.chip-server { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent); }

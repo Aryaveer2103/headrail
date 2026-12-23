@@ -38,7 +38,7 @@ pub struct Committed {
     pub recovery: Option<Point>,
 }
 
-type IndexState = BTreeMap<RepoPath, Vec<(u32, String, u8)>>;
+pub(crate) type IndexState = BTreeMap<RepoPath, Vec<(u32, String, u8)>>;
 
 impl Repo {
     pub fn commit(
@@ -241,7 +241,7 @@ impl Repo {
         Ok(out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(RepoPath::new).collect())
     }
 
-    fn index_state(&self, paths: &BTreeSet<&RepoPath>) -> Result<IndexState> {
+    pub(crate) fn index_state(&self, paths: &BTreeSet<&RepoPath>) -> Result<IndexState> {
         self.index_state_of(&self.git_dir().join("index"), paths)
     }
 
@@ -264,7 +264,7 @@ impl Repo {
     }
 
     /// Makes an index hold exactly these entries for these paths.
-    fn set_index(&self, index: &Path, state: &IndexState) -> Result<()> {
+    pub(crate) fn set_index(&self, index: &Path, state: &IndexState) -> Result<()> {
         if state.is_empty() {
             return Ok(());
         }

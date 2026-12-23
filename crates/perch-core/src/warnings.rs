@@ -315,7 +315,7 @@ fn is_check(l: &str) -> bool {
     )
 }
 
-fn is_secret_file(name: &str) -> bool {
+pub(crate) fn is_secret_file(name: &str) -> bool {
     let example = ["example", "sample", "template", "dist"].iter().any(|e| name.contains(e));
     !example
         && (name == ".env"
@@ -338,7 +338,7 @@ fn is_secret_file(name: &str) -> bool {
             || name.ends_with(".keystore"))
 }
 
-fn secret_kind(l: &str) -> Option<&'static str> {
+pub(crate) fn secret_kind(l: &str) -> Option<&'static str> {
     // A known start followed by enough characters of the right sort.
     let shape = |start: &str, min: usize| {
         l.match_indices(start).any(|(i, _)| {

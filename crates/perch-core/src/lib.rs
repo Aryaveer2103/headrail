@@ -12,8 +12,10 @@ pub mod diff;
 pub mod discard;
 pub mod error;
 pub mod files;
+pub mod fix;
 pub mod git;
 pub mod github;
+pub mod graph;
 pub mod history;
 pub mod markdown;
 pub mod memory;
@@ -27,6 +29,7 @@ pub mod snapshot;
 pub mod stash;
 pub mod status;
 pub mod sync;
+pub mod trouble;
 pub mod warnings;
 pub mod watch;
 

@@ -212,7 +212,7 @@ fn history_search_files_and_tags() {
     assert!(r.commit_diff(&l[0], &files[1], 1 << 20, &c).unwrap().text().is_some());
     assert_eq!(r.commit_files(&l[1], &c).unwrap().len(), 1, "the first commit has files too");
     for q in ["rename", "ZOË", "[X]", &l[0].id[..8]] {
-        assert_eq!(r.search_log("HEAD", q, 50, &c).unwrap(), l[..1], "{q}");
+        assert_eq!(r.search_log(perch_core::history::Start::One("HEAD"), q, 50, &c).unwrap(), l[..1], "{q}");
     }
     r.create_tag("v1", &l[1].id, "").unwrap();
     r.create_tag("v2", &l[0].id, "notes").unwrap();
@@ -220,6 +220,7 @@ fn history_search_files_and_tags() {
     assert_eq!(r.log("HEAD", 1, 1, &c).unwrap()[0].tags, ["v1"]);
     r.delete_tag("v1").unwrap();
     assert!(!r.is_pushed(&l[0].id).unwrap());
+    assert!(r.is_on_this_branch(&l[1].id).unwrap());
 }
 
 #[test]
@@ -238,4 +239,80 @@ fn choosing_a_side_can_be_undone() {
             assert_eq!(t.everything(), files, "{name}");
         }
     }
+}
+
+#[test]
+fn the_graph_joins_every_commit_to_its_parents() {
+    use perch_core::graph::{Lanes, NameKind};
+    let t = TestRepo::with(&[("a", "0\n")]);
+    let (r, c) = (t.repo(), Cancel::new());
+    // Four branches that grow and merge without any order.
+    let mut x = 7_u32;
+    let mut pick = |n: u32| {
+        x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (x >> 16) % n
+    };
+    let tree = t.git(&["rev-parse", "HEAD^{tree}"]).trim().to_owned();
+    let mut tips = vec![t.git(&["rev-parse", "HEAD"]).trim().to_owned(); 4];
+    for i in 0..120 {
+        let at = pick(4) as usize;
+        let mut args = vec!["commit-tree".to_owned(), tree.clone(), "-m".into(), format!("n{i}"), "-p".into()];
+        args.push(tips[at].clone());
+        let other = &tips[pick(4) as usize];
+        if pick(3) == 0 && *other != tips[at] {
+            args.extend(["-p".into(), other.clone()]);
+        }
+        tips[at] = t.git(&args.iter().map(String::as_str).collect::<Vec<_>>()).trim().to_owned();
+    }
+    for (i, id) in tips.iter().enumerate() {
+        t.git(&["update-ref", &format!("refs/heads/b{i}"), id]);
+    }
+    t.git(&["tag", "-a", "-m", "x", "v1", &tips[1]]);
+    t.git(&["tag", "a-file", "HEAD:a"]);
+    t.git(&["update-ref", "refs/remotes/origin/b2", &tips[2]]);
+    t.git(&["update-ref", "refs/perch/recovery/1-aaaaaaaa", &tree_commit(&t, &tree)]);
+
+    let now = r.tips().unwrap();
+    let names = |id: &str| now.names[id].iter().map(|n| (n.kind, n.name.as_str())).collect::<Vec<_>>();
+    assert_eq!(names(&tips[1]), [(NameKind::Branch, "b1"), (NameKind::Tag, "v1")]);
+    assert_eq!(names(&tips[2]), [(NameKind::Branch, "b2"), (NameKind::Server, "origin/b2")]);
+    assert_eq!(names(now.head.as_ref().unwrap()), [(NameKind::Current, "main")]);
+    let all = r.log_all(&now, 0, 1000, &c).unwrap();
+    assert_eq!(all.len(), 121, "all commits once, and nothing that Perch keeps for itself");
+    assert!(all.iter().all(|c| c.subject != "hidden"));
+    let mut pages = Vec::new();
+    while let Some(p) = Some(r.log_all(&now, pages.len(), 37, &c).unwrap()).filter(|p| !p.is_empty()) {
+        pages.extend(p);
+    }
+    assert_eq!(pages, all);
+
+    // Follow each line down: it must end at the parent, and only there.
+    let mut lanes = Lanes::default();
+    let mut open: Vec<(u16, Vec<String>)> = Vec::new();
+    for commit in &all {
+        let row = lanes.push(&commit.id, &commit.parents);
+        let mut above: Vec<u16> = row.above.iter().map(|e| e.lane).collect();
+        above.sort_unstable();
+        let mut mine: Vec<u16> = open.iter().filter(|o| o.1.contains(&commit.id)).map(|o| o.0).collect();
+        mine.sort_unstable();
+        assert_eq!(above, mine, "{}", commit.subject);
+        open.retain(|o| !o.1.contains(&commit.id));
+        let mut past: Vec<u16> = row.past.iter().map(|e| e.lane).collect();
+        past.sort_unstable();
+        let mut rest: Vec<u16> = open.iter().map(|o| o.0).collect();
+        rest.sort_unstable();
+        assert_eq!(past, rest, "{}", commit.subject);
+        assert_eq!(row.below.len(), commit.parents.len());
+        for (e, p) in row.below.iter().zip(&commit.parents) {
+            match open.iter_mut().find(|o| o.0 == e.lane) {
+                Some(o) => assert!(o.1.contains(p), "two parents in one lane"),
+                None => open.push((e.lane, vec![p.clone()])),
+            }
+        }
+    }
+    assert!(open.is_empty(), "lines without an end");
+}
+
+fn tree_commit(t: &TestRepo, tree: &str) -> String {
+    t.git(&["commit-tree", tree, "-m", "hidden"]).trim().to_owned()
 }

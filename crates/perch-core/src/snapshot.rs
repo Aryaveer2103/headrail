@@ -89,6 +89,25 @@ pub struct Meta {
     pub index: Option<String>,
 }
 
+impl Meta {
+    /// Holds nothing yet.
+    pub(crate) fn blank() -> Self {
+        Self {
+            kind: PointKind::Recovery,
+            created: 0,
+            branch: None,
+            head: None,
+            agent: None,
+            worktree: String::new(),
+            lfs: Vec::new(),
+            modes: Modes::default(),
+            private: Vec::new(),
+            not_saved: Vec::new(),
+            index: None,
+        }
+    }
+}
+
 /// Most files have the same permissions, so only the others are listed.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Modes {

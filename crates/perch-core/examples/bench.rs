@@ -27,7 +27,12 @@ fn main() -> Result<()> {
     let s = time("status", 9, || r.status(&c))?;
     time("history: first page of 300", 5, || r.log("HEAD", 0, 300, &c))?;
     time("history: page at commit 40000", 3, || r.log("HEAD", 40_000, 300, &c))?;
-    time("history: search everything", 3, || r.search_log("HEAD", "no such words here", 500, &c))?;
+    time("history: search everything", 3, || {
+        r.search_log(perch_core::history::Start::One("HEAD"), "no such words here", 500, &c)
+    })?;
+    let tips = time("graph: all branches and tags", 5, || r.tips())?;
+    time("graph: first page of 300", 5, || r.log_all(&tips, 0, 300, &c))?;
+    time("graph: page at commit 40000", 3, || r.log_all(&tips, 40_000, 300, &c))?;
     if let Some(f) = s.files.iter().find(|f| f.path.to_string() == "big.txt") {
         time("diff of 10000 lines", 5, || r.diff_file(f, HUGE, &c))?;
     }

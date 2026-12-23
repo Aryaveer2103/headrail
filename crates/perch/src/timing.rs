@@ -75,4 +75,16 @@ pub fn watch_frames(app: &Rc<App>) {
         eprintln!("timing: frames {} {:.2} {:.2} {:.2}", v.len(), at(0.5), at(0.95), at(1.0));
     });
     app.window.add_action(&act);
+    // Switches the repo of this window, as the list of repos does.
+    let open = gio::SimpleAction::new("timing-open", Some(glib::VariantTy::STRING));
+    open.connect_activate(glib::clone!(
+        #[weak]
+        app,
+        move |_, path| {
+            if let Some(p) = path.and_then(|p| p.str()) {
+                app.open(p.into());
+            }
+        }
+    ));
+    app.window.add_action(&open);
 }

@@ -5,6 +5,7 @@ use crate::changes::{self, Changes};
 use crate::dialogs::{self, Tone, short};
 use crate::history_view::History;
 use crate::messages::{Messages, Then};
+use crate::ohno_view::LastFix;
 use crate::picker::{Item, Picker};
 use crate::review_view::Review;
 use crate::settings::{OpenWindow, Settings, Theme};
@@ -55,6 +56,8 @@ pub struct Session {
     refreshing: Cell<bool>,
     again: Cell<bool>,
     folders_old: Cell<bool>,
+    /// The server said no to the last push.
+    pub push_refused: Cell<bool>,
 }
 
 impl Session {
@@ -68,6 +71,7 @@ pub struct TopButton {
     pub button: gtk::MenuButton,
     title: gtk::Label,
     name: gtk::Label,
+    icon: gtk::Image,
 }
 
 impl TopButton {
@@ -79,11 +83,12 @@ impl TopButton {
         texts.append(&title);
         texts.append(&name);
         let line = ui::row(10);
-        line.append(&gtk::Image::from_icon_name(icon));
+        let icon = gtk::Image::from_icon_name(icon);
+        line.append(&icon);
         line.append(&texts);
         line.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
         let button = gtk::MenuButton::builder().child(&line).css_classes(["flat", "segment"]).hexpand(true).build();
-        Self { button, title, name }
+        Self { button, title, name, icon }
     }
 
     fn set(&self, name: &str) {
@@ -106,6 +111,7 @@ pub struct App {
     pub settings: Rc<RefCell<Settings>>,
     windows: Weak<Windows>,
     session: RefCell<Option<Rc<Session>>>,
+    pub last_fix: RefCell<Option<LastFix>>,
     /// Around everything. Only for messages while no repo is open.
     messages: Rc<Messages>,
     /// Around the right side, so that messages never cover the commit button.
@@ -157,6 +163,7 @@ pub static COMMANDS: &[Command] = &[
     cmd("agent-checkpoints", "Save a checkpoint whenever my agent starts", &[], true),
     cmd("restore-all", "Restore all files to the checkpoint", &[], true),
     cmd("mark-reviewed", "Mark this file as reviewed and go to the next", &["<Ctrl>m"], true),
+    cmd("oh-no", "Something went wrong (oh no!)", &["<Ctrl><Shift>h"], true),
     cmd("saved-states", "Checkpoints and recovery", &["<Ctrl><Shift>z"], true),
     cmd("show-history", "Show history", &["<Ctrl>2"], true),
     cmd("history-branch", "Show the history of another branch", &[], true),
@@ -165,6 +172,7 @@ pub static COMMANDS: &[Command] = &[
     cmd("branch-here", "New branch from the chosen commit", &[], true),
     cmd("tag", "Give the chosen commit a tag", &[], true),
     cmd("delete-tag", "Delete a tag of the chosen commit", &[], true),
+    cmd("all-branches", "Show all branches as a graph, or only this one", &["<Ctrl><Shift>l"], true),
     cmd("reword", "Change the message of the chosen commit", &["F2"], true),
     cmd("commit-newer", "Move the chosen commit up (newer)", &["<Alt>Up"], true),
     cmd("commit-older", "Move the chosen commit down (older)", &["<Alt>Down"], true),
@@ -267,6 +275,7 @@ impl App {
                 ("Show in the browser", "win.view-online"),
             ],
             &[
+                ("Oh no! Something went wrong\u{2026}", "win.oh-no"),
                 ("Checkpoints and recovery\u{2026}", "win.saved-states"),
                 ("Put changes aside (stash)\u{2026}", "win.stash"),
                 ("Discard all changes\u{2026}", "win.discard-all"),
@@ -289,6 +298,10 @@ impl App {
         rest.set_halign(gtk::Align::End);
         rest.set_margin_start(6);
         rest.set_margin_end(6);
+        let help = ui::icon_button("lifebuoy-symbolic", "Oh no! Something went wrong");
+        help.set_action_name(Some("win.oh-no"));
+        top.bind_property("visible", &help, "visible").sync_create().build();
+        rest.append(&help);
         rest.append(&menu_button);
         rest.append(&gtk::WindowControls::new(gtk::PackType::End));
         bar.append(&rest);
@@ -365,6 +378,7 @@ impl App {
             settings: all.settings.clone(),
             windows: Rc::downgrade(all),
             session: RefCell::new(None),
+            last_fix: RefCell::default(),
             messages,
             repo_messages,
             pages,
@@ -428,6 +442,9 @@ impl App {
         let b = adw::Breakpoint::new(at);
         for p in [&self.changes.pane, &self.review.pane, &self.history.pane] {
             p.make_narrow(&b);
+        }
+        for icon in [&self.repo_button.icon, &self.branch_button.icon] {
+            b.add_setter(icon, "visible", Some(&false.to_value()));
         }
         self.history.make_narrow(&b);
         self.review.make_narrow(&b);
@@ -710,6 +727,10 @@ impl App {
             "branch-here" => ui::spawn(app.branch_here()),
             "tag" => ui::spawn(app.tag_commit()),
             "delete-tag" => ui::spawn(app.delete_tag()),
+            "all-branches" => {
+                self.show_view("history");
+                self.history.toggle_all();
+            }
             "reword" => ui::spawn(app.reword()),
             "commit-newer" => ui::spawn(app.step_commit(true)),
             "commit-older" => ui::spawn(app.step_commit(false)),
@@ -737,6 +758,7 @@ impl App {
             "new-branch" => ui::spawn(app.new_branch(None)),
             "rename-branch" => ui::spawn(app.rename_branch()),
             "delete-branch" => ui::spawn(app.delete_branch()),
+            "oh-no" => ui::spawn(app.oh_no()),
             "deleted-branches" => ui::spawn(app.deleted_branches()),
             "merge" => ui::spawn(app.merge_branch()),
             "pull-requests" => ui::spawn(app.pull_requests()),
@@ -1059,6 +1081,7 @@ impl App {
             refreshing: Cell::new(false),
             again: Cell::new(false),
             folders_old: Cell::new(true),
+            push_refused: Cell::new(false),
         });
         self.session.replace(Some(s.clone()));
         if let Some(w) = self.windows() {

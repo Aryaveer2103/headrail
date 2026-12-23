@@ -4,13 +4,15 @@ use crate::dialogs::{self, Question, Tone};
 use crate::diff_pane::{DiffPane, images};
 use crate::diff_view::Purpose;
 use crate::file_list::{FileList, FileRow};
+use crate::graph_view::GraphCell;
 use crate::ui;
 use crate::window::App;
 use adw::prelude::*;
 use gtk::{gio, glib};
 use perch_core::branch::Merged;
 use perch_core::diff::{HUGE, LARGE};
-use perch_core::history::{Commit, CommitFile};
+use perch_core::graph::{self, Lanes, Name, NameKind, Tips};
+use perch_core::history::{Commit, CommitFile, Start};
 use perch_core::{Cancel, Kind, RepoPath};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -24,6 +26,52 @@ struct Row {
     commit: Commit,
     /// Not on any server yet.
     new: bool,
+    /// Only while all branches are on show.
+    graph: Option<graph::Row>,
+    /// The commit that the folder is at.
+    here: bool,
+    names: Vec<Name>,
+}
+
+struct Widgets {
+    graph: GraphCell,
+    subject: gtk::Label,
+    tag: gtk::Label,
+    up: gtk::Image,
+    /// Branches and tags of the graph, and how many more there are.
+    chips: [gtk::Label; 2],
+    more: gtk::Label,
+    line: gtk::Label,
+}
+
+/// The graph so far. More rows are added at the end.
+#[derive(Default)]
+struct Graph {
+    tips: Tips,
+    lanes: Lanes,
+}
+
+impl Graph {
+    fn rows(&mut self, list: Vec<Commit>, new: &HashSet<String>, draw: bool) -> Vec<Row> {
+        list.into_iter()
+            .map(|commit| Row {
+                new: new.contains(&commit.id),
+                graph: draw.then(|| self.lanes.push(&commit.id, &commit.parents)),
+                here: draw && self.tips.head.as_deref() == Some(&commit.id),
+                names: self.tips.names.get(&commit.id).cloned().unwrap_or_default(),
+                commit,
+            })
+            .collect()
+    }
+}
+
+fn kind_of(n: &Name) -> (&'static str, &'static str) {
+    match n.kind {
+        NameKind::Current => ("chip-current", "The branch you are on"),
+        NameKind::Branch => ("chip-branch", "A branch"),
+        NameKind::Tag => ("chip-tag", "A tag"),
+        NameKind::Server => ("chip-server", "A branch on the server, when Perch last looked"),
+    }
 }
 
 pub struct History {
@@ -42,6 +90,10 @@ pub struct History {
     empty: adw::StatusPage,
     none: adw::StatusPage,
     branch: gtk::Label,
+    top: gtk::Box,
+    this: gtk::ToggleButton,
+    every: gtk::ToggleButton,
+    graph: RefCell<Graph>,
     detail: gtk::Stack,
     subject: gtk::Label,
     body: gtk::Label,
@@ -76,21 +128,42 @@ fn factory(app: &Rc<App>) -> gtk::SignalListItemFactory {
     f.connect_setup(move |_, o| {
         let Some(item) = o.downcast_ref::<gtk::ListItem>() else { return };
         let b = ui::cell(gtk::Orientation::Vertical, 2);
+        b.set_hexpand(true);
+        b.set_valign(gtk::Align::Center);
         let first = ui::cell(gtk::Orientation::Horizontal, 6);
-        let subject = ui::label("", &[]);
-        subject.set_hexpand(true);
-        first.append(&subject);
-        first.append(&ui::label("", &["tag"]));
-        first.append(
-            &gtk::Image::builder()
+        let w = Rc::new(Widgets {
+            graph: GraphCell::new(),
+            subject: ui::label("", &[]),
+            tag: ui::label("", &["tag"]),
+            up: gtk::Image::builder()
                 .icon_name("go-up-symbolic")
                 .css_classes(["dim-label"])
                 .tooltip_text("Not on the server yet")
                 .build(),
-        );
+            chips: [ui::label("", &[]), ui::label("", &[])],
+            more: ui::label("", &["caption", "dim-label"]),
+            line: ui::label("", &["caption", "dim-label"]),
+        });
+        w.subject.set_hexpand(true);
+        first.append(&w.subject);
+        first.append(&w.tag);
+        first.append(&w.up);
+        let second = ui::cell(gtk::Orientation::Horizontal, 4);
+        for c in &w.chips {
+            c.set_max_width_chars(18);
+            c.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+            second.append(c);
+        }
+        second.append(&w.more);
+        second.append(&w.line);
         b.append(&first);
-        b.append(&ui::label("", &["caption", "dim-label"]));
-        item.set_child(Some(&b));
+        b.append(&second);
+        let all = ui::cell(gtk::Orientation::Horizontal, 4);
+        all.append(&w.graph);
+        all.append(&b);
+        item.set_child(Some(&all));
+        // SAFETY: only read below, as the same type.
+        unsafe { item.set_data("row", w) };
         let Some(app) = app.upgrade() else { return };
         let i = item.downgrade();
         app.connect_commit_row(&b, move || {
@@ -115,28 +188,52 @@ fn factory(app: &Rc<App>) -> gtk::SignalListItemFactory {
     });
     f.connect_bind(|_, o| {
         let Some(item) = o.downcast_ref::<gtk::ListItem>() else { return };
-        let (Some(b), Some(o)) = (item.child(), item.item()) else { return };
+        // SAFETY: set in setup with this type.
+        let w = unsafe { item.data::<Rc<Widgets>>("row").map(|p| p.as_ref().clone()) };
+        let (Some(w), Some(o)) = (w, item.item()) else { return };
         let Some(r) = get(&o) else { return };
-        let first = b.first_child();
-        let subject = first.as_ref().and_then(|f| f.first_child()).and_downcast::<gtk::Label>();
-        let tag = subject.as_ref().and_then(|s| s.next_sibling()).and_downcast::<gtk::Label>();
-        let up = first.as_ref().and_then(|f| f.last_child());
-        let line = b.last_child().and_downcast::<gtk::Label>();
-        if let (Some(subject), Some(tag), Some(up), Some(line)) = (subject, tag, up, line) {
-            let c = &r.commit;
-            subject.set_text(if c.subject.is_empty() { "(no message)" } else { &c.subject });
-            tag.set_text(c.tags.first().map_or("", String::as_str));
-            tag.set_visible(!c.tags.is_empty());
-            up.set_visible(r.new);
-            line.set_text(&format!("{} \u{b7} {}", c.author, ui::ago(c.when)));
-            item.set_accessible_label(&format!(
-                "{}, {}, {}{}",
-                c.subject,
-                c.author,
-                ui::ago(c.when),
-                if r.new { ", not on the server yet" } else { "" }
-            ));
+        let c = &r.commit;
+        w.subject.set_text(if c.subject.is_empty() { "(no message)" } else { &c.subject });
+        w.up.set_visible(r.new);
+        w.line.set_text(&format!("{} \u{b7} {}", c.author, ui::ago(c.when)));
+        w.graph.show(r.graph.as_ref(), r.here);
+        // The names of the graph include the tags.
+        let named = !r.names.is_empty();
+        w.tag.set_text(c.tags.first().map_or("", String::as_str));
+        w.tag.set_visible(!c.tags.is_empty() && !named);
+        for (i, chip) in w.chips.iter().enumerate() {
+            chip.set_visible(i < r.names.len());
+            if let Some(n) = r.names.get(i) {
+                let (style, what) = kind_of(n);
+                chip.set_text(&n.name);
+                chip.set_css_classes(&["tag", style]);
+                chip.set_tooltip_text(Some(&format!("{what}: {}", n.name)));
+            }
         }
+        let more = &r.names[r.names.len().min(w.chips.len())..];
+        w.more.set_visible(!more.is_empty());
+        w.more.set_text(&format!("+{}", more.len()));
+        w.more.set_tooltip_text(Some(&more.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join("\n")));
+        let mut text = format!("{}, {}, {}", c.subject, c.author, ui::ago(c.when));
+        for n in &r.names {
+            let what = match n.kind {
+                NameKind::Current => "current branch",
+                NameKind::Branch => "branch",
+                NameKind::Tag => "tag",
+                NameKind::Server => "on the server",
+            };
+            text.push_str(&format!(", {what} {}", n.name));
+        }
+        if r.here && !r.names.iter().any(|n| n.kind == NameKind::Current) {
+            text.push_str(", you are here");
+        }
+        if r.graph.is_some() && c.is_merge() {
+            text.push_str(", joins branches");
+        }
+        if r.new {
+            text.push_str(", not on the server yet");
+        }
+        item.set_accessible_label(&text);
     });
     f
 }
@@ -199,11 +296,22 @@ impl History {
         top.add_css_class("history-branch");
         top.append(&branch);
         top.append(&pick);
+        // The names say what they do, so nothing else has to.
+        let this = gtk::ToggleButton::builder().label("This branch").active(true).hexpand(true).build();
+        let every = gtk::ToggleButton::builder().label("All branches").group(&this).hexpand(true).build();
+        this.set_tooltip_text(Some("Only the commits of the branch named above"));
+        every.set_tooltip_text(Some("A picture of all branches and how they came together"));
+        let switch = ui::row(0);
+        switch.set_css_classes(&["linked", "which"]);
+        switch.set_homogeneous(true);
+        switch.append(&this);
+        switch.append(&every);
         let search =
             gtk::SearchEntry::builder().placeholder_text("Search messages, people, tags").search_delay(250).build();
         let bar = ui::column(6);
         bar.add_css_class("bar");
         bar.append(&top);
+        bar.append(&switch);
         bar.append(&search);
         let side = ui::column(0);
         side.append(&bar);
@@ -283,6 +391,10 @@ impl History {
             empty,
             none,
             branch,
+            top,
+            this,
+            every,
+            graph: RefCell::default(),
             detail,
             subject,
             body,
@@ -320,6 +432,8 @@ impl History {
         }
         self.search.set_text("");
         self.other.replace(None);
+        self.this.set_active(true);
+        self.graph.take();
         self.commit.replace(None);
         self.own.replace(Vec::new());
         self.next.replace(None);
@@ -331,6 +445,15 @@ impl History {
         self.pane.say("", "", "");
         self.detail.set_visible_child_name("none");
         self.loading.set(false);
+    }
+
+    /// Whether the list is the graph of all branches.
+    pub fn shows_all(&self) -> bool {
+        self.every.is_active()
+    }
+
+    pub fn toggle_all(&self) {
+        if self.every.is_active() { &self.this } else { &self.every }.set_active(true);
     }
 
     pub fn id_at(&self, i: usize) -> Option<String> {
@@ -386,6 +509,22 @@ impl App {
                 }
             }
         ));
+        h.every.connect_toggled(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            move |b| {
+                let h = &app.history;
+                h.top.set_visible(!b.is_active());
+                if b.is_active() {
+                    h.list.add_css_class("with-graph");
+                } else {
+                    h.list.remove_css_class("with-graph");
+                }
+                // Not the scroll position of the other list.
+                h.store.remove_all();
+                app.refresh_history();
+            }
+        ));
         h.files.connect_selected(glib::clone!(
             #[weak(rename_to = app)]
             self,
@@ -428,13 +567,39 @@ impl App {
         }
         let st = s.status.borrow();
         let up = st.upstream.as_ref().map(|u| (u.ahead, u.behind));
-        let key = format!("{:?}{up:?}{:?}{:?}", st.commit, h.other.borrow(), s.facts.borrow().last_fetch);
-        h.branch.set_text(&h.other.borrow().clone().unwrap_or_else(|| st.branch().unwrap_or("This commit").to_owned()));
+        let every = h.every.is_active();
+        let key = format!("{:?}{up:?}{:?}{:?}{every}", st.commit, h.other.borrow(), s.facts.borrow().last_fetch);
+        h.branch.set_text(&match (&*h.other.borrow(), every) {
+            (_, true) => "All branches".to_owned(),
+            (Some(b), _) => b.clone(),
+            _ => st.branch().unwrap_or("This commit").to_owned(),
+        });
         drop(st);
+        if every && *h.made_from.borrow() == key {
+            return self.refresh_graph();
+        }
         if *h.made_from.borrow() != key {
             h.made_from.replace(key);
             self.reload_history();
         }
+    }
+
+    /// A branch that is not the current one may have moved.
+    fn refresh_graph(self: &Rc<Self>) {
+        let Some(s) = self.session() else { return };
+        if self.history.loading.get() {
+            return;
+        }
+        let app = self.clone();
+        ui::spawn(async move {
+            let repo = s.repo.clone();
+            let now = ui::blocking(move || repo.tips()).await;
+            let h = &app.history;
+            if app.is_current(&s) && h.shows_all() && !h.loading.get() && now.is_ok_and(|t| t != h.graph.borrow().tips)
+            {
+                app.reload_history();
+            }
+        });
     }
 
     fn reload_history(self: &Rc<Self>) {
@@ -447,20 +612,34 @@ impl App {
         let searching = !text.is_empty();
         // Keep as much as was loaded, so that the place in the list stays.
         let count = if searching { MOST_FOUND } else { PAGE.max(h.store.n_items() as usize).min(5000) };
-        let (repo, from, stop) = (s.repo.clone(), h.from(), cancel.clone());
+        let (repo, from, stop, every) = (s.repo.clone(), h.from(), cancel.clone(), h.every.is_active());
         ui::spawn(glib::clone!(
             #[weak(rename_to = app)]
             self,
             async move {
                 let r = ui::blocking(move || {
+                    if every {
+                        let mut g = Graph { tips: repo.tips()?, ..Graph::default() };
+                        let list = if searching {
+                            repo.search_log(Start::All(&g.tips.commits), &text, count, &stop)?
+                        } else {
+                            repo.log_all(&g.tips, 0, count, &stop)?
+                        };
+                        let new = unsent_of(&repo, Start::All(&g.tips.commits), &stop);
+                        // What was found has gaps, so there is nothing to draw.
+                        let rows = g.rows(list, &new, !searching);
+                        return Ok((rows, Vec::new(), g));
+                    }
                     let list = if searching {
-                        repo.search_log(&from, &text, count, &stop)?
+                        repo.search_log(Start::One(&from), &text, count, &stop)?
                     } else {
                         repo.log(&from, 0, count, &stop)?
                     };
                     // Only what is on show in full order can be dragged around.
                     let own = if from == "HEAD" && !searching { repo.own_commits(&stop)? } else { Vec::new() };
-                    Ok((list, unsent(&repo, &from, &stop), own))
+                    let new = unsent_of(&repo, Start::One(&from), &stop);
+                    let mut g = Graph::default();
+                    Ok((g.rows(list, &new, false), own, g))
                 })
                 .await;
                 if cancel.is_cancelled() || !app.is_current(&s) {
@@ -469,10 +648,11 @@ impl App {
                 let h = &app.history;
                 h.loading.set(false);
                 match r {
-                    Ok((list, new, own)) => {
+                    Ok((list, own, graph)) => {
+                        h.graph.replace(graph);
                         h.own.replace(own.into_iter().map(|c| c.id).collect());
                         h.end.set(searching || list.len() < count);
-                        app.history_arrived(list, &new, searching);
+                        app.history_arrived(list, searching);
                     }
                     Err(e) if e.kind == Kind::Cancelled => {}
                     Err(e) => {
@@ -486,17 +666,14 @@ impl App {
         ));
     }
 
-    fn history_arrived(self: &Rc<Self>, list: Vec<Commit>, new: &HashSet<String>, searching: bool) {
+    fn history_arrived(self: &Rc<Self>, list: Vec<Row>, searching: bool) {
         let h = &self.history;
         let keep = h.next.take().or_else(|| h.commit.borrow().as_ref().map(|c| c.id.clone()));
-        let at = keep.and_then(|k| list.iter().position(|c| c.id == k));
+        let at = keep.and_then(|k| list.iter().position(|r| r.commit.id == k));
         let first = h.store.item(0).and_then(|o| get(&o).map(|r| r.commit.id.clone()));
         // Usually only new commits came on top. Then the rest stays in place.
-        let added = first.and_then(|f| list.iter().position(|c| c.id == f));
-        let rows: Vec<_> = list
-            .into_iter()
-            .map(|commit| glib::BoxedAnyObject::new(Row { new: new.contains(&commit.id), commit }))
-            .collect();
+        let added = first.and_then(|f| list.iter().position(|r| r.commit.id == f));
+        let rows: Vec<_> = list.into_iter().map(glib::BoxedAnyObject::new).collect();
         let n = rows.len();
         let place = h.list.vadjustment().map(|a| a.value());
         h.store.splice(0, h.store.n_items(), &rows);
@@ -540,24 +717,37 @@ impl App {
         h.loading.set(true);
         let skip = h.store.n_items() as usize;
         let cancel = h.working.borrow().clone();
-        let (repo, from, stop) = (s.repo.clone(), h.from(), cancel.clone());
+        let (repo, from, stop, every) = (s.repo.clone(), h.from(), cancel.clone(), h.every.is_active());
+        let mut g = h.graph.take();
         ui::spawn(glib::clone!(
             #[weak(rename_to = app)]
             self,
             async move {
-                let r =
-                    ui::blocking(move || Ok((repo.log(&from, skip, PAGE, &stop)?, unsent(&repo, &from, &stop)))).await;
+                let r = ui::blocking(move || {
+                    let start = if every { Start::All(&g.tips.commits) } else { Start::One(&from) };
+                    let list = if every {
+                        repo.log_all(&g.tips, skip, PAGE, &stop)?
+                    } else {
+                        repo.log(&from, skip, PAGE, &stop)?
+                    };
+                    let new = unsent_of(&repo, start, &stop);
+                    let last = list.len() < PAGE;
+                    Ok((g.rows(list, &new, every), last, g))
+                })
+                .await;
                 if cancel.is_cancelled() || !app.is_current(&s) {
                     return;
                 }
                 let h = &app.history;
                 h.loading.set(false);
-                let Ok((list, new)) = r else { return };
-                h.end.set(list.len() < PAGE);
-                let rows: Vec<_> = list
-                    .into_iter()
-                    .map(|commit| glib::BoxedAnyObject::new(Row { new: new.contains(&commit.id), commit }))
-                    .collect();
+                let Ok((list, last, g)) = r else {
+                    // The lanes are gone with it, so the next page would not fit.
+                    h.end.set(true);
+                    return;
+                };
+                h.graph.replace(g);
+                h.end.set(last);
+                let rows: Vec<_> = list.into_iter().map(glib::BoxedAnyObject::new).collect();
                 h.store.splice(h.store.n_items(), 0, &rows);
             }
         ));
@@ -673,6 +863,7 @@ impl App {
         let full =
             if b.remote.is_some() { format!("refs/remotes/{}", b.name) } else { format!("refs/heads/{}", b.name) };
         self.history.other.replace((!b.current).then_some(full));
+        self.history.this.set_active(true);
         self.history.search.set_text("");
         // Otherwise a commit that both branches have would stay chosen.
         self.show_no_commit();
@@ -704,9 +895,11 @@ impl App {
         let Some(c) = self.picked() else { return };
         let Some(s) = self.session() else { return };
         let here = s.status.borrow().branch().unwrap_or("this commit").to_owned();
-        if self.history.other.borrow().is_none() {
+        let (repo, id) = (s.repo.clone(), c.id.clone());
+        // If git cannot tell, it says so when it copies.
+        if ui::blocking(move || repo.is_on_this_branch(&id)).await.unwrap_or(false) {
             let body = format!(
-                "This commit is already on \u{201c}{here}\u{201d}. To copy a commit from somewhere else, first show another branch with \u{201c}Other branch\u{201d}. To copy this one, switch to the branch that should get it."
+                "This commit is already on \u{201c}{here}\u{201d}. To copy a commit from somewhere else, first show \u{201c}All branches\u{201d} or another branch. To copy this one, switch to the branch that should get it."
             );
             dialogs::tell(&self, "Nothing to copy", &body).await;
             return;
@@ -829,9 +1022,9 @@ impl App {
 }
 
 /// Without a server every commit would count, which says nothing.
-fn unsent(repo: &perch_core::Repo, from: &str, cancel: &Cancel) -> HashSet<String> {
+fn unsent_of(repo: &perch_core::Repo, from: Start<'_>, cancel: &Cancel) -> HashSet<String> {
     match repo.default_remote() {
-        Ok(Some(_)) => repo.unpushed(from, MOST_FOUND, cancel).unwrap_or_default(),
+        Ok(Some(_)) => repo.unpushed_from(from, MOST_FOUND, cancel).unwrap_or_default(),
         _ => HashSet::new(),
     }
 }

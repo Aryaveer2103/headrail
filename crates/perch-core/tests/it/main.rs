@@ -13,3 +13,4 @@ mod rewrite;
 mod snapshot;
 mod stash;
 mod sync;
+mod trouble;

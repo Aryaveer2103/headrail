@@ -930,6 +930,65 @@ def test_history():
         d.see("v2.0.0")
 
 
+def test_graph_of_all_branches():
+    with Desk() as d:
+        r = demo.shop(d)
+        for n, start in (("gift", "main~2"), ("search", "main~1"), ("fix", "main")):
+            d.git("switch", "-qc", n, start, cwd=r)
+            for i in (1, 2):
+                demo.write(r, f"{n}{i}.txt", f"{n}\n")
+                d.git("add", "-A", cwd=r)
+                d.git("commit", "-qm", f"Work on {n} {i}", cwd=r)
+        d.git("switch", "-q", "main", cwd=r)
+        d.git("merge", "-q", "--no-ff", "-m", "Join gift", "gift", cwd=r)
+        d.git("merge", "-q", "--no-ff", "-m", "Join search", "search", cwd=r)
+        d.start(r, wait="Everything is committed")
+        d.do("show-history")
+        d.see("Join search")
+        d.gone("Work on fix 2, Sam Doe")
+        d.click("All branches", exact=True)
+        d.see("Work on fix 2, Sam Doe")
+        d.see("branch fix")
+        d.see("current branch main")
+        d.see("on the server origin/main")
+        d.see("joins branches")
+        d.click("Join gift", exact=True)
+        d.see("joins two branches")
+        d.shot("graph")
+        # By keyboard, down the list.
+        d.key("down")
+        time.sleep(0.4)
+        # A branch that moves while the graph is on show.
+        d.git("branch", "late", "fix~1", cwd=r)
+        d.do("refresh")
+        d.see("branch late")
+        d.do("filter")
+        d.type("work on fix")
+        d.gone("Join gift, Sam Doe")
+        d.see("Work on fix 1, Sam Doe")
+        d.shot("graph-search")
+        for _ in range(11):
+            d.key("backspace")
+        d.see("Join gift, Sam Doe")
+        # A commit of another branch can be copied right here, one of this branch not.
+        d.click("Work on fix 1", exact=True)
+        d.do("cherry-pick")
+        d.press("Copy it", exact=True)
+        d.wait(lambda: (r / "fix1.txt").exists(), "the copied commit")
+        d.click("Work on gift 1", exact=True)
+        d.do("cherry-pick")
+        d.see("Nothing to copy")
+        d.key("esc")
+        # Cleaning up asks git what is below a commit, not the list.
+        d.click("Join search", exact=True)
+        d.do("combine")
+        d.see("joins")
+        d.key("esc")
+        d.key("ctrl+shift+l")
+        d.gone("Work on fix 2, Sam Doe")
+        d.see("Join search")
+
+
 def test_clean_up_commits():
     with Desk() as d:
         r = demo.shop(d)
@@ -1030,6 +1089,229 @@ def test_clean_up_commits():
         assert d.git("rev-parse", "HEAD^{tree}", cwd=r) == tree
         assert d.git("status", "--porcelain", cwd=r) == " M public/style.css\n"
         assert (r / "public/style.css").read_text() == "/* not committed */\n"
+
+
+def oh_no(d, item, shot=None):
+    """Opens the window and goes to one problem."""
+    d.do("oh-no")
+    d.see("What went wrong?")
+    d.see(item)
+    if shot:
+        d.shot(shot + "-list")
+    d.click(item, exact=True)
+    d.wait(lambda: d.find("What Perch will do") or d.find("Perch does nothing here"), "the page")
+    time.sleep(0.4)
+    if shot:
+        d.shot(shot)
+
+
+def repo_state(d, r):
+    """What git and the folder say, without Perch's own notes."""
+    refs = [l for l in d.git("for-each-ref", "--format=%(refname) %(objectname)", cwd=r).split("\n") if "refs/perch" not in l and "origin/HEAD" not in l]
+    files = {str(p.relative_to(r)): p.read_bytes() for p in sorted(r.rglob("*")) if p.is_file() and ".git" not in p.relative_to(r).parts}
+    return refs, (r / ".git/HEAD").read_text(), d.git("status", "--porcelain", cwd=r), d.git("ls-files", "-s", cwd=r), files
+
+
+def undone(d, r, before):
+    d.press("Undo", exact=True)
+    d.see("Everything is as it was before the fix")
+    now = repo_state(d, r)
+    assert now == before, (now[:3], before[:3])
+
+
+def test_oh_no_with_commits():
+    with Desk() as d:
+        r = demo.shop(d)
+        for n in ("Add gift cards", "Add coupons"):
+            demo.write(r, n.replace(" ", "-") + ".txt", n + "\n")
+            d.git("add", "-A", cwd=r)
+            d.git("commit", "-qm", n, cwd=r)
+        demo.write(r, "public/style.css", "/* not committed */\n")
+        demo.write(r, "forgotten.txt", "forgotten\n")
+        d.start(r, wait="Changes (2)")
+        before = repo_state(d, r)
+        subjects = lambda b: d.git("log", "--format=%s", b, cwd=r).split("\n")[:-1]
+        # 1. The wrong branch, all by keyboard.
+        d.key("ctrl+shift+h")
+        d.see("This fits what Perch sees here")
+        d.see("has 2 commits that you have not pushed")
+        d.shot("oh-no")
+        d.key("enter")
+        d.see("The commits move to the branch you choose")
+        yes = lambda t: d.find(t, "button", exact=True).get_state_set().contains(d.Atspi.StateType.SENSITIVE)
+        assert not yes("Move the commits")
+        time.sleep(0.4)
+        d.type("Gift ideas")
+        d.wait(lambda: yes("Move the commits"), "the button")
+        d.shot("oh-no-branch")
+        d.press("Move the commits", exact=True)
+        d.see("2 commits moved to")
+        assert subjects("main")[0] == "Explain how to run it" and subjects("Gift-ideas")[0] == "Add coupons"
+        assert (r / "forgotten.txt").exists()
+        undone(d, r, before)
+        # 2. A forgotten file and another message.
+        oh_no(d, "I forgot a file, or wrote the wrong message", "oh-no-last")
+        d.click("forgotten.txt", exact=True, last=True)
+        d.press("Change the commit", exact=True)
+        d.see("The last commit was changed")
+        assert "forgotten.txt" in d.git("show", "--name-only", "--format=", cwd=r)
+        undone(d, r, before)
+        # 3. Back as changes. The message is offered again.
+        oh_no(d, "I want my last commits back as changes")
+        d.press("Take them back", exact=True)
+        d.see("1 commit taken back")
+        d.see("Changes (3)")
+        assert subjects("main")[0] == "Add gift cards"
+        assert d.text_of("Summary of the commit") == "Add coupons"
+        # The message with its button is gone, but the way back is still there.
+        d.press("Close this message")
+        d.do("oh-no")
+        d.see("Your last fix")
+        undone(d, r, before)
+        assert d.text_of("Summary of the commit") == ""
+        # 4. Pushed: a new commit, never a change.
+        oh_no(d, "I pushed a bad commit", "oh-no-pushed")
+        d.click("Serve the cart", exact=True, last=True)
+        # That one would touch a file with changes that are not committed.
+        d.press("Make the commit", exact=True)
+        d.see("Nothing was changed")
+        assert repo_state(d, r) == before
+        d.click("Test the cart", exact=True, last=True)
+        d.press("Make the commit", exact=True)
+        d.see("A new commit takes it back")
+        assert subjects("main")[0].startswith("Revert ") and not (r / "tests/cart.test.ts").exists()
+        undone(d, r, before)
+        # What does not fit says so and has no button.
+        oh_no(d, "I am stuck in a merge or rebase")
+        d.see("No merge or rebase is open here")
+        assert not d.find("Stop the merge")
+
+
+def test_oh_no_with_files_and_branches():
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.write(r, "src/money.ts", "hours of work\n")
+        d.start(r, wait="Changes (1)")
+        d.do("discard-all")
+        d.press("Discard", exact=True)
+        d.see("No changes")
+        d.press("Close this message")
+        before = repo_state(d, r)
+        oh_no(d, "I deleted or discarded work", "oh-no-lost")
+        d.see("src/money.ts")
+        d.press("Bring it back", exact=True)
+        d.see("1 file is back")
+        assert (r / "src/money.ts").read_text() == "hours of work\n"
+        undone(d, r, before)
+        # A file that something else deleted.
+        (r / "src/cart.ts").unlink()
+        d.see("Changes (1)")
+        before = repo_state(d, r)
+        oh_no(d, "I deleted or discarded work")
+        d.see("Files that are missing in the folder")
+        d.press("Bring it back", exact=True)
+        d.see("The file is back")
+        assert (r / "src/cart.ts").exists()
+        undone(d, r, before)
+        d.git("checkout", "-q", "--", "src/cart.ts", cwd=r)
+        # Commits that were reset away in a terminal.
+        d.git("commit", "-q", "--allow-empty", "-m", "Night work", cwd=r)
+        d.git("reset", "-q", "--hard", "HEAD~1", cwd=r)
+        before = repo_state(d, r)
+        oh_no(d, "I deleted or discarded work", "oh-no-commit")
+        d.click("Night work", last=True)
+        d.see("Name of the branch for the commit")
+        d.press("Bring it back", exact=True)
+        d.see("on the new branch")
+        assert d.git("log", "-1", "--format=%s", "found-again", cwd=r) == "Night work\n"
+        undone(d, r, before)
+        # A branch that was deleted in a terminal.
+        d.git("switch", "-q", "-c", "feature/night", cwd=r)
+        d.git("commit", "-q", "--allow-empty", "-m", "More night work", cwd=r)
+        d.git("switch", "-q", "main", cwd=r)
+        d.git("branch", "-D", "feature/night", cwd=r)
+        before = repo_state(d, r)
+        oh_no(d, "I deleted a branch")
+        d.see("Newest commit: More night work")
+        d.click("feature/night", exact=True)
+        d.press("Bring it back", exact=True)
+        d.see("is back")
+        assert d.git("log", "-1", "--format=%s", "feature/night", cwd=r) == "More night work\n"
+        undone(d, r, before)
+        # On no branch.
+        d.git("checkout", "-q", "HEAD~1", cwd=r)
+        before = repo_state(d, r)
+        oh_no(d, "I am not on any branch")
+        d.press("Go to the branch", exact=True)
+        d.see("You are on the branch")
+        assert d.git("branch", "--show-current", cwd=r) == "main\n"
+        undone(d, r, before)
+
+
+def test_oh_no_with_a_server():
+    with Desk() as d:
+        r = demo.shop(d)
+        other = d.dir / "home/else"
+        d.git("clone", "-q", str(d.dir / "server/tea-shop.git"), str(other), cwd=r)
+        demo.write(other, "README.md", "# Their tea shop\n")
+        d.git("commit", "-qam", "Their title", cwd=other)
+        d.git("push", "-q", cwd=other)
+        demo.write(r, "mine.txt", "mine\n")
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "Mine", cwd=r)
+        d.start(r, wait="No changes")
+        d.do("push")
+        d.see("The server has commits that you do not have")
+        d.press("Cancel")
+        oh_no(d, "My push was rejected", "oh-no-push")
+        d.press("Get them and combine", exact=True)
+        d.see("Push again to send yours")
+        assert (r / "README.md").read_text() == "# Their tea shop\n"
+        d.press("Undo", exact=True)
+        d.see("Everything is as it was before the fix")
+        assert d.git("log", "-1", "--format=%s", cwd=r) == "Mine\n" and "Run it" in (r / "README.md").read_text()
+        # Now with the same lines on both sides, which leaves us stuck.
+        demo.write(r, "README.md", "# My tea shop\n")
+        d.git("commit", "-qam", "My title", cwd=r)
+        clean = (r / "README.md").read_text()
+        oh_no(d, "My push was rejected")
+        d.press("Get them and combine", exact=True)
+        d.see("Choose what to keep")
+        before = repo_state(d, r)
+        oh_no(d, "I am stuck in a merge or rebase", "oh-no-stuck")
+        d.see("1 file still has conflicts")
+        d.press("Stop the merge", exact=True)
+        d.see("The merge was stopped")
+        assert (r / "README.md").read_text() == clean and not (r / ".git/MERGE_HEAD").exists()
+        undone(d, r, before)
+        assert (r / ".git/MERGE_HEAD").exists()
+
+
+def test_oh_no_with_passwords():
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.write(r, ".env", "PAYMENT_KEY=1\n")
+        demo.write(r, "src/tax.ts", "export const tax = 19;\n")
+        d.git("add", "-A", "-f", cwd=r)
+        d.git("commit", "-qm", "Add tax", cwd=r)
+        d.start(r, wait="Everything is committed")
+        before = repo_state(d, r)
+        oh_no(d, "I committed a password or a file that is too big", "oh-no-password")
+        d.see("a file that usually holds secrets")
+        d.press("Take them out", exact=True)
+        d.see("out of your commits")
+        assert ".env" not in d.git("ls-files", cwd=r) and (r / ".env").read_text() == "PAYMENT_KEY=1\n"
+        assert "Add tax" in d.git("log", "-1", "--format=%s", cwd=r)
+        undone(d, r, before)
+        d.git("push", "-q", cwd=r)
+        before = repo_state(d, r)
+        oh_no(d, "I pushed a password", "oh-no-pushed-password")
+        d.see("First: change it at the service")
+        d.see("Deleting it from git is not enough")
+        d.press("I changed it. Stop tracking the file", exact=True)
+        d.see("Git stops tracking it")
+        assert ".env" not in d.git("ls-files", cwd=r) and (r / ".env").exists()
+        undone(d, r, before)
 
 
 def make_conflict(d, r):

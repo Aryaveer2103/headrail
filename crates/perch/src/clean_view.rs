@@ -70,7 +70,10 @@ fn whole_message(c: &Commit) -> String {
 }
 
 /// A summary and more text below it. Returns the widget and how to read it.
-fn message_fields(title: &str, message: &str) -> (adw::PreferencesGroup, adw::EntryRow, impl Fn() -> String + use<>) {
+pub fn message_fields(
+    title: &str,
+    message: &str,
+) -> (adw::PreferencesGroup, adw::EntryRow, impl Fn() -> String + use<>) {
     let (one, more) = message.split_once('\n').unwrap_or((message, ""));
     let summary = dialogs::entry(title, one.trim());
     let text =
@@ -79,15 +82,25 @@ fn message_fields(title: &str, message: &str) -> (adw::PreferencesGroup, adw::En
     text.update_property(&[gtk::accessible::Property::Label("More details, optional")]);
     let scroll = gtk::ScrolledWindow::builder()
         .child(&text)
-        .css_classes(["message-frame"])
         .min_content_height(80)
         .max_content_height(180)
         .propagate_natural_height(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .build();
+    let hint = ui::label("More details (optional)", &["dim-label"]);
+    hint.set_can_target(false);
+    hint.set_halign(gtk::Align::Start);
+    hint.set_valign(gtk::Align::Start);
+    hint.set_margin_start(14);
+    hint.set_margin_top(10);
+    hint.set_visible(more.trim().is_empty());
+    let h = hint.clone();
+    text.buffer().connect_changed(move |b| h.set_visible(b.char_count() == 0));
+    let framed = gtk::Overlay::builder().child(&scroll).css_classes(["message-frame", "details-card"]).build();
+    framed.add_overlay(&hint);
     let g = dialogs::group(&[summary.upcast_ref()]);
-    scroll.set_margin_top(9);
-    g.add(&scroll);
+    framed.set_margin_top(9);
+    g.add(&framed);
     let s = summary.clone();
     let read = move || {
         let b = text.buffer();
@@ -110,6 +123,10 @@ impl App {
             None,
             move |_, _, _| {
                 let id = get()?;
+                if app.history.shows_all() {
+                    app.toast("Commits can be dragged in \u{201c}This branch\u{201d}");
+                    return None;
+                }
                 if !app.history.own.borrow().contains(&id) {
                     app.say_why_not(id);
                     return None;
@@ -197,6 +214,9 @@ impl App {
     /// not change still has a place above it.
     fn place_at(&self, id: &str, height: f64) -> Option<(Place, usize)> {
         let h = &self.history;
+        if h.shows_all() {
+            return None;
+        }
         let own = h.own.borrow();
         if let Some(i) = own.iter().position(|o| o == id) {
             let p = match height {

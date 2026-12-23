@@ -75,7 +75,7 @@ impl Repo {
         Ok(Some(Tracking { remote: a.to_owned(), remote_branch: b.to_owned(), local_copy: c.to_owned() }))
     }
 
-    fn branch_or_error(&self) -> Result<String> {
+    pub(crate) fn branch_or_error(&self) -> Result<String> {
         let o = self.git().quiet(["symbolic-ref", "--quiet", "--short", "HEAD"]).output()?;
         if o.ok() {
             Ok(o.text())

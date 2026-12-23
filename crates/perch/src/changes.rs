@@ -195,6 +195,20 @@ impl Changes {
         self.message.buffer().set_text(more.trim());
     }
 
+    /// Fills in a message, but never over one that somebody typed.
+    pub fn offer_message(&self, message: &str) {
+        if self.text().is_empty() {
+            self.set_text(message);
+        }
+    }
+
+    /// Empties the box again if nobody changed what `offer_message` put there.
+    pub fn take_message_back(&self, message: &str) {
+        if !message.is_empty() && self.text() == message.trim() {
+            self.set_text("");
+        }
+    }
+
     pub fn reset(&self) {
         self.choices.borrow_mut().clear();
         self.loading.replace(Cancel::new()).cancel();

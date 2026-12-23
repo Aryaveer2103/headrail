@@ -150,7 +150,11 @@ pub struct Problem {
 }
 
 impl Problem {
-    fn new() -> Self {
+    pub fn root(&self) -> &gtk::Box {
+        &self.root
+    }
+
+    pub fn new() -> Self {
         let label = ui::text("", &["error"]);
         let details = git_output("");
         let more = gtk::Expander::builder().label("The exact message").child(&details).build();

@@ -3,7 +3,7 @@
 use crate::branch::Merged;
 use crate::diff::{Diff, parse_patch};
 use crate::error::{Error, Kind, Result};
-use crate::git::{Cancel, OnLine};
+use crate::git::{Cancel, OnLine, Run};
 use crate::path::RepoPath;
 use crate::repo::Repo;
 use crate::snapshot::{IdCache, Point};
@@ -66,34 +66,49 @@ fn parse(record: &[u8]) -> Option<Commit> {
     })
 }
 
+/// Where a list of commits starts.
+#[derive(Clone, Copy)]
+pub enum Start<'a> {
+    One(&'a str),
+    /// Many commits at once, by their ids.
+    All(&'a [String]),
+}
+
+impl<'g> Start<'_> {
+    fn add_to(self, run: Run<'g>) -> Run<'g> {
+        match self {
+            Self::One(from) => run.args(["--end-of-options", from, "--"]),
+            // There can be more of them than fit on a command line.
+            Self::All(ids) => run.arg("--stdin").stdin(ids.join("\n") + "\n"),
+        }
+    }
+}
+
 impl Repo {
     /// One page of history, newest first.
     pub fn log(&self, from: &str, skip: usize, count: usize, cancel: &Cancel) -> Result<Vec<Commit>> {
         if self.head()?.is_none() && from == "HEAD" {
             return Ok(Vec::new());
         }
-        let out = self
-            .git()
-            .quiet([
-                "log",
-                "-z",
-                "--decorate=short",
-                "--date-order",
-                FORMAT,
-                &format!("--skip={skip}"),
-                &format!("--max-count={count}"),
-                "--end-of-options",
-                from,
-                "--",
-            ])
-            .cancel(cancel)
-            .checked()?
-            .stdout;
+        self.log_from(Start::One(from), skip, count, cancel)
+    }
+
+    pub(crate) fn log_from(&self, from: Start<'_>, skip: usize, count: usize, cancel: &Cancel) -> Result<Vec<Commit>> {
+        let run = self.git().quiet([
+            "log",
+            "-z",
+            "--decorate=short",
+            "--date-order",
+            FORMAT,
+            &format!("--skip={skip}"),
+            &format!("--max-count={count}"),
+        ]);
+        let out = from.add_to(run).cancel(cancel).checked()?.stdout;
         Ok(out.split(|b| *b == 0).filter_map(parse).collect())
     }
 
     /// Finds commits by message, author, email or id. Stops after `max`.
-    pub fn search_log(&self, from: &str, text: &str, max: usize, cancel: &Cancel) -> Result<Vec<Commit>> {
+    pub fn search_log(&self, from: Start<'_>, text: &str, max: usize, cancel: &Cancel) -> Result<Vec<Commit>> {
         let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
         let mut found = Vec::new();
         let mut rest: Vec<u8> = Vec::new();
@@ -106,19 +121,16 @@ impl Repo {
                 }
             }
         };
-        self.git()
-            .quiet(["log", "-z", "--decorate=short", FORMAT, "--end-of-options", from, "--"])
-            .cancel(cancel)
-            .stream(&mut |b| {
-                rest.extend_from_slice(b);
-                let mut start = 0;
-                while let Some(i) = rest[start..].iter().position(|b| *b == 0) {
-                    check(&rest[start..start + i], &mut found);
-                    start += i + 1;
-                }
-                rest.drain(..start);
-                found.len() < max
-            })?;
+        from.add_to(self.git().quiet(["log", "-z", "--decorate=short", FORMAT])).cancel(cancel).stream(&mut |b| {
+            rest.extend_from_slice(b);
+            let mut start = 0;
+            while let Some(i) = rest[start..].iter().position(|b| *b == 0) {
+                check(&rest[start..start + i], &mut found);
+                start += i + 1;
+            }
+            rest.drain(..start);
+            found.len() < max
+        })?;
         check(&rest, &mut found);
         found.truncate(max);
         Ok(found)
@@ -290,21 +302,22 @@ impl Repo {
 
     /// The newest commits that are on no server yet, at most `max`.
     pub fn unpushed(&self, from: &str, max: usize, cancel: &Cancel) -> Result<std::collections::HashSet<String>> {
-        let out = self
-            .git()
-            .quiet([
-                "rev-list",
-                &format!("--max-count={max}"),
-                "--not",
-                "--remotes",
-                "--not",
-                "--end-of-options",
-                from,
-                "--",
-            ])
-            .cancel(cancel)
-            .checked()?;
+        self.unpushed_from(Start::One(from), max, cancel)
+    }
+
+    pub fn unpushed_from(
+        &self,
+        from: Start<'_>,
+        max: usize,
+        cancel: &Cancel,
+    ) -> Result<std::collections::HashSet<String>> {
+        let run = self.git().quiet(["rev-list", &format!("--max-count={max}"), "--not", "--remotes", "--not"]);
+        let out = from.add_to(run).cancel(cancel).checked()?;
         Ok(out.text().lines().map(str::to_owned).collect())
+    }
+
+    pub fn is_on_this_branch(&self, commit: &str) -> Result<bool> {
+        Ok(self.git().quiet(["merge-base", "--is-ancestor", commit, "HEAD"]).output()?.ok())
     }
 
     /// Is this commit already on the server?

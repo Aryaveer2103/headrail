@@ -51,15 +51,15 @@ pub struct Rewritten {
 }
 
 /// A commit exactly as git stores it.
-struct Raw {
-    id: String,
-    tree: String,
-    parents: Vec<String>,
-    author: Vec<u8>,
-    committed: Vec<u8>,
-    encoding: Option<Vec<u8>>,
-    signed: bool,
-    message: Vec<u8>,
+pub(crate) struct Raw {
+    pub(crate) id: String,
+    pub(crate) tree: String,
+    pub(crate) parents: Vec<String>,
+    pub(crate) author: Vec<u8>,
+    pub(crate) committed: Vec<u8>,
+    pub(crate) encoding: Option<Vec<u8>>,
+    pub(crate) signed: bool,
+    pub(crate) message: Vec<u8>,
 }
 
 impl Raw {
@@ -91,7 +91,7 @@ impl Raw {
         (!r.tree.is_empty()).then_some(r)
     }
 
-    fn subject(&self) -> String {
+    pub(crate) fn subject(&self) -> String {
         let text = String::from_utf8_lossy(&self.message);
         text.lines().next().filter(|l| !l.trim().is_empty()).unwrap_or("(no message)").trim().to_owned()
     }
@@ -105,7 +105,7 @@ fn person(line: &[u8]) -> Option<[Vec<u8>; 3]> {
     Some([line[..open].trim_ascii().to_vec(), line[open + 1..close].to_vec(), date])
 }
 
-fn changed_meanwhile() -> Error {
+pub(crate) fn changed_meanwhile() -> Error {
     Error::new(
         Kind::ChangedMeanwhile,
         "The branch changed while Perch was working, so Perch changed nothing. Please try again.",
@@ -113,7 +113,7 @@ fn changed_meanwhile() -> Error {
 }
 
 impl Repo {
-    fn raw_commit(&self, id: &str) -> Result<Raw> {
+    pub(crate) fn raw_commit(&self, id: &str) -> Result<Raw> {
         let o = self.git().quiet(["cat-file", "commit", id]).env("GIT_NO_REPLACE_OBJECTS", "1").checked()?;
         Raw::parse(id, &o.stdout)
             .ok_or_else(|| Error::unsupported("A commit has a form that Perch does not understand."))
@@ -121,7 +121,7 @@ impl Repo {
 
     /// The commits from `oldest` to the tip of the current branch, oldest
     /// first. Refuses if one of them must not change, and says why.
-    fn movable(&self, oldest: &str, cancel: &Cancel) -> Result<(String, Vec<Raw>)> {
+    pub(crate) fn movable(&self, oldest: &str, cancel: &Cancel) -> Result<(String, Vec<Raw>)> {
         if self.operation().is_some() {
             return Err(Error::unsupported("Finish or stop the merge first."));
         }
@@ -184,7 +184,12 @@ impl Repo {
     }
 
     /// Adds what `c` changed to the files in `tree`. Writes only new objects.
-    fn add_changes(&self, tree: &str, c: &Raw, cancel: &Cancel) -> Result<std::result::Result<String, Vec<RepoPath>>> {
+    pub(crate) fn add_changes(
+        &self,
+        tree: &str,
+        c: &Raw,
+        cancel: &Cancel,
+    ) -> Result<std::result::Result<String, Vec<RepoPath>>> {
         let old = match c.parents.first() {
             Some(p) => self.raw_commit(p)?.tree,
             None => self.git().quiet(["mktree"]).stdin(Vec::new()).checked()?.text(),
@@ -209,7 +214,14 @@ impl Repo {
     }
 
     /// A commit like `like`, with the same author, dates, and signed if that was.
-    fn commit_like(&self, like: &Raw, tree: &str, parent: Option<&str>, message: &[u8], sign: bool) -> Result<String> {
+    pub(crate) fn commit_like(
+        &self,
+        like: &Raw,
+        tree: &str,
+        parent: Option<&str>,
+        message: &[u8],
+        sign: bool,
+    ) -> Result<String> {
         let strange = || Error::unsupported("A commit has an author that Perch cannot keep, so Perch changed nothing.");
         let [name, email, date] = person(&like.author).ok_or_else(strange)?;
         let [_, _, committed] = person(&like.committed).ok_or_else(strange)?;
@@ -246,7 +258,7 @@ impl Repo {
         Ok(made)
     }
 
-    fn signs_commits(&self) -> bool {
+    pub(crate) fn signs_commits(&self) -> bool {
         self.git().quiet(["config", "--type=bool", "commit.gpgSign"]).output().is_ok_and(|o| o.text() == "true")
     }
 
@@ -424,7 +436,7 @@ impl Repo {
     }
 
     /// Only if the branch is still current and still where we saw it.
-    fn move_branch(&self, branch: &str, to: &str, from: &str, why: &str) -> Result<()> {
+    pub(crate) fn move_branch(&self, branch: &str, to: &str, from: &str, why: &str) -> Result<()> {
         if self.git().quiet(["symbolic-ref", "--quiet", "HEAD"]).output()?.text() != branch {
             return Err(changed_meanwhile());
         }
@@ -445,7 +457,22 @@ impl Repo {
                 "There are new commits since then, so Perch cannot simply go back. Nothing was changed.",
             ));
         }
+        self.not_sent_since(&r.before, &r.after)?;
         self.move_branch(&r.branch, &r.before, &r.after, "perch: undo clean up")
+    }
+
+    /// Going back from `after` to `before` must not leave the server with
+    /// another version of the same work.
+    pub(crate) fn not_sent_since(&self, before: &str, after: &str) -> Result<()> {
+        let inside = |a: &str, b: &str| -> Result<bool> {
+            Ok(self.git().quiet(["merge-base", "--is-ancestor", a, b]).output()?.ok())
+        };
+        if self.is_pushed(after)? && !inside(after, before)? && !inside(before, after)? {
+            return Err(Error::unsupported(
+                "You pushed this already, so going back would leave you and the server with two versions. Nothing was changed.",
+            ));
+        }
+        Ok(())
     }
 
     /// The newest commits that may be cleaned up, newest first: on no server,
