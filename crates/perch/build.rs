@@ -3,7 +3,9 @@
 use std::process::Command;
 
 fn main() {
-    let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data");
+    // Cargo runs this in the folder of the crate. A full path would be wrong
+    // after someone moves the project and keeps the target folder.
+    let data = "../../data";
     println!("cargo::rerun-if-changed={data}");
     let out = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR");
     let ok = Command::new("glib-compile-resources")
