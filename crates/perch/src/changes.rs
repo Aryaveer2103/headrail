@@ -473,6 +473,8 @@ impl App {
                     Some(why) => Err(perch_core::Error::unsupported(why)),
                     None => {
                         ui::blocking(move || {
+                            #[cfg(debug_assertions)]
+                            crate::testing::slow_diff();
                             let d = repo.diff_file(&f, limit, &stop)?;
                             let i = images(&f.path, &d, || repo.change_pictures(&f));
                             Ok((d, i))
@@ -522,7 +524,9 @@ impl App {
         let files = s.files();
         c.choices.borrow_mut().retain(|p, _| files.iter().any(|f| f.path == *p));
         self.update_changes();
-        let shown = c.pane.shown().filter(|p| files.iter().any(|f| f.path == *p));
+        // First what was clicked. Its diff may still be on the way.
+        let there = |p: &RepoPath| files.iter().any(|f| f.path == *p);
+        let shown = c.list.current().filter(there).or_else(|| c.pane.shown().filter(there));
         match shown.or_else(|| c.list.first()) {
             Some(p) => {
                 c.list.select(&p);

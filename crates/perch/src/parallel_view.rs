@@ -206,10 +206,11 @@ impl Board {
             Ok((all, gone)) => {
                 let (seen, memory): (Vec<Seen>, Vec<_>) = all.into_iter().unzip();
                 self.memory.replace(seen.iter().map(|s| s.0.path.clone()).zip(memory).collect());
-                let paths: Vec<PathBuf> = seen.iter().map(|s| s.0.path.clone()).collect();
-                let same = self.cards.borrow().iter().map(|c| &c.0).eq(paths.iter());
+                // Git may still be making one, and only at the end it is known to be ours.
+                let kind = |s: &Seen| (s.0.path.clone(), s.0.is_ours());
+                let same = self.seen.borrow().iter().map(kind).eq(seen.iter().map(kind));
                 self.seen.replace(seen);
-                if !same || self.gone.replace(gone) != gone {
+                if !same || self.list.first_child().is_none() || self.gone.replace(gone) != gone {
                     self.gone.set(gone);
                     self.lay_out();
                 }
@@ -219,6 +220,8 @@ impl Board {
             Err(e) => {
                 self.clear();
                 self.cards.borrow_mut().clear();
+                // So that the next good look draws everything again.
+                self.gone.set(usize::MAX);
                 self.list.append(&ui::text(&e.message, &["error"]));
             }
         }
@@ -464,10 +467,11 @@ impl Board {
                         for (w, a) in made.iter().zip(picked) {
                             b.start(&w.path, a);
                         }
+                        // First, so that the page is not empty for a moment.
+                        b.look().await;
                         if let Some(nav) = b.nav.upgrade() {
                             nav.pop_to_tag("all");
                         }
-                        b.look().await;
                     }
                     Err(e) => problem.error(&e),
                 }

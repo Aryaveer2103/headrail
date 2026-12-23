@@ -5,6 +5,13 @@ use crate::diff_view::Row;
 use adw::prelude::*;
 use std::fmt::Write as _;
 
+/// Diffs take this long, so that a test can do something meanwhile.
+pub fn slow_diff() {
+    if let Some(ms) = std::env::var("PERCH_TEST_SLOW_DIFF").ok().and_then(|v| v.parse().ok()) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+}
+
 type Gone = Box<dyn Fn() -> bool>;
 
 thread_local! {

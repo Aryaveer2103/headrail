@@ -1,8 +1,8 @@
 # Perch
 
-**GitHub Desktop never came to Linux, so I built a native one.** It also shows you what a coding agent changed, and puts back what you don't want.
+**GitHub Desktop never came to Linux, so I built a native one.** It has a button for the moment you think *oh no*.
 
-![Perch in Review mode: a coding agent deleted a test, and Perch points at it](docs/launch/review.png)
+![Two commits land on the wrong branch, and Perch moves them. Then two simulated agents do the same task, and the better result is kept](docs/launch/demo.gif)
 
 Perch is a simple git app for Linux, written in Rust with GTK 4 and libadwaita. If you know GitHub Desktop, you know Perch: a list of changed files, ticks for what goes into the commit, one button to commit and one to push. There is no staging area to learn, no account, no telemetry and no web page in a window.
 
@@ -55,17 +55,23 @@ Pull requests need the [GitHub CLI](https://cli.github.com) (`gh auth login`). E
 
 The lifebuoy button next to the menu is for when something went wrong: a commit on the wrong branch, a forgotten file, lost work, a deleted branch, a refused push, a merge you are stuck in, or a password in a commit.
 
+![I committed to the wrong branch: what happened, what Perch will do, and what stays as it is](docs/launch/oh-no.png)
+
 Perch looks at the repo first and puts what fits at the top. Then it says what happened, what the fix will do and what it leaves alone. There is one button for the fix, and then *Undo*. If a password is already on the server, Perch says the part that matters: change it at the service first, because deleting it from git is not enough. A few things have no undo, such as stopping a long rebase, and Perch says so before you press the button.
 
 ## Two agents, keep the better one
 
 *Try it in parallel* in the menu makes two to four copies of your repo, outside of it, and opens a terminal with Claude Code, Codex or another agent in each. One screen shows what each of them changed. Compare any two file by file and press *Keep this one*: its work arrives in your folder as ordinary changes to read, and nothing is committed for you.
 
+![Compare: both agents changed the same file, in different ways](docs/launch/compare.png)
+
 Perch starts the plain agent and never adds options, so it asks you for permission as always. Ignored files such as `.env` are copied only if you tick them. The copies are git worktrees, so other tools see them too.
 
 ## Review mode
 
 If an agent deletes a failing test, everything passes. That is easy to miss in a long diff.
+
+![Perch in Review mode: a coding agent deleted a test, and Perch points at it](docs/launch/review.png)
 
 1. **Save a checkpoint** before the agent starts. It includes new files and does not touch your branch. For Claude Code and Codex, Perch can set up a hook that does this by itself.
 2. **Watch.** Files show up while the agent edits them, and your place in the diff stays.
@@ -94,8 +100,8 @@ Measured with the release build on a laptop (Core i5-12450H) with a 144 Hz scree
 | | |
 |---|---|
 | Start until your changes are on the screen | 0.38 s |
-| Memory with a small repo | 68 MB |
-| Memory with 10,000 files, 50,000 commits and a 10,000-line diff | 96 MB |
+| Memory with a small repo | 70 MB |
+| Memory with 10,000 files, 50,000 commits and a 10,000-line diff | 91 MB |
 | Refresh with 10,000 files | 0.04 s |
 | Processor use when idle | 0 % |
 
@@ -116,6 +122,10 @@ I did not measure other apps, so I don't claim to be faster than any.
 - A merge can't be taken back with *Undo commit*. Revert it in History instead.
 - If another program writes to a file in the few milliseconds while Perch is discarding it, that last write can be lost.
 - English only.
+
+## What GitHub Desktop users have asked for
+
+Four things in Perch are open requests for GitHub Desktop. I looked at its source and release notes on 2026-12-23 (version 4.0.1), and they were not there yet: a [commit graph](https://github.com/desktop/desktop/issues/9452), [several windows](https://github.com/desktop/desktop/issues/3606), [putting aside only some files](https://github.com/desktop/desktop/issues/11531) and [more than one stash on a branch](https://github.com/desktop/desktop/issues/12699). GitHub Desktop does much that Perch does not, and it has worktrees, reordering and squashing too.
 
 ## Other apps
 

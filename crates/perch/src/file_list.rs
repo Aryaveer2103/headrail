@@ -241,13 +241,13 @@ impl FileList {
         f
     }
 
-    /// Shows these files, which must be sorted by path. Rows that stay keep
-    /// their place, and so does the selection.
     /// For handlers that the list itself holds.
     pub fn weak(&self) -> Weak<Inner> {
         Rc::downgrade(&self.0)
     }
 
+    /// Shows these files, which must be sorted by path. Rows that stay keep
+    /// their place, and so does the selection.
     pub fn set_rows(&self, rows: Vec<FileRow>) {
         let current = self.current();
         self.quiet.set(true);

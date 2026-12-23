@@ -268,7 +268,8 @@ class Desk:
         _, y2, _, h2 = self.spot(onto, exact=True)
         # The rows are two lines high, and the text is the upper one.
         top, high = y2 - 1, h2 * 2 + 2
-        self.x.drag(x + 20, y + h // 2, x + 24, round(top + high * at), lambda: shot and self.shot(shot))
+        k = self.scale
+        self.x.drag((x + 20) * k, (y + h // 2) * k, (x + 24) * k, round((top + high * at) * k), lambda: shot and self.shot(shot))
         time.sleep(0.3)
 
     def press(self, node, **k):
@@ -367,6 +368,16 @@ class X:
             self.t.XTestFakeButtonEvent(self.d, button, down, 0)
             self.l.XSync(self.d, 0)
             time.sleep(0.04)
+
+    def glide(self, x, y):
+        """Like move, without a pause."""
+        self.t.XTestFakeMotionEvent(self.d, 0, int(x), int(y), 0)
+        self.l.XSync(self.d, 0)
+
+    def hold(self, down):
+        """Presses the button and keeps it, or lets go."""
+        self.t.XTestFakeButtonEvent(self.d, 1, int(down), 0)
+        self.l.XSync(self.d, 0)
 
     def scroll(self, x, y, n):
         self.move(x, y)

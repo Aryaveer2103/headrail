@@ -45,9 +45,10 @@ Perch aims to be **the simplest native git app on Linux for someone who already 
 ## Where Perch should be better
 
 1. **Familiar in a minute.** Same layout, words and shortcuts as GitHub Desktop, on native GTK.
-2. **Fewer things to learn.** No staging area, no graph, no new branch model.
+2. **Fewer things to learn.** No staging area and no new branch model. The graph is there only if you switch it on.
 3. **Review built in, for any agent or none.** Checkpoint, live view, reviewed marks and plain warnings. No AI calls, keys or accounts.
-4. **Recovery you can see.** Every risky action saves a recovery point first, or does not run.
+4. **Help when something went wrong.** "Oh no" looks at the repo, explains the fix, and can undo it.
+5. **Recovery you can see.** Every risky action saves a recovery point first, or does not run.
 
 ## Rules for choosing
 
@@ -57,4 +58,4 @@ Perch aims to be **the simplest native git app on Linux for someone who already 
 
 ## Not in this version
 
-Interactive rebase, blame, a commit graph, stacked branches, line comments sent to agents, GitLab and Bitbucket pull requests, a built-in terminal, AI of any kind.
+Rebase onto another branch, blame, stacked branches, line comments sent to agents, GitLab and Bitbucket pull requests, a built-in terminal, AI of any kind.

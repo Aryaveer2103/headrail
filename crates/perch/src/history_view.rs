@@ -169,7 +169,7 @@ fn factory(app: &Rc<App>) -> gtk::SignalListItemFactory {
         unsafe { item.set_data("row", w) };
         let Some(app) = app.upgrade() else { return };
         let i = item.downgrade();
-        app.connect_commit_row(&b, move || {
+        app.connect_commit_row(&all, move || {
             let o = i.upgrade()?.item()?;
             get(&o).map(|r| r.commit.id.clone())
         });
@@ -180,14 +180,14 @@ fn factory(app: &Rc<App>) -> gtk::SignalListItemFactory {
             #[weak]
             item,
             #[weak]
-            b,
+            all,
             move |_, _, x, y| {
                 app.history.selection.set_selected(item.position());
                 let place = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-                app.pop_menu(&commit_menu(), b.upcast_ref(), place);
+                app.pop_menu(&commit_menu(), all.upcast_ref(), place);
             }
         ));
-        b.add_controller(click);
+        all.add_controller(click);
     });
     f.connect_bind(|_, o| {
         let Some(item) = o.downcast_ref::<gtk::ListItem>() else { return };

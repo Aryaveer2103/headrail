@@ -36,8 +36,11 @@ impl Place {
     }
 }
 
-/// Nobody else's text can look like this.
-const MARK: &str = "perch-commit:";
+/// A type of its own, so that nothing but another commit takes it. A search
+/// field would put text in.
+#[derive(Clone, Debug, glib::Boxed)]
+#[boxed_type(name = "PerchDraggedCommit")]
+struct Dragged(String);
 
 /// The new order after moving `from` to stand at `to`, oldest first, from the
 /// first commit that changes. `None` if nothing moves.
@@ -131,7 +134,7 @@ impl App {
                     app.say_why_not(id);
                     return None;
                 }
-                Some(gdk::ContentProvider::for_value(&format!("{MARK}{id}").to_value()))
+                Some(gdk::ContentProvider::for_value(&Dragged(id).to_value()))
             }
         ));
         let name = id.clone();
@@ -152,7 +155,7 @@ impl App {
         ));
         row.add_controller(drag);
 
-        let drop = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::MOVE);
+        let drop = gtk::DropTarget::new(Dragged::static_type(), gdk::DragAction::MOVE);
         let clear = |row: &gtk::Box| {
             for p in [Place::Above, Place::Into, Place::Below] {
                 row.remove_css_class(p.class());
@@ -191,9 +194,8 @@ impl App {
             false,
             move |_, v, _, y| {
                 clear(&row);
-                let text = v.get::<String>().unwrap_or_default();
                 let own = app.history.own.borrow().clone();
-                let from = text.strip_prefix(MARK).and_then(|c| own.iter().position(|o| o == c));
+                let from = v.get::<Dragged>().ok().and_then(|c| own.iter().position(|o| *o == c.0));
                 let to = id().and_then(|id| app.place_at(&id, y / f64::from(row.height().max(1))));
                 let (Some(from), Some((place, at))) = (from, to) else { return false };
                 let app = app.clone();

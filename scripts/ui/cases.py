@@ -847,6 +847,31 @@ def test_review_marks_and_restore():
         d.shot("saved-states")
 
 
+def test_a_click_while_files_change_counts():
+    """The list used to go back to the file on the screen if a refresh came
+    before the diff of the clicked one was there."""
+    with Desk() as d:
+        r = demo.shop(d)
+        d.env["PERCH_TEST_SLOW_DIFF"] = "1500"
+        d.start(r)
+        d.do("checkpoint")
+        d.see("Nothing has changed since the checkpoint")
+        demo.write(r, "a.txt", "a\n")
+        demo.write(r, "b.txt", "b\n")
+        d.see("0 of 2 reviewed")
+        for i, view in enumerate(("show-review", "show-changes")):
+            d.do(view)
+            d.see("Line 1")
+            x, y, w, h = d.spot("b.txt", exact=True)
+            d.x.click(x + w // 2, y + h // 2)
+            demo.write(r, "c.txt", f"{i}\n") if i else demo.write(r, "a.txt", "a\na\n")
+            time.sleep(1)
+            row = d.see("b.txt", role="list item")
+            assert row.get_state_set().contains(d.Atspi.StateType.SELECTED), f"{view}: the click was lost"
+            time.sleep(1.5)
+            assert row.get_state_set().contains(d.Atspi.StateType.SELECTED), f"{view}: the click was lost later"
+
+
 def test_an_old_undo_goes_away():
     """The Undo of an earlier step must never be there while a new step runs."""
     with Desk() as d:
@@ -1020,6 +1045,17 @@ def test_clean_up_commits():
         d.drag("Add alpha", "Add delta", at=0.05)
         want("alpha", "delta", "gamma", "beta")
         undo()
+        # Between two rows, where there is no text.
+        d.drag("Add alpha", "Add gamma", at=-0.2)
+        want("delta", "alpha", "gamma", "beta")
+        undo()
+        # Too high: the search field must not take it for text.
+        x, y, w, h = d.spot("Add alpha", exact=True)
+        sx, sy, sw, sh = d.spot("Search messages, people, tags")
+        d.x.drag(x + 20, y + h // 2, sx + sw // 2, sy + sh // 2, lambda: None)
+        time.sleep(0.6)
+        want("delta", "gamma", "beta", "alpha")
+        assert not d.find("Nothing found")
         # Below the last one that may move, and not further.
         d.drag("Add delta", "Explain how to run it", at=0.05)
         want("gamma", "beta", "alpha", "delta")
@@ -1763,6 +1799,21 @@ def test_agent_that_crashes_and_worktrees_of_others():
         d.see("1 file changed")
         time.sleep(0.4)
         d.shot("parallel-others")
+        # Seen while Perch is still making it, it does not look like ours yet.
+        # That must not stay so.
+        first = [l.split() for l in d.git("for-each-ref", "--format=%(refname) %(objectname) %(contents:subject)", "refs/perch/checkpoint", cwd=r).splitlines()]
+        assert len(first) == 1, first
+
+        def order(*want):
+            t = [n.get_name() for n in d.all(role="label")]
+            return [x for x in t if x in want] == [*want]
+
+        others = "Other folders of this repo (worktrees)"
+        assert order("claude", others)
+        d.git("update-ref", "-d", first[0][0], cwd=r)
+        d.wait(lambda: order(others, "claude"), "it to count as another folder")
+        d.git("update-ref", first[0][0], first[0][1], cwd=r)
+        d.wait(lambda: order("claude", others), "it to count as ours again")
         d.press("Remove “other-tool”…", exact=True)
         d.see("Another tool made this one")
         d.press("Cancel", exact=True)

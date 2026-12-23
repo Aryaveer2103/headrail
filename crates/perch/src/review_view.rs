@@ -566,7 +566,9 @@ impl App {
         }
         v.files.replace(list);
         self.update_review();
-        let shown = v.pane.shown().filter(|p| v.summary(p).is_some());
+        // First what was clicked. Its diff may still be on the way.
+        let there = |p: &RepoPath| v.summary(p).is_some();
+        let shown = v.list.current().filter(there).or_else(|| v.pane.shown().filter(there));
         match shown.or_else(|| v.list.first()) {
             Some(p) => {
                 v.list.select(&p);
@@ -701,6 +703,8 @@ impl App {
             self,
             async move {
                 let r = ui::blocking(move || {
+                    #[cfg(debug_assertions)]
+                    crate::testing::slow_diff();
                     let d = repo.review_diff(&f, limit, &stop)?;
                     let marks = block_marks(&d);
                     let i = images(&f.path, &d, || repo.review_pictures(&f));
