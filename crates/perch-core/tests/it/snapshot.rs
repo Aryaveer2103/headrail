@@ -360,3 +360,32 @@ fn a_sha256_repo_works() {
     assert_eq!(t.read("a"), "1\n");
     let _: RepoPath = "a".into();
 }
+
+/// Git only knows "can be run" or not. People also have group folders, other
+/// umasks and private files.
+#[test]
+fn exact_permissions_come_back() {
+    let t = TestRepo::with(&[("a", "1\n"), ("b", "1\n"), ("c", "1\n"), ("run", "1\n")]);
+    let set = |p: &str, m: u32| std::fs::set_permissions(t.path(p), std::fs::Permissions::from_mode(m)).unwrap();
+    let want = [("a", 0o664), ("b", 0o664), ("c", 0o640), ("run", 0o775), ("odd \n\"name", 0o444), ("own", 0o700)];
+    t.write("odd \n\"name", "1\n");
+    t.write("own", "1\n");
+    let modes = || want.map(|(p, _)| (p, t.path(p).metadata().unwrap().permissions().mode() & 0o777));
+    want.iter().for_each(|(p, m)| set(p, *m));
+    let p = t.checkpoint();
+    for (f, _) in want {
+        std::fs::remove_file(t.path(f)).unwrap();
+        if f != "b" {
+            t.write(f, "other\n");
+        }
+    }
+    let before = modes_of(&t, &["a", "c", "run", "own"]);
+    let r = t.restore(&p);
+    assert_eq!(modes(), want);
+    t.restore(&r.recovery);
+    assert_eq!(modes_of(&t, &["a", "c", "run", "own"]), before);
+}
+
+fn modes_of(t: &TestRepo, files: &[&str]) -> Vec<u32> {
+    files.iter().map(|f| t.path(f).metadata().unwrap().permissions().mode()).collect()
+}

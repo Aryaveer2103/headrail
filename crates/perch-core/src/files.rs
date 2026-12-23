@@ -43,9 +43,9 @@ impl Stat {
     pub fn is_symlink(&self) -> bool {
         self.mode & libc::S_IFMT == libc::S_IFLNK
     }
-    /// Only its owner may read it, such as a file with a key.
-    pub fn is_private(&self) -> bool {
-        self.is_file() && self.mode & 0o077 == 0
+    /// Who may read, write and run it.
+    pub fn permissions(&self) -> u32 {
+        self.mode & 0o777
     }
     /// The mode git would store.
     pub fn git_mode(&self) -> u32 {
@@ -183,10 +183,12 @@ impl Replacement {
         Ok(Self { root: root.to_owned(), path: path.clone(), temp, file: Some(file) })
     }
 
-    /// Nobody but the owner may read it.
-    pub fn make_private(&self, exec: bool) -> Result<()> {
+    /// Gives it exactly these permissions. Some disks cannot keep them, and
+    /// that only matters for a file that was private.
+    pub fn set_permissions(&self, mode: u32) -> Result<()> {
         let f = self.file.as_ref().expect("the file is open until finish");
-        io_at(&self.path, f.set_permissions(Permissions::from_mode(if exec { 0o700 } else { 0o600 })))
+        let done = f.set_permissions(Permissions::from_mode(mode));
+        if mode & 0o077 == 0 { io_at(&self.path, done) } else { Ok(()) }
     }
 
     pub fn write(&mut self, data: &[u8]) -> Result<()> {

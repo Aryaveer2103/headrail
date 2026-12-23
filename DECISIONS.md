@@ -41,3 +41,4 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: In a diff with more than 40 very long lines, only 300 letters of each line are shown. The list prepares 200 lines at a time, and 4000 letters in each took two seconds.
 - 2026-12-23: Perch limits the C allocator to two heaps and gives memory back after big jobs. That halved the memory in the worst case.
 - 2026-12-23: The release tarball is built with remapped paths, because Rust writes source paths, and so the user name, into the program.
+- 2026-12-23: Checkpoints remember the exact permissions of files. Git only knows if a file can be run, so with umask 002 a script came back as 755 instead of 775. Restoring to what was there is the promise, so the code was fixed and not the tests. A file that git sees as unchanged is left alone, also its permissions.

@@ -65,7 +65,10 @@ pub struct Meta {
     /// the content stays in the LFS store.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lfs: Vec<String>,
-    /// Files that only their owner may read. Git does not remember that.
+    /// The permissions of files, because git only remembers if one can be run.
+    #[serde(default)]
+    modes: Modes,
+    /// Files that only their owner may read, in points made before `modes`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     private: Vec<String>,
     /// What could not be saved.
@@ -74,6 +77,34 @@ pub struct Meta {
     /// A commit whose folders 0 to 3 hold the index, when it had staged changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<String>,
+}
+
+/// Most files have the same permissions, so only the others are listed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Modes {
+    /// Of ordinary files, and of files that can be run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    usual: Option<[u32; 2]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    others: BTreeMap<u32, Vec<String>>,
+}
+
+impl Modes {
+    fn of<'a>(files: impl Iterator<Item = (&'a RepoPath, &'a Stat)> + Clone) -> Self {
+        let files = files.filter(|(_, s)| s.is_file());
+        let runs = |mode: u32| usize::from(mode & 0o100 != 0);
+        let mut count = [BTreeMap::new(), BTreeMap::new()];
+        for (_, s) in files.clone() {
+            *count[runs(s.mode)].entry(s.permissions()).or_insert(0usize) += 1;
+        }
+        let most = |i: usize, or: u32| count[i].iter().max_by_key(|(_, n)| **n).map_or(or, |(mode, _)| *mode);
+        let usual = [most(0, 0o644), most(1, 0o755)];
+        let mut others: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+        for (p, s) in files.filter(|(_, s)| s.permissions() != usual[runs(s.mode)]) {
+            others.entry(s.permissions()).or_default().push(encode(p));
+        }
+        Self { usual: Some(usual), others }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -447,12 +478,8 @@ impl Repo {
             head: head.clone(),
             worktree: encode(&RepoPath::new(self.root().as_os_str().as_bytes())),
             lfs: scan.lfs.iter().map(encode).collect(),
-            private: scan
-                .entries
-                .keys()
-                .filter(|p| scan.stats.get(*p).is_some_and(files::Stat::is_private))
-                .map(encode)
-                .collect(),
+            modes: Modes::of(scan.entries.keys().filter_map(|p| Some((p, scan.stats.get(p)?)))),
+            private: Vec::new(),
             not_saved: scan.not_saved.iter().map(encode).collect(),
             index: index_commit.clone(),
         };
@@ -641,10 +668,18 @@ impl Repo {
     ) -> Result<()> {
         let lfs: BTreeSet<RepoPath> = meta.lfs.iter().map(|s| decode(s)).collect();
         let private: BTreeSet<RepoPath> = meta.private.iter().map(|s| decode(s)).collect();
+        let others: HashMap<RepoPath, u32> =
+            meta.modes.others.iter().flat_map(|(mode, l)| l.iter().map(|p| (decode(p), *mode & 0o777))).collect();
         let replace = |p: &RepoPath, e: &Entry| -> Result<Replacement> {
             let r = Replacement::new(self.root(), p, e.mode)?;
-            if private.contains(p) {
-                r.make_private(e.mode == 0o100755)?;
+            let runs = e.mode == 0o100755;
+            let mode = if private.contains(p) {
+                Some(if runs { 0o700 } else { 0o600 })
+            } else {
+                others.get(p).copied().or(meta.modes.usual.map(|u| u[usize::from(runs)] & 0o777))
+            };
+            if let Some(mode) = mode.filter(|_| e.mode != 0o120000) {
+                r.set_permissions(mode)?;
             }
             Ok(r)
         };
