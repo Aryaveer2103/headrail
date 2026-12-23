@@ -589,7 +589,9 @@ impl Repo {
             self.keep_commit("workspace", h)?;
         }
         cancel.check()?;
-        if r.scan(cache, &[], cancel)?.entries != scan.entries {
+        // Also the times: a file may hold the same again while it is written.
+        let now = r.scan(cache, &[], cancel)?;
+        if now.entries != scan.entries || now.stats != scan.stats {
             return Err(Error::new(
                 Kind::ChangedMeanwhile,
                 "Something is still writing in this workspace. Stop the agent there first. Nothing was removed.",

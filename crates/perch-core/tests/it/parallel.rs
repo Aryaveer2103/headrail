@@ -282,24 +282,30 @@ fn making_them_refuses_bad_places_and_undoes_a_half() {
 
 #[test]
 fn an_agent_that_still_writes_keeps_its_folder() {
-    let t = repo();
-    let w = make(&t, &["busy"]).remove(0);
-    let mut a = Command::new("sh")
-        .args(["-c", "i=0; while :; do i=$((i+1)); echo $i > n.txt; done"])
-        .current_dir(&w.path)
-        .spawn()
-        .unwrap();
-    while !w.path.join("n.txt").exists() {
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    // Without a pause, with small ones, and one that writes the same every time.
+    for script in [
+        "i=0; while :; do i=$((i+1)); echo $i > n.txt; done",
+        "i=0; while :; do i=$((i+1)); echo $i > n.txt; sleep 0.003; done",
+        "while :; do echo same 1<> n.txt; sleep 0.003; done",
+    ] {
+        let t = repo();
+        let w = make(&t, &["busy"]).remove(0);
+        std::fs::write(w.path.join("n.txt"), "same\n").unwrap();
+        let mut a = Command::new("sh").args(["-c", script]).current_dir(&w.path).spawn().unwrap();
+        while !running_in(&w.path).contains(&"sh".to_owned()) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let r = t.repo();
+        let e = r.remove_workspace(&w, &IdCache::default(), &Cancel::new());
+        a.kill().unwrap();
+        a.wait().unwrap();
+        assert!(e.is_err() && w.path.join("a.txt").exists(), "{script}: {e:?}");
+        while !running_in(&w.path).is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(5)); // its last sleep
+        }
+        r.remove_workspace(&w, &IdCache::default(), &Cancel::new()).unwrap();
     }
-    assert_eq!(running_in(&w.path), ["sh"]);
-    let r = t.repo();
-    let e = r.remove_workspace(&w, &IdCache::default(), &Cancel::new());
-    a.kill().unwrap();
-    a.wait().unwrap();
-    assert!(e.is_err() && w.path.join("a.txt").exists(), "{e:?}");
-    assert!(running_in(&w.path).is_empty());
-    r.remove_workspace(&w, &IdCache::default(), &Cancel::new()).unwrap();
 }
 
 #[test]

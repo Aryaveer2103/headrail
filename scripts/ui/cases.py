@@ -1095,7 +1095,8 @@ def test_clean_up_commits():
         # Its details show up at once, and so does the menu on a right click.
         d.see("Better words, Sam Doe")
         d.click("Better words", button=3)
-        d.see("Clean up")
+        # Drawn text, as GTK before 4.24 gives a submenu no accessible name.
+        d.spot("Clean up", exact=True)
         d.shot("commit-menu")
         d.key("esc")
         d.do("combine")

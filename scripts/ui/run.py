@@ -2,7 +2,7 @@
 """Click-through tests. Each one gets its own display, home and repos, so
 several can run side by side.  Usage: run.py [part of a name ...]"""
 
-import concurrent.futures, os, pathlib, subprocess, sys, time
+import concurrent.futures, faulthandler, os, pathlib, subprocess, sys, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import cases
@@ -12,7 +12,11 @@ NAMES = [n for n in dir(cases) if n.startswith("test_")]
 
 def one(name):
     t = time.time()
-    r = subprocess.run([sys.executable, __file__, "--one", name], capture_output=True, text=True, timeout=150)
+    try:
+        r = subprocess.run([sys.executable, __file__, "--one", name], capture_output=True, text=True, timeout=150)
+    except subprocess.TimeoutExpired as e:
+        said = b"".join(filter(None, (e.stdout, e.stderr))).decode(errors="replace")
+        return name, False, f"{said}\nstopped after 150 seconds", 150
     out = (r.stdout + r.stderr).strip()
     # Anything the app complains about is a failure too.
     return name, r.returncode == 0 and "app log:" not in out, out, time.time() - t
@@ -20,6 +24,8 @@ def one(name):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--one"]:
+        # Says where it stands before it is stopped.
+        faulthandler.dump_traceback_later(140)
         getattr(cases, sys.argv[2])()
         sys.exit()
     want = [n for n in NAMES if not sys.argv[1:] or any(a in n for a in sys.argv[1:])]

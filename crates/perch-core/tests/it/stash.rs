@@ -48,7 +48,9 @@ fn chosen_files_go_aside_and_come_back() {
     t.write("new/file", "n\n");
     t.write("other new", "o\n");
     std::fs::remove_file(t.path("gone")).unwrap();
-    std::fs::set_permissions(t.path("dir/run.sh"), PermissionsExt::from_mode(0o755)).unwrap();
+    // Like chmod +x, for any umask. A stash knows no more than "executable".
+    let mode = std::fs::metadata(t.path("dir/run.sh")).unwrap().permissions().mode();
+    std::fs::set_permissions(t.path("dir/run.sh"), PermissionsExt::from_mode(mode | (mode & 0o444) >> 2)).unwrap();
     symlink("a", t.path("link")).unwrap();
     t.git(&["add", "b"]);
     let before = t.everything();
