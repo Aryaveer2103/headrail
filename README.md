@@ -10,7 +10,7 @@ Perch is a simple git app for Linux, written in Rust with GTK 4 and libadwaita. 
 
 ## Install
 
-You need git, GTK 4.16 and libadwaita 1.6 or newer. Debian 13, Fedora 41 and Ubuntu 24.10 or newer have them. The tarball also needs glibc 2.39, which those have too. So far it has only been run on Arch.
+You need git, GTK 4.16 and libadwaita 1.6 or newer. Debian 13, Fedora 41 and Ubuntu 24.10 or newer have them. The tarball also needs glibc 2.39, which those have too. All tests pass on Arch, Debian 13, Fedora 45 and Ubuntu 26.04. On a real screen it has only been used on Arch so far, with Hyprland.
 
 **From the tarball**, without root:
 
@@ -74,14 +74,14 @@ The tests crash the engine halfway through a restore and through a commit, and c
 
 ## Numbers
 
-Measured with the release build on a laptop (Core i5-12450H) and a virtual display. How, and all the rest: [docs/performance.md](docs/performance.md).
+Measured with the release build on a laptop (Core i5-12450H) with a 144 Hz screen. How, and all the rest: [docs/performance.md](docs/performance.md).
 
 | | |
 |---|---|
-| Start until your changes are on the screen | 0.39 s |
-| Memory with a normal repo | 126 MB |
-| Memory with 10,000 files, 50,000 commits and a 10,000-line diff | 148 MB |
-| Refresh with 10,000 files | 0.1 s |
+| Start until your changes are on the screen | 0.38 s |
+| Memory with a small repo | 68 MB |
+| Memory with 10,000 files, 50,000 commits and a 10,000-line diff | 96 MB |
+| Refresh with 10,000 files | 0.04 s |
 | Processor use when idle | 0 % |
 
 I did not measure other apps, so I don't claim to be faster than any.
