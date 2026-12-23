@@ -14,6 +14,8 @@ pub struct Item {
     /// Small text at the end, such as a shortcut or a time.
     pub note: String,
     pub current: bool,
+    /// A style class for the icon and the note, for example a failed check.
+    pub tone: &'static str,
 }
 
 type Chosen = Rc<RefCell<Option<Box<dyn Fn(usize)>>>>;
@@ -210,10 +212,18 @@ fn factory() -> gtk::SignalListItemFactory {
             detail.set_text(&e.item.detail);
             detail.set_visible(!e.item.detail.is_empty());
             note.set_text(&e.item.note);
+            if e.item.tone.is_empty() {
+                image.set_css_classes(&[]);
+                note.set_css_classes(&["caption", "dim-label"]);
+            } else {
+                image.set_css_classes(&[e.item.tone]);
+                note.set_css_classes(&["caption", e.item.tone]);
+            }
             item.set_accessible_label(&format!(
-                "{} {} {}",
+                "{} {} {} {}",
                 e.item.title,
                 e.item.detail,
+                e.item.note,
                 if e.item.current { "current" } else { "" }
             ));
         }

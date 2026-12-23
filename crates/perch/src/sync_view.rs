@@ -1,11 +1,12 @@
 //! The third button in the top bar: fetch, pull, push and publish.
 
-use crate::dialogs::{self, Question, Tone};
+use crate::dialogs::{self, Form, Question, Tone};
 use crate::ui;
 use crate::window::{App, Facts};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use perch_core::branch::Merged;
+use perch_core::github::{NewRepo, create_repo, tidy_repo_name};
 use perch_core::status::{Head, Status};
 use perch_core::{Error, Kind};
 use std::rc::Rc;
@@ -241,8 +242,81 @@ impl App {
         }
     }
 
-    /// Asks for a server address, then sends everything there.
+    /// Offers a new repo on GitHub, or any other server by its address.
     async fn connect_server(self: Rc<Self>) {
+        let Some(s) = self.session() else { return };
+        if glib::find_program_in_path("gh").is_none() {
+            return self.connect_address().await;
+        }
+        let f = Form::new("Put this repo on GitHub", "Create and send");
+        f.body.append(&ui::text(
+            "Perch creates an empty repo on GitHub with your login, then sends this branch there.",
+            &["dim-label"],
+        ));
+        let name = dialogs::entry("Name", &tidy_repo_name(&s.repo.name()));
+        let about = dialogs::entry("Description (optional)", "");
+        let private = adw::SwitchRow::builder()
+            .title("Private")
+            .subtitle("Only you and people you invite can see it")
+            .active(true)
+            .build();
+        f.body.append(&dialogs::group(&[name.upcast_ref(), about.upcast_ref(), private.upcast_ref()]));
+        let other = gtk::Button::builder()
+            .label("Use another server, or a repo that exists\u{2026}")
+            .css_classes(["flat"])
+            .halign(gtk::Align::Start)
+            .build();
+        f.body.append(&other);
+        let yes = f.yes.clone();
+        let test = move |r: &adw::EntryRow| yes.set_sensitive(!tidy_repo_name(&r.text()).is_empty());
+        test(&name);
+        name.connect_changed(test);
+        other.connect_clicked(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            #[strong(rename_to = dialog)]
+            f.dialog,
+            move |_| {
+                dialog.close();
+                ui::spawn(async move { app.connect_address().await });
+            }
+        ));
+        let first = name.clone();
+        f.yes.connect_clicked(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            #[strong(rename_to = problem)]
+            f.problem,
+            #[strong(rename_to = dialog)]
+            f.dialog,
+            move |yes| {
+                let new =
+                    NewRepo { name: name.text().into(), about: about.text().into(), private: private.is_active() };
+                let (problem, dialog, yes) = (problem.clone(), dialog.clone(), yes.clone());
+                yes.set_sensitive(false);
+                ui::spawn(async move {
+                    let r = app
+                        .act("Creating the repo on GitHub", move |r, _, cancel, _| create_repo(r, &new, None, cancel))
+                        .await;
+                    yes.set_sensitive(true);
+                    match r {
+                        Ok(_) => {
+                            dialog.close();
+                            app.push().await;
+                        }
+                        // The form stays, so nothing has to be typed again.
+                        Err(e) if e.kind == Kind::Cancelled => {}
+                        Err(e) => problem.error(&e),
+                    }
+                });
+            }
+        ));
+        f.dialog.present(Some(&self.window));
+        first.grab_focus();
+    }
+
+    /// Asks for a server address, then sends everything there.
+    async fn connect_address(self: Rc<Self>) {
         let q = Question {
             title: "Put this repo on a server",
             hint: "Create an empty repo on GitHub, GitLab, Codeberg or your own server. Then paste its address here.",

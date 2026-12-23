@@ -229,6 +229,7 @@ class Desk:
         out = []
         for l in f.read_text().splitlines():
             kind, x, y, w, h, on, text = l.split("\t", 6)
+            assert kind != "Missing", f"no icon is called {text}"
             out.append((kind, int(x), int(y), int(w), int(h), on == "1", text))
         return out
 

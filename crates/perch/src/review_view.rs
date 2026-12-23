@@ -778,5 +778,6 @@ fn point_item(p: &Point, now: Option<&str>) -> Item {
         icon: if p.meta.kind == PointKind::Checkpoint { "starred-symbolic" } else { "document-revert-symbolic" },
         note: ui::ago((p.meta.created / 1000) as i64),
         current: now == Some(p.reference.as_str()),
+        ..Default::default()
     }
 }

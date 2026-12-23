@@ -20,10 +20,20 @@ fn with<T>(repo: &Repo, f: impl FnOnce(GitHub<'_>) -> Result<T>) -> Result<T> {
 
 fn icon(s: Option<CheckState>) -> &'static str {
     match s {
-        Some(CheckState::Passed) => "object-select-symbolic",
-        Some(CheckState::Failed) => "dialog-error-symbolic",
-        Some(CheckState::Running) => "content-loading-symbolic",
+        Some(CheckState::Passed) => "check-passed-symbolic",
+        Some(CheckState::Failed) => "check-failed-symbolic",
+        Some(CheckState::Running) => "check-running-symbolic",
         Some(CheckState::Skipped) | None => "branch-symbolic",
+    }
+}
+
+/// Colour comes on top of a different shape and a word, never alone.
+fn tone(s: Option<CheckState>) -> &'static str {
+    match s {
+        Some(CheckState::Passed) => "check-passed",
+        Some(CheckState::Failed) => "check-failed",
+        Some(CheckState::Running) => "check-running",
+        Some(CheckState::Skipped) | None => "",
     }
 }
 
@@ -170,7 +180,8 @@ impl App {
                             ),
                             icon: icon(p.state()),
                             note: summary(p),
-                            current: false,
+                            tone: tone(p.state()),
+                            ..Default::default()
                         })
                         .collect(),
                 );
@@ -256,13 +267,31 @@ impl App {
             b.append(&self.checks(&p.checks));
         }
         if !p.body.trim().is_empty() {
-            let text = ui::text(p.body.trim(), &[]);
-            text.set_selectable(true);
+            let text = self.markdown(&p.body);
             b.append(&ui::label("Description", &["heading"]));
             b.append(&text);
         }
         let scroll = gtk::ScrolledWindow::builder().child(&b).hscrollbar_policy(gtk::PolicyType::Never).build();
         page(&format!("Pull request #{}", p.number), &scroll)
+    }
+
+    /// Text that someone else wrote on GitHub, with links that open in the browser.
+    fn markdown(self: &Rc<Self>, body: &str) -> gtk::Label {
+        let text = ui::text("", &[]);
+        // Always well formed, which its tests check with random text.
+        text.set_markup(&perch_core::markdown::to_markup(body));
+        text.set_selectable(true);
+        text.connect_activate_link(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Stop,
+            move |_, url| {
+                app.open_web(url);
+                glib::Propagation::Stop
+            }
+        ));
+        text
     }
 
     fn checks(self: &Rc<Self>, all: &[Check]) -> adw::PreferencesGroup {
@@ -284,10 +313,16 @@ impl App {
                 CheckState::Skipped => "Skipped",
             };
             let r = adw::ActionRow::builder().use_markup(false).title(&c.name).subtitle(word).build();
-            r.add_prefix(&gtk::Image::from_icon_name(match c.state {
+            let sign = gtk::Image::from_icon_name(match c.state {
                 CheckState::Skipped => "action-unavailable-symbolic",
                 s => icon(Some(s)),
-            }));
+            });
+            let class = tone(Some(c.state));
+            if !class.is_empty() {
+                sign.add_css_class(class);
+                r.add_css_class(&format!("{class}-row"));
+            }
+            r.add_prefix(&sign);
             if is_web(&c.url) {
                 r.set_activatable(true);
                 r.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));

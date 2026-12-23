@@ -10,6 +10,7 @@ use crate::repo::Repo;
 use crate::sync::web_url;
 use serde::Deserialize;
 use std::ffi::OsString;
+use std::path::Path;
 
 /// A repo on GitHub, or on a GitHub server of a company.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -361,11 +362,69 @@ impl<'r> GitHub<'r> {
     }
 }
 
+/// A name that GitHub accepts, as close as possible to `typed`.
+pub fn tidy_repo_name(typed: &str) -> String {
+    let mut s = String::new();
+    for c in typed.trim().chars() {
+        let c = if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' };
+        if !(c == '-' && s.ends_with('-')) {
+            s.push(c);
+        }
+    }
+    s.trim_matches('-').chars().take(100).collect()
+}
+
+pub struct NewRepo {
+    pub name: String,
+    pub about: String,
+    pub private: bool,
+}
+
+/// Creates an empty repo on GitHub for a repo that is on no server yet, and
+/// connects the two. Sends nothing. Returns its page.
+pub fn create_repo(repo: &Repo, new: &NewRepo, program: Option<&Path>, cancel: &Cancel) -> Result<String> {
+    if !repo.remotes()?.is_empty() {
+        return Err(Error::new(Kind::Invalid, "This repo is connected to a server already."));
+    }
+    let name = tidy_repo_name(&new.name);
+    if name.is_empty() || name == "." || name == ".." {
+        return Err(Error::new(Kind::Invalid, "The repo needs a name of letters and numbers."));
+    }
+    let gh = Git::program_at(program.map_or_else(|| "gh".into(), OsString::from), repo.root());
+    let run = |args: &[&str]| {
+        gh.plain(args).env("GH_PROMPT_DISABLED", "1").env("GH_NO_UPDATE_NOTIFIER", "1").env("NO_COLOR", "1")
+    };
+    let about = format!("--description={}", new.about.trim());
+    let who = if new.private { "--private" } else { "--public" };
+    // Not cancelled halfway: then nobody would know whether the repo exists.
+    cancel.check()?;
+    let o = finish(run(&["repo", "create", who, &about, "--", &name])).map_err(|e| {
+        if e.details.contains("already exists") {
+            Error::new(Kind::Invalid, format!("You already have a repo called \u{201c}{name}\u{201d} on GitHub."))
+                .with_details(e.details)
+        } else {
+            e
+        }
+    })?;
+    let text = o.text();
+    let page = text.lines().map(str::trim).rev().find(|l| l.starts_with("https://")).ok_or_else(|| {
+        Error::new(Kind::Io, "gh said nothing about the new repo. Look on GitHub whether it is there.")
+            .with_details(text.clone())
+    })?;
+    let ssh = run(&["config", "get", "git_protocol"]).output().is_ok_and(|o| o.text().trim() == "ssh");
+    let address = match Place::of(page) {
+        Some(p) if ssh => format!("git@{}:{}/{}.git", p.host, p.owner, p.name),
+        _ => format!("{page}.git"),
+    };
+    repo.add_remote("origin", &address)?;
+    Ok(page.to_owned())
+}
+
 /// Runs `gh`, and says in plain words what went wrong.
 fn finish(run: Run<'_>) -> Result<Output> {
     let o = run.output().map_err(|e| match e.kind {
         Kind::GitMissing => Error::unsupported(
-            "Pull requests need GitHub's own command line tool. Install the package \u{201c}github-cli\u{201d} (on some systems \u{201c}gh\u{201d}), then run \u{201c}gh auth login\u{201d} once in a terminal.",
+            "This needs GitHub's own command line tool. Install the package \u{201c}github-cli\u{201d} (on some systems \u{201c}gh\u{201d}), then run \u{201c}gh auth login\u{201d} once in a terminal.",
         ),
         _ => e,
     })?;
@@ -420,6 +479,13 @@ mod tests {
         ] {
             assert_eq!(p(u), None, "{u}");
         }
+    }
+
+    #[test]
+    fn repo_names_are_tidied() {
+        assert_eq!(tidy_repo_name(" My cool  app! "), "My-cool-app");
+        assert_eq!(tidy_repo_name("--private"), "private");
+        assert_eq!(tidy_repo_name("caf\u{e9}/../x"), "caf-..-x");
     }
 
     #[test]

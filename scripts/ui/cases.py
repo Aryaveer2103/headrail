@@ -1,6 +1,6 @@
 """What a person does with Perch, step by step, and what must be true after."""
 
-import pathlib, subprocess, time
+import shutil, pathlib, subprocess, time
 
 import demo
 from drive import Desk
@@ -264,6 +264,9 @@ def test_publish_and_force_push():
         d.git("init", "-q", "--bare", str(server), cwd=d.dir)
         d.start(r, wait="Put it on a server (publish)")
         d.click("Put it on a server (publish)")
+        # With gh on the computer, GitHub is offered first.
+        if shutil.which("gh"):
+            d.press("Use another server")
         d.see("Address")
         d.type(str(server))
         d.press("Send it there")
@@ -728,7 +731,9 @@ GH = """#!/bin/sh
 printf '%s\\n' "$@" >>"$HOME/gh-args"
 case "$2" in
 list) [ -e "$HOME/gh-fails" ] && { echo "please run: gh auth login" >&2; exit 4; }; cat "$HOME/gh-list" ;;
-create) cat >"$HOME/gh-body"; echo https://github.com/tea/tea-shop/pull/14 ;;
+create) [ "$1" = repo ] && { git init -q --bare "$HOME/../server/tea/$6.git"; echo "https://github.com/tea/$6"; exit; }
+  cat >"$HOME/gh-body"; echo https://github.com/tea/tea-shop/pull/14 ;;
+get) echo ssh ;;
 esac
 """
 
@@ -751,7 +756,7 @@ def github(d, r):
     check = lambda n, s: {"__typename": "CheckRun", "name": n, "status": "COMPLETED" if s else "IN_PROGRESS", "conclusion": s, "detailsUrl": "https://example.com/" + n}
     pr = lambda n, title, who, branch, checks, owner="tea", **k: {"number": n, "title": title, "body": "", "author": {"login": who}, "headRefName": branch, "baseRefName": "main", "headRepository": {"name": "tea-shop"}, "headRepositoryOwner": {"login": owner}, "isDraft": False, "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - n * 4000)), "url": f"https://github.com/tea/tea-shop/pull/{n}", "statusCheckRollup": checks} | k
     (d.dir / "home/gh-list").write_text(json.dumps([
-        pr(12, "Sell gift cards", "ann", "gift-cards", [check("build", "SUCCESS"), check("test (node 22)", "SUCCESS"), check("lint", "SUCCESS"), check("deploy preview", "SKIPPED")], body="Customers asked for gift cards since spring.\n\nThis adds the page and the payment. Sending them by mail comes later."),
+        pr(12, "Sell gift cards", "ann", "gift-cards", [check("build", "SUCCESS"), check("test (node 22)", "SUCCESS"), check("lint", "SUCCESS"), check("deploy preview", "SKIPPED")], body="Customers asked for gift cards since spring. See [the notes](https://example.com/notes).\n\n- adds the **page** and `pay()`\n- [ ] sending them by mail\n\n![Screenshot](https://example.com/shot.png)"),
         pr(11, "Round prices down", "marek", "fix-rounding", [check("build", "SUCCESS"), check("test (node 22)", "FAILURE")], owner="marek"),
         pr(9, "Update hono to 4.7", "renovate", "renovate/hono", [check("build", "")]),
         pr(8, "Try a new cart layout", "ann", "cart-layout", [], isDraft=True),
@@ -775,7 +780,8 @@ def test_pull_requests():
         d.see("1 check failed")
         d.shot("pull-requests")
         d.click("Sell gift cards")
-        d.see("Customers asked for gift cards")
+        d.see("since spring. See the notes.")
+        d.see("Picture: Screenshot")
         d.see("deploy preview")
         d.shot("pull-request")
         d.press("Switch to it")
@@ -816,6 +822,24 @@ def test_open_a_pull_request():
         args = (d.dir / "home/gh-args").read_text()
         assert "--title=Show the opening hours\n--base=main\n--head=opening-hours\n" in args, args
         assert "opening-hours" in d.git("branch", "-r", cwd=r)
+
+
+def test_put_a_repo_on_github():
+    with Desk() as d:
+        r = demo.shop(d)
+        github(d, r)
+        d.git("remote", "remove", "origin", cwd=r)
+        d.start(r, wait="Everything is committed")
+        d.do("sync")
+        d.see("Put this repo on GitHub")
+        d.see("Private")
+        d.shot("new-github-repo")
+        d.press("Create and send")
+        d.see("Everything is on the server now")
+        args = (d.dir / "home/gh-args").read_text()
+        assert "repo\ncreate\n--private\n--description=\n--\ntea-shop\n" in args, args
+        assert d.git("remote", "get-url", "origin", cwd=r) == "git@github.com:tea/tea-shop.git\n"
+        assert head(d, r) == head(d, d.dir / "server/tea/tea-shop.git", "main")
 
 
 def picture(path, color, size="240x160"):

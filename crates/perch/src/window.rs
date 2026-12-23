@@ -856,6 +856,7 @@ impl App {
                     icon: "folder-symbolic",
                     current: Some(p) == now.as_ref(),
                     note: String::new(),
+                    ..Default::default()
                 })
                 .collect(),
         );

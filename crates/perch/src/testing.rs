@@ -14,6 +14,9 @@ pub fn write_places(window: &adw::ApplicationWindow) {
     let fonts = gtk::Settings::for_display(&gtk::prelude::WidgetExt::display(window));
     let plain = fonts.gtk_font_rendering() == gtk::FontRendering::Manual && fonts.gtk_xft_hinting() == 0;
     let _ = writeln!(out, "Letters\t0\t0\t1\t1\t1\t{}", if plain { "not hinted" } else { "hinted" });
+    // A name that no theme knows shows as a broken picture.
+    let theme = gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(window));
+    icons(window.upcast_ref(), &theme, &mut out);
     let focus = gtk::prelude::RootExt::focus(window).map_or("nothing", |f| f.type_().name());
     let _ = writeln!(out, "Focus\t0\t0\t1\t1\t1\t{focus}");
     // How small the window can get before something is cut off.
@@ -30,6 +33,17 @@ pub fn write_places(window: &adw::ApplicationWindow) {
     }
     let temp = std::path::Path::new(&file).with_extension("new");
     let _ = std::fs::write(&temp, out).and_then(|()| std::fs::rename(&temp, &file));
+}
+
+fn icons(w: &gtk::Widget, theme: &gtk::IconTheme, out: &mut String) {
+    if let Some(name) = w.downcast_ref::<gtk::Image>().and_then(gtk::Image::icon_name).filter(|n| !theme.has_icon(n)) {
+        let _ = writeln!(out, "Missing\t0\t0\t1\t1\t1\t{name}");
+    }
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        icons(&x, theme, out);
+        c = x.next_sibling();
+    }
 }
 
 /// Shows who asks for the space.

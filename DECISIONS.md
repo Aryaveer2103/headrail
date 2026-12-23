@@ -42,3 +42,7 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: Perch limits the C allocator to two heaps and gives memory back after big jobs. That halved the memory in the worst case.
 - 2026-12-23: The release tarball is built with remapped paths, because Rust writes source paths, and so the user name, into the program.
 - 2026-12-23: Checkpoints remember the exact permissions of files. Git only knows if a file can be run, so with umask 002 a script came back as 755 instead of 775. Restoring to what was there is the promise, so the code was fixed and not the tests. A file that git sees as unchanged is left alone, also its permissions.
+- 2026-12-23: Seven larger features come before the first release. Each one had to be solid before the next was begun.
+- 2026-12-23: The prompt that a hook receives is never stored or logged, not even its first words.
+- 2026-12-23: Our own Markdown reader (perch-core/src/markdown.rs) and no library, because a label needs Pango markup and pictures must never be loaded. Links that are not web pages stay plain text.
+- 2026-12-23: A new repo on GitHub is private unless the user switches that off. Creating one cannot be cancelled halfway, because then nobody would know whether it exists.

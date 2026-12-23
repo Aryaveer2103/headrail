@@ -54,6 +54,7 @@ fn items(list: &[Branch]) -> Vec<Item> {
             icon: "branch-symbolic",
             note: ui::ago(b.when),
             current: b.current,
+            ..Default::default()
         })
         .collect()
 }
@@ -340,6 +341,7 @@ impl App {
                     icon: "edit-undo-symbolic",
                     note: ui::ago((d.when / 1000) as i64),
                     current: false,
+                    ..Default::default()
                 })
                 .collect(),
         );
@@ -411,6 +413,7 @@ impl App {
                         icon: "folder-download-symbolic",
                         note: ui::ago(s.when),
                         current: false,
+                        ..Default::default()
                     })
                     .collect(),
             );

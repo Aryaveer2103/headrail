@@ -1,6 +1,6 @@
 use crate::common::*;
 use perch_core::branch::Changes;
-use perch_core::github::{CheckState, GitHub, NewPullRequest, PullRequest};
+use perch_core::github::{CheckState, GitHub, NewPullRequest, NewRepo, PullRequest, create_repo};
 use perch_core::{Cancel, Kind};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -211,4 +211,31 @@ fn real_github_answers_are_understood() {
     let l = GitHub::of(&r).unwrap().unwrap().pull_requests(&Cancel::new()).unwrap();
     assert!(!l.is_empty() && l.iter().all(|p| p.number > 0 && !p.title.is_empty() && p.url.starts_with("https://")));
     assert!(l.iter().any(|p| p.state().is_some()));
+}
+
+#[test]
+fn a_repo_is_created_and_connected() {
+    let h = Hub::new();
+    let r = h.t.repo();
+    let gh = h.dir.join("gh");
+    let new = |private| NewRepo { name: "My shop".into(), about: "--public".into(), private };
+    let make = |private| create_repo(&r, &new(private), Some(&gh), &Cancel::new());
+    // A repo that has a server already is left alone, and gh is not asked.
+    assert_eq!(make(true).unwrap_err().kind, Kind::Invalid);
+    assert!(!h.dir.join("args").exists());
+    h.t.git(&["remote", "remove", "origin"]);
+    // GitHub says no: nothing is connected.
+    h.gh("echo 'GraphQL: Name already exists on this account' >&2; exit 1");
+    let e = make(true).unwrap_err();
+    assert!(e.message.contains("already have a repo called"), "{e}");
+    assert_eq!(h.args(), "repo\ncreate\n--private\n--description=--public\n--\nMy-shop\n");
+    assert!(r.remotes().unwrap().is_empty());
+    // The address follows how gh is set up.
+    h.gh("[ $1 = config ] && echo ssh || echo https://github.com/tea/My-shop");
+    assert_eq!(make(true).unwrap(), "https://github.com/tea/My-shop");
+    assert_eq!(h.t.git(&["remote", "get-url", "origin"]), "git@github.com:tea/My-shop.git");
+    h.t.git(&["remote", "remove", "origin"]);
+    h.gh("[ $1 = config ] && echo https || echo https://github.com/tea/My-shop");
+    make(false).unwrap();
+    assert_eq!(h.t.git(&["remote", "get-url", "origin"]), "https://github.com/tea/My-shop.git");
 }
