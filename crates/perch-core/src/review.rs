@@ -170,6 +170,11 @@ impl Repo {
     }
 
     pub fn review_diff(&self, f: &ReviewFile, limit: usize, cancel: &Cancel) -> Result<Diff> {
+        self.review_diff_with(f, limit, diff::CONTEXT, cancel)
+    }
+
+    /// The same with more or fewer unchanged lines around each change.
+    pub(crate) fn review_diff_with(&self, f: &ReviewFile, limit: usize, context: u32, cancel: &Cancel) -> Result<Diff> {
         let (old, new) = match &f.source {
             Source::Commit(c) => return self.diff_file(c, limit, cancel),
             Source::Point { old, new } => (old, new),
@@ -211,7 +216,7 @@ impl Repo {
         };
         cancel.check()?;
         if after.len() <= limit {
-            d.content = diff::compare(&before, &after);
+            d.content = diff::compare_with(&before, &after, context);
         }
         Ok(d)
     }

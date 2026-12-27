@@ -1,7 +1,7 @@
 """The tea shop: one made-up project for all pictures, with a history of
 several people. Nothing in it is a real project."""
 
-import datetime, pathlib, textwrap
+import os, datetime, pathlib, textwrap
 
 
 def write(root, name, text):
@@ -209,6 +209,21 @@ PACKAGE = """
 """
 
 SAM, LEA, MIA = ("Sam Doe", "sam@example.com"), ("Lea Tran", "lea@example.com"), ("Mia Kern", "mia@example.com")
+
+
+AGENTS = ("claude", "codex", "gemini", "opencode", "cursor-agent", "copilot", "aider", "amp")
+
+
+def fake_agents(d, **scripts):
+    """Puts a script in the place of every agent, so that no test can ever
+    start a real one, and a "terminal" that only runs what it is given."""
+    b = d.dir / "bin"
+    b.mkdir()
+    terminal = 'printf "%s|" "$PWD" "$@" >>"$HOME/started"; echo >>"$HOME/started"\n[ $# = 0 ] || exec "$@"'
+    for n, script in {**dict.fromkeys(AGENTS, "exit 0"), "xdg-terminal-exec": terminal, **scripts}.items():
+        (b / n).write_text(f"#!/bin/sh\n{script}\n")
+        (b / n).chmod(0o755)
+    d.env["PATH"] = f"{b}:{os.environ['PATH']}"
 
 
 def shop(desk, name="tea-shop", gifts=True):

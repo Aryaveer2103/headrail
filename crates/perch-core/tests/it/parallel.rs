@@ -22,7 +22,7 @@ fn folder(t: &TestRepo) -> PathBuf {
 fn try_make(t: &TestRepo, names: &[&str], copy: &[&str]) -> Result<Vec<Workspace>> {
     let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
     let copy: Vec<RepoPath> = copy.iter().map(|p| RepoPath::from(*p)).collect();
-    t.repo().make_workspaces(&folder(t), &names, &copy, &Cancel::new(), &mut |_| {})
+    t.repo().make_workspaces(&folder(t), &names, "", &copy, &Cancel::new(), &mut |_| {})
 }
 
 fn make(t: &TestRepo, names: &[&str]) -> Vec<Workspace> {
@@ -90,6 +90,46 @@ fn four_agents_and_none_touches_the_repo() {
     assert!(g.iter().all(|g| g.last_change.is_some()));
     assert_eq!(state(&t), before);
     assert_eq!(r.points().unwrap().len(), 0, "their checkpoints belong to them");
+}
+
+/// The task is a note for the user. Nothing in the copy gets to see it.
+#[test]
+fn a_copy_knows_its_task_and_where_it_started() {
+    let t = repo();
+    let r = t.repo();
+    let made = r
+        .make_workspaces(&folder(&t), &["a".into()], "  Add gift\n cards ", &[], &Cancel::new(), &mut |_| {})
+        .unwrap()
+        .remove(0);
+    let head = t.git(&["rev-parse", "HEAD"]);
+    assert_eq!(made.task(), Some("Add gift cards"));
+    assert_eq!(made.from(), Some((Some("main"), head.trim())));
+    assert!(made.made().is_some_and(|s| s > 1_700_000_000));
+    assert!(look(&r, &made).files.is_empty());
+    // A second one without a task, from no branch.
+    t.git(&["switch", "-q", "--detach"]);
+    let other = make(&t, &["b"]).remove(0);
+    assert_eq!((other.task(), other.from()), (None, Some((None, head.trim()))));
+}
+
+#[test]
+fn the_diff_of_a_copy_shows_what_is_around_a_change() {
+    let t = repo();
+    let lines: String = (1..=100).map(|n| format!("{n}\n")).collect();
+    t.write("long.txt", &lines);
+    t.commit_all("long");
+    let r = t.repo();
+    let w = make(&t, &["a"]).remove(0);
+    std::fs::write(w.path.join("long.txt"), lines.replace("\n50\n", "\nfifty\n")).unwrap();
+    let g = look(&r, &w);
+    let f = &g.files[0];
+    let count = |d: perch_core::diff::Diff| match d.content {
+        perch_core::diff::Content::Text(t) => t.lines.len(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(count(r.workspace_diff(&w, f, 1 << 20, &Cancel::new()).unwrap()), 25 + 2 + 25);
+    let inside = r.open_workspace(&w).unwrap();
+    assert_eq!(count(inside.review_diff(f, 1 << 20, &Cancel::new()).unwrap()), 3 + 2 + 3);
 }
 
 #[test]
@@ -264,7 +304,7 @@ fn making_them_refuses_bad_places_and_undoes_a_half() {
     let all = |names: &[&str]| try_make(&t, names, &[]);
     assert!(all(&[]).is_err() && all(&["1", "2", "3", "4", "5"]).is_err());
     assert!(all(&["same", "same"]).is_err());
-    let inside = r.make_workspaces(&t.root.join("w"), &["x".into()], &[], &Cancel::new(), &mut |_| {});
+    let inside = r.make_workspaces(&t.root.join("w"), &["x".into()], "", &[], &Cancel::new(), &mut |_| {});
     assert!(inside.is_err() && !t.root.join("w").exists());
     // The branch of the second one is taken.
     t.git(&["branch", "parallel/taken"]);

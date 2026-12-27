@@ -190,6 +190,22 @@ impl DiffPane {
         self.stack.set_visible_child_name("message");
     }
 
+    /// For two of these next to each other: a small header with the counts at its end.
+    pub fn make_slim(&self) {
+        self.view.set_slim();
+        self.hide_layout();
+        self.back.set_visible(false);
+        self.header.set_css_classes(&["hunk", "first"]);
+        self.header.reorder_child_after(&self.counts, Some(&self.about));
+    }
+
+    /// Shows a few words about a file.
+    pub fn show_text(&self, path: &RepoPath, text: &str) {
+        self.name(path);
+        self.view.clear();
+        self.tell(text);
+    }
+
     /// For a conflict where one side has no lines to show, such as a deleted file.
     pub fn nothing_to_compare(&self) {
         self.tell("The file in your folder is your own version, unchanged.");

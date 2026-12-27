@@ -69,6 +69,12 @@ pub struct Meta {
     /// The agent that was about to start, when nobody pressed a button.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// What the user wants to have done in a copy of the repo, in their words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// The branch that was open when Perch made a copy of the repo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     /// The working folder, because worktrees share their refs.
     pub worktree: String,
     /// LFS files that were unchanged. The point holds git's small pointer and
@@ -89,6 +95,14 @@ pub struct Meta {
     pub index: Option<String>,
 }
 
+/// Why a point was made, if there is more to say than its title.
+#[derive(Debug, Default)]
+pub(crate) struct About {
+    pub agent: Option<String>,
+    pub task: Option<String>,
+    pub from: Option<String>,
+}
+
 impl Meta {
     /// Holds nothing yet.
     pub(crate) fn blank() -> Self {
@@ -98,6 +112,8 @@ impl Meta {
             branch: None,
             head: None,
             agent: None,
+            task: None,
+            from: None,
             worktree: String::new(),
             lfs: Vec::new(),
             modes: Modes::default(),
@@ -409,7 +425,7 @@ impl Repo {
     /// Saves the state of all files.
     pub fn save_point(&self, kind: PointKind, title: &str, cache: &IdCache, cancel: &Cancel) -> Result<Point> {
         let scan = self.scan(cache, &[], cancel)?;
-        self.store(kind, title, None, &scan, cancel)
+        self.store(kind, title, About::default(), &scan, cancel)
     }
 
     /// Saves everything before a risky action. Fails if one of `touched`, the
@@ -435,7 +451,7 @@ impl Repo {
             tries += 1;
             let scan = self.scan(cache, touched, cancel).map_err(wrap)?;
             self.all_saved(&scan, touched)?;
-            match self.store(PointKind::Recovery, title, None, &scan, cancel) {
+            match self.store(PointKind::Recovery, title, About::default(), &scan, cancel) {
                 Ok(p) => break (scan, p),
                 Err(e) if e.kind == Kind::ChangedMeanwhile && tries < 5 => {
                     std::thread::sleep(std::time::Duration::from_millis(20 * tries));
@@ -461,7 +477,7 @@ impl Repo {
         &self,
         kind: PointKind,
         title: &str,
-        agent: Option<String>,
+        about: About,
         scan: &Scan,
         cancel: &Cancel,
     ) -> Result<Point> {
@@ -532,7 +548,9 @@ impl Repo {
             created,
             branch: branch.ok().then(|| branch.text()),
             head: head.clone(),
-            agent,
+            agent: about.agent,
+            task: about.task,
+            from: about.from,
             worktree: encode_path(self.root()),
             lfs: scan.lfs.iter().map(encode).collect(),
             modes: Modes::of(scan.entries.keys().filter_map(|p| Some((p, scan.stats.get(p)?)))),

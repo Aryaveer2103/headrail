@@ -1809,20 +1809,6 @@ def test_a_hostile_repo():
         d.shot("folder-gone")
 
 
-AGENTS = ("claude", "codex", "gemini", "opencode", "cursor-agent", "copilot", "aider", "amp")
-
-
-def fake_agents(d, **scripts):
-    """Puts a script in the place of every agent, so that no test can ever
-    start a real one, and a "terminal" that only runs what it is given."""
-    import os
-    b = d.dir / "bin"
-    b.mkdir()
-    terminal = 'printf "%s|" "$PWD" "$@" >>"$HOME/started"; echo >>"$HOME/started"\n[ $# = 0 ] || exec "$@"'
-    for n, script in {**dict.fromkeys(AGENTS, "exit 0"), "xdg-terminal-exec": terminal, **scripts}.items():
-        (b / n).write_text(f"#!/bin/sh\n{script}\n")
-        (b / n).chmod(0o755)
-    d.env["PATH"] = f"{b}:{os.environ['PATH']}"
 
 
 def own_state(d, r):
@@ -1834,7 +1820,7 @@ def own_state(d, r):
 def test_agents_side_by_side():
     """Small scripts play the agents. Their "terminal" runs them in the folder."""
     with Desk() as d:
-        fake_agents(
+        sample.fake_agents(
             d,
             # Changes the same file as the next one, and goes on for a while.
             claude='printf "/* claude */\\n" >>public/style.css; echo new >claude.txt\nwhile [ ! -e "$HOME/finish" ]; do sleep 0.1; done',
@@ -1847,76 +1833,178 @@ def test_agents_side_by_side():
         before = own_state(d, r)
         d.start(r, wait="README.md")
         d.key("ctrl+shift+e")
-        d.see("New workspaces")
+        d.see("Run two agents on the same task")
+        d.press("Add agents", exact=True)
+        d.see("Each agent gets its own copy")
         d.see("Your 1 uncommitted change stays here")
         d.see("May hold passwords or keys")
         time.sleep(0.5)
-        d.shot("parallel-new")
-        d.press("Make them", exact=True)
-        d.see("Claude Code is running")
-        d.see("2 files changed")
-        d.see("1 commit")
+        d.shot("agents-new")
+        d.type("Try new colours")
+        d.answer("Add")
+        d.see("Try new colours", exact=True)
+        d.see("not running, changed")
+        d.see("1 agent running")
+        d.see("1 commit", exact=True)
+        head = d.git("rev-parse", "HEAD", cwd=r)[:7]
+        d.see(f"main@{head}")
         top = next((d.dir / "home/.local/share/perch/workspaces").iterdir())
         assert sorted(p.name for p in top.iterdir()) == ["claude", "codex"]
         assert not (top / "claude/.env").exists()
         started = (d.dir / "home/started").read_text().splitlines()
         assert sorted(started) == [f"{top}/claude|claude|", f"{top}/codex|codex|"], started
-        time.sleep(0.4)
-        d.shot("parallel")
+        # The task is a note for the user, and in none of the files.
+        assert not [p for p in top.glob("*/**/*") if p.is_file() and b"Try new colours" in p.read_bytes()]
+        # The file that both changed is open, once for each of them.
+        d.see("2 of 2 files differ")
+        shown = lambda: [p[6] for p in d.places() if p[0] == "PerchDiffRow"]
+        d.wait(lambda: {"/* claude */", "/* codex */"} <= set(shown()), "both diffs")
+        d.see("Only in claude")
+        d.shot("agents")
         # It is live.
         demo.write(top / "codex", "more.txt", "1\n")
-        d.see("2 files changed · +2 −0 · 1 commit")
+        d.see("3 of 3 files differ")
+        d.see("Only in codex")
         assert own_state(d, r) == before
-        d.press("Compare…", exact=True)
-        d.see("Both changed this file, and not in the same way")
-        d.see("codex */")
-        d.see("claude */")
-        time.sleep(0.3)
-        d.shot("parallel-compare")
         d.click("claude.txt", exact=True)
-        d.see("Only “claude” changed this file")
-        time.sleep(0.6)
-        d.shot("parallel-compare-one")
-        d.key("esc")
+        d.see("codex did not change this file.")
+        # What the user opened stays open, whatever the agents do.
+        demo.write(top / "codex", "another.txt", "1\n")
+        d.see("4 of 4 files differ")
+        d.see("codex did not change this file.")
+        # One against the other.
+        d.click("public/style.css", exact=True)
+        d.click("More: codex", exact=True)
+        d.click("Compare with claude", exact=True)
+        d.see("compared with claude")
+        d.wait(lambda: (shown().count("/* claude */"), shown().count("/* codex */")) == (2, 1), "the difference")
+        d.shot("agents-direct")
+        d.click("More: codex", exact=True)
+        d.click("Compare with the start", exact=True)
+        d.gone("compared with claude")
         # One that is still at work asks first.
-        d.press("Keep this one: claude", exact=True)
+        d.press("Keep: claude", exact=True)
         d.see("Claude Code is running. Keep it already?")
-        d.press("Cancel", exact=True)
+        d.answer("Cancel")
         (d.dir / "home/finish").touch()
-        d.see("Nothing is running there")
-        d.press("Keep this one: codex", exact=True)
-        d.see("Nothing is committed yet")
+        d.gone("1 agent running")
+        (top / "codex/another.txt").unlink()
+        d.see("3 of 3 files differ")
+        d.press("Keep: codex", exact=True)
+        d.see("from Codex. Nothing is committed yet")
         d.see("more.txt")
         assert "codex" in (r / "public/style.css").read_text()
         assert (r / "README.md").read_text() == "my own change\n"
-        d.shot("parallel-kept")
+        d.shot("agents-kept")
         d.press("Undo", exact=True)
         d.see("Everything is as it was before")
         assert own_state(d, r) == before
         # Removing says what is unfinished, and it comes back whole.
-        d.key("ctrl+shift+e")
-        d.press("Remove “claude”…", exact=True)
+        d.key("ctrl+3")
+        d.click("More: claude", exact=True)
+        d.click("Remove…", exact=True)
+        d.see("Remove Claude Code?")
         d.see("2 changed files")
-        d.press("Remove", exact=True)
-        d.see("Bring back a removed workspace")
+        d.answer("Remove")
         d.wait(lambda: not (top / "claude").exists(), "the folder to go")
-        d.press("Bring back a removed workspace…", exact=True)
+        d.press("Bring back…", exact=True)
         d.see("It comes back in the same place")
-        d.press("claude, removed just now", exact=True)
+        d.answer("claude, removed just now")
         d.wait(lambda: (top / "claude/claude.txt").exists(), "the files")
-        d.wait(lambda: d.find("Keep this one: claude", role="button"), "its card")
-        # A third one that crashes at once.
-        d.press("Add…", exact=True)
-        d.see("New workspaces")
+        d.wait(lambda: d.find("Keep: claude", role="button"), "its panel")
+        # All at once, and all of them back.
+        files = lambda: {str(p.relative_to(top)): p.read_bytes() for p in top.glob("*/**/*") if p.is_file() and p.name != ".git"}
+        had = files()
+        d.press("Remove all", exact=True)
+        d.see("Remove all 2 agents?")
+        d.see("Claude Code: 2 changed files")
+        d.answer("Remove")
+        d.see("2 agents removed")
+        assert files() == {}
+        d.see("Run two agents on the same task")
+        d.press("Undo", exact=True)
+        d.wait(lambda: files() == had, "all files")
+        d.see("3 of 3 files differ")
+        # A third one: two show, and the others are one click away.
+        d.press("Add agent", exact=True)
+        d.see("Each agent gets its own copy")
+        time.sleep(0.4)
+        d.answer("Add")
+        d.wait(lambda: (top / "claude-2").exists(), "a third one")
+        d.see("Show another agent here")
+        assert not d.find("parallel/claude-2")
+        d.click("Show another agent here", exact=True)
+        d.click("Claude Code 2", exact=True)
+        d.see("parallel/claude-2")
+        d.press("Add agent", exact=True)
+        d.see("Each agent gets its own copy")
         time.sleep(0.4)
         d.key("esc")
         assert own_state(d, r) == before
+
+
+def test_agents_scroll_together():
+    with Desk(size=(1180, 700)) as d:
+        sample.fake_agents(d)
+        r = demo.shop(d)
+        demo.write(r, "long.txt", "".join(f"line {n}\n" for n in range(1, 400)))
+        d.git("add", ".", cwd=r)
+        d.git("commit", "-qm", "Long", cwd=r)
+        d.start(r, wait="No changes")
+        d.do("add-agent")
+        d.see("Each agent gets its own copy")
+        time.sleep(0.4)
+        d.answer("Add")
+        d.see("2 agents", exact=True)
+        top = next((d.dir / "home/.local/share/perch/workspaces").iterdir())
+        for name, at in (("claude", 60), ("codex", 80)):
+            text = "".join(f"{name if n % at == 0 else 'line'} {n}\n" for n in range(1, 400))
+            (top / name / "long.txt").write_text(text)
+        d.see("1 of 1 file differ")
+        rows = lambda: [p for p in d.places() if p[0] == "PerchDiffRow" and 150 < p[2] < 400]
+        middle = 40 + (1180 - 40) * 0.63
+
+        def tops():
+            left = [p for p in rows() if p[1] < middle]
+            right = [p for p in rows() if p[1] >= middle]
+            return left and right and (min(left, key=lambda p: p[2])[6], min(right, key=lambda p: p[2])[6])
+
+        a = d.wait(tops, "both diffs")
+        time.sleep(0.5)
+        a = tops()
+        d.x.scroll(700, 500, 10)
+        d.wait(lambda: tops() and tops()[0] != a[0] and tops()[1] != a[1], "both to move")
+
+
+def test_agents_in_a_narrow_window():
+    with Desk(size=(480, 700)) as d:
+        sample.fake_agents(d, claude="echo 1 >>README.md", codex="echo 2 >>README.md")
+        r = demo.shop(d)
+        d.start(r, wait="No changes")
+        d.do("add-agent")
+        d.see("Each agent gets its own copy")
+        time.sleep(0.4)
+        d.answer("Add")
+        d.see("1 of 1 file differ")
+        assert not d.find("Keep: claude")
+        d.press("Open Codex, not running")
+        d.see("Keep: codex")
+        d.press("Back to the list (Esc)")
+        d.press("Open Claude Code, not running")
+        d.see("Keep: claude")
+        assert not d.find("Keep: codex")
+        least = next(p[3:5] for p in d.places() if p[0] == "Smallest")
+        assert least[0] <= 480, least
+        d.key("esc")
+        d.see("1 of 1 file differ")
+        d.click("README.md", exact=True)
+        d.see("Keep: claude")
 
 
 def test_agent_that_crashes_and_worktrees_of_others():
     with Desk() as d:
         # Killed by a signal, but without a core dump, which desktops report.
-        fake_agents(d, claude="echo half >half.txt; kill -KILL $$")
+        sample.fake_agents(d, claude="echo half >half.txt; kill -KILL $$")
         r = demo.shop(d)
         other = d.dir / "home/other-tool"
         d.git("worktree", "add", "-q", "--detach", str(other), cwd=r)
@@ -1924,45 +2012,50 @@ def test_agent_that_crashes_and_worktrees_of_others():
         before = own_state(d, r)
         d.start(r, wait="No changes")
         d.do("show-agents")
-        d.see("Other folders of this repo (worktrees)")
-        d.see("1 file changed")
-        d.press("Add…", exact=True)
-        d.see("New workspaces")
+        d.see("Other worktrees of this repo")
+        d.see("other worktree, not running")
+        d.see("1 file", exact=True)
+        d.press("Add agent", exact=True)
+        d.see("Each agent gets its own copy")
         time.sleep(0.4)
-        d.press("Make them", exact=True)
-        d.wait(lambda: d.find("Keep this one: claude", role="button"), "its card")
-        d.see("Nothing is running there")
-        d.see("1 file changed")
+        d.answer("Add")
+        d.wait(lambda: d.find("Keep: claude", role="button"), "its panel")
+        d.see("half.txt")
+        d.see("not running, changed")
         time.sleep(0.4)
-        d.shot("parallel-others")
+        d.shot("agents-others")
         # Seen while Perch is still making it, it does not look like ours yet.
         # That must not stay so.
-        first = [l.split() for l in d.git("for-each-ref", "--format=%(refname) %(objectname) %(contents:subject)", "refs/perch/checkpoint", cwd=r).splitlines()]
-        assert len(first) == 1, first
-
-        def order(*want):
-            t = [n.get_name() for n in d.all(role="label")]
-            return [x for x in t if x in want] == [*want]
-
-        others = "Other folders of this repo (worktrees)"
-        assert order("claude", others)
-        d.git("update-ref", "-d", first[0][0], cwd=r)
-        d.wait(lambda: order(others, "claude"), "it to count as another folder")
-        d.git("update-ref", first[0][0], first[0][1], cwd=r)
-        d.wait(lambda: order("claude", others), "it to count as ours again")
-        d.press("Remove “other-tool”…", exact=True)
+        first = [l.split() for l in d.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/perch/checkpoint", cwd=r).splitlines()]
+        assert len(first) == 2, first
+        d.see("2 agents", exact=True)
+        for ref, _ in first:
+            d.git("update-ref", "-d", ref, cwd=r)
+        d.see("Other worktrees of this repo")
+        d.gone("Claude Code", exact=True)
+        for ref, oid in first:
+            d.git("update-ref", ref, oid, cwd=r)
+        d.see("Claude Code", exact=True)
+        d.see("2 agents", exact=True)
+        # Two are ours, so the other one is a click away.
+        d.click("Show another agent here", exact=True)
+        d.click("other-tool", exact=True)
+        d.click("More: other-tool", exact=True)
+        d.click("Remove…", exact=True)
         d.see("Another tool made this one")
-        d.press("Cancel", exact=True)
+        d.answer("Cancel")
         assert (other / "theirs.txt").exists()
+        d.click("Show another agent here", exact=True)
+        d.click("Claude Code", exact=True)
         # Looking at one opens its own window.
-        d.press("Look at it: claude", exact=True)
-        d.wait(lambda: d.find("half.txt"), "the other window")
+        d.click("More: claude", exact=True)
+        d.click("Open in its own window", exact=True)
+        d.wait(lambda: d.find("half.txt, New file"), "the other window")
         assert own_state(d, r) == before
         # Its window goes away together with the folder, also with something open in it.
         d.do("settings", window=2)
         d.see("Settings")
-        d.do("show-agents", window=1)
-        d.press("Remove “claude”…", exact=True)
-        d.see("Remove “claude”?")
-        d.press("Remove", exact=True)
+        d.do("remove-agents", window=1)
+        d.see("Remove all 2 agents?")
+        d.answer("Remove")
         windows(d, "tea-shop")

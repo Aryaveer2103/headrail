@@ -86,3 +86,9 @@ Newest last. Each entry: what, and why.
 - Review keeps a "Mark reviewed" on every hunk, though the drawing has none. It worked before, so it stays.
 - The title of a hunk is the line that git found. Import lines are left out, as they name no place. The drawing shows the nearest function, which git does not know for every language.
 - In a narrow window a message has its own line at the foot. Every corner has a button that it would cover.
+- Agents: the drawing has the task as its title. The user can write it down when adding agents. It is saved in Perch's own checkpoint of the copy, in no file, and no agent gets it.
+- Agents: each panel shows what its agent did since the start, as drawn. "Compare with codex" in the menu of a panel shows one against the other, which the old window did.
+- Agents: the menu of a panel (three dots) is not in the drawing. It holds what the old cards had: terminal, own window, direct comparison, remove.
+- Agents: 25 unchanged lines around a change instead of 3, so that two versions stand next to each other for longer. There is no hunk line above the first one.
+- Branches that are open in another folder are not in the list at the side. Git cannot switch to them, and those of the agents have their own view.
+- Forms scroll when the window is too low, and grow otherwise.

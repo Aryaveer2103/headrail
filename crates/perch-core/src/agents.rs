@@ -7,7 +7,7 @@
 use crate::error::{Error, Kind, Result};
 use crate::git::Cancel;
 use crate::repo::Repo;
-use crate::snapshot::{IdCache, Point, PointKind};
+use crate::snapshot::{About, IdCache, Point, PointKind};
 use serde_json::Value;
 use std::fs;
 use std::io::{ErrorKind, Write};
@@ -53,7 +53,13 @@ impl Repo {
             return Ok(None);
         }
         let name = agent_name(agent);
-        let point = self.store(PointKind::Checkpoint, &format!("Before {name}"), Some(name), &scan, cancel)?;
+        let point = self.store(
+            PointKind::Checkpoint,
+            &format!("Before {name}"),
+            About { agent: Some(name), ..About::default() },
+            &scan,
+            cancel,
+        )?;
         let automatic = points.iter().filter(|p| p.is_automatic());
         for old in automatic.skip(KEEP - 1).filter(|p| Some(p.reference.as_str()) != in_use) {
             let _ = self.delete_point(old);

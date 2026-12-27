@@ -62,17 +62,6 @@ pub fn keep_letters_whole(window: &adw::ApplicationWindow) {
     });
 }
 
-pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
-    let b = gtk::Button::builder()
-        .icon_name(icon)
-        .tooltip_text(tip)
-        .css_classes(["flat"])
-        .valign(gtk::Align::Center)
-        .build();
-    name(&b, tip);
-    b
-}
-
 /// What a screen reader says for a widget. GTK would rather take the text in
 /// a button, even if there is a better name.
 pub fn name(w: &impl IsA<gtk::Widget>, text: &str) {

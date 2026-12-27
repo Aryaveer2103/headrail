@@ -642,7 +642,7 @@ impl App {
     fn fill_lost_work(self: &Rc<Self>, p: &Page, s: &Rc<Session>, look: &Rc<Look>) {
         enum Source {
             Missing,
-            Point(Point),
+            Point(Box<Point>),
             Commit(Commit),
         }
         let mut sources = Vec::new();
@@ -662,7 +662,7 @@ impl App {
         }
         for x in look.points.iter().take(FEW) {
             rows.push((x.title.clone(), format!("Saved by Perch {}", when(x))));
-            sources.push(Source::Point(x.clone()));
+            sources.push(Source::Point(Box::new(x.clone())));
         }
         // What fits best comes first and is chosen.
         let fresh = look.points.first().map_or(0, |p| (p.meta.created / 1000) as i64);

@@ -127,7 +127,22 @@ impl Form {
         all.append(&body);
         all.append(&problem.root);
         all.set_margin_bottom(18);
-        view.set_content(Some(&all));
+        // In a low window the end of a long form would be out of reach.
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(&all)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .build();
+        // The dialog only grows with what is needed at least, so ask for all
+        // of the form as long as the window has the room.
+        let s = scroll.downgrade();
+        scroll.vadjustment().connect_upper_notify(move |a| {
+            let (Some(s), all) = (s.upgrade(), a.upper() as i32) else { return };
+            let room = s.root().map_or(0, |r| r.height()) - 110;
+            // Not while GTK is still laying out.
+            glib::idle_add_local_once(move || s.set_min_content_height(all.min(room).max(-1)));
+        });
+        view.set_content(Some(&scroll));
         let dialog = adw::Dialog::builder().title(title).content_width(460).child(&view).default_widget(&yes).build();
         no.connect_clicked(glib::clone!(
             #[weak]

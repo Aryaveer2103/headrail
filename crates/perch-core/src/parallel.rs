@@ -11,7 +11,7 @@ use crate::git::{Cancel, OnLine};
 use crate::path::RepoPath;
 use crate::repo::{Opened, Repo};
 use crate::review::{ReviewFile, Source, Summary, SummaryCache};
-use crate::snapshot::{Entries, Entry, IdCache, Meta, Point, PointKind, crash_point, encode_path, temp_index};
+use crate::snapshot::{About, Entries, Entry, IdCache, Meta, Point, PointKind, crash_point, encode_path, temp_index};
 use crate::status::Change;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -25,6 +25,8 @@ use std::time::SystemTime;
 const START: &str = "When this workspace was made";
 const REMOVED: &str = "Before removing the workspace ";
 const FOLDER: &str = "parallel/";
+/// Unchanged lines around a change when two copies are next to each other.
+const AROUND: u32 = 25;
 /// More would only be copies of something that can be built again.
 const SMALL: u64 = 1024 * 1024;
 
@@ -50,6 +52,26 @@ impl Workspace {
     pub fn is_ours(&self) -> bool {
         self.start.is_some()
     }
+    /// What the user wrote down when Perch made it.
+    pub fn task(&self) -> Option<&str> {
+        self.start.as_ref()?.meta.task.as_deref()
+    }
+    /// The branch and the commit that it started from.
+    pub fn from(&self) -> Option<(Option<&str>, &str)> {
+        let m = &self.start.as_ref()?.meta;
+        Some((m.from.as_deref(), m.head.as_deref()?))
+    }
+    /// When Perch made it, in seconds since 1970.
+    pub fn made(&self) -> Option<u64> {
+        Some(self.start.as_ref()?.meta.created / 1000)
+    }
+}
+
+/// What new copies start from.
+struct Start {
+    head: String,
+    task: Option<String>,
+    from: Option<String>,
 }
 
 /// What the overview shows of one copy.
@@ -238,11 +260,12 @@ impl Repo {
     }
 
     /// Makes one copy for each name, from the last commit. If one fails, the
-    /// others of this call go away again.
+    /// others of this call go away again. The task is only written down.
     pub fn make_workspaces(
         &self,
         folder: &Path,
         names: &[String],
+        task: &str,
         copy: &[RepoPath],
         cancel: &Cancel,
         on_line: OnLine<'_>,
@@ -256,6 +279,10 @@ impl Repo {
         if folder.starts_with(self.root()) || self.common_dir().parent().is_some_and(|m| folder.starts_with(m)) {
             return Err(Error::unsupported("The workspaces have to be outside of the repo."));
         }
+        let branch = self.git().quiet(["symbolic-ref", "--quiet", "--short", "HEAD"]).output()?;
+        let from = branch.ok().then(|| branch.text());
+        let task = Some(task.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty());
+        let start = Start { head, task, from };
         let mut plan = Vec::new();
         for n in names {
             let n = tidy_branch_name(n).replace('/', "-");
@@ -272,7 +299,7 @@ impl Repo {
         let mut made: Vec<(PathBuf, String)> = Vec::new();
         for (path, branch) in plan {
             let path = folder.join(path.file_name().unwrap_or_default());
-            let r = cancel.check().and_then(|()| self.make_one(&path, &branch, &head, copy, cancel, on_line));
+            let r = cancel.check().and_then(|()| self.make_one(&path, &branch, &start, copy, cancel, on_line));
             if let Err(e) = r {
                 // If the folder is not ours, git said no because somebody else
                 // made it just now.
@@ -280,7 +307,7 @@ impl Repo {
                 if ours || !path.exists() {
                     made.push((path, branch));
                 }
-                self.unmake(&made, &head);
+                self.unmake(&made, &start.head);
                 return Err(e);
             }
             made.push((path, branch));
@@ -293,7 +320,7 @@ impl Repo {
         &self,
         path: &Path,
         branch: &str,
-        head: &str,
+        start: &Start,
         copy: &[RepoPath],
         cancel: &Cancel,
         on_line: OnLine<'_>,
@@ -301,7 +328,7 @@ impl Repo {
         self.git()
             .user(["worktree", "add", "--no-track", "-b", branch, "--"])
             .arg(path)
-            .arg(head)
+            .arg(&start.head)
             .cancel(cancel)
             .with_progress(on_line)?;
         crash_point();
@@ -325,7 +352,8 @@ impl Repo {
         for p in copy {
             copy_file(self.root(), r.root(), p)?;
         }
-        r.save_point(PointKind::Checkpoint, START, &IdCache::default(), cancel)?;
+        let about = About { task: start.task.clone(), from: start.from.clone(), agent: None };
+        r.store(PointKind::Checkpoint, START, about, &r.scan(&IdCache::default(), &[], cancel)?, cancel)?;
         crash_point();
         Ok(())
     }
@@ -431,6 +459,12 @@ impl Repo {
                 Compared { path: p.clone(), sides, old, new }
             })
             .collect()
+    }
+
+    /// What a copy did to one of its files. With many lines around it, as two of
+    /// these are read next to each other.
+    pub fn workspace_diff(&self, w: &Workspace, f: &ReviewFile, limit: usize, cancel: &Cancel) -> Result<Diff> {
+        self.open_workspace(w)?.review_diff_with(f, limit, AROUND, cancel)
     }
 
     /// The first copy's version of a file against the second one's.

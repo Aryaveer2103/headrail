@@ -122,10 +122,38 @@ def review(d, root):
     time.sleep(0.6)
 
 
+def agents(d, root):
+    # They would go on for ever, but end with the folder of this test.
+    wait = 'while [ -e "$HOME" ]; do sleep 0.5; done'
+    sample.fake_agents(d, claude=wait, codex=wait)
+    sample.edits(root)
+    begin(d, root, "4 changed files")
+    d.do("add-agent")
+    d.see("Each agent gets its own copy")
+    time.sleep(0.5)
+    d.shot(out / f"agents-form{'-light' if a.light else ''}{'' if a.size == '1440x900' else '-' + a.size}.png")
+    d.type("Add gift cards to the checkout")
+    d.answer("Add")
+    d.see("No changes yet")
+    top = next((d.dir / "home/.local/share/perch/workspaces").iterdir())
+    d.wait(lambda: (top / "codex/src").exists(), "the copies")
+    time.sleep(1)
+    sample.codex(top / "codex")
+    time.sleep(2)
+    sample.claude(top / "claude")
+    d.see("3 of 4 files differ")
+    if d.size[0] < 860 * d.scale:
+        d.shot(out / f"agents-list-{a.size}.png")
+        d.click("src/checkout.ts")
+        d.see("import { redeem }")
+    d.x.move(1200 * d.scale, 860 * d.scale)
+    time.sleep(1.5)
+
+
 def desk(name):
     scheme = "light" if a.light else "dark"
     d = Desk(size=size, scheme=scheme, scale=a.scale)
-    root = sample.shop(d)
+    root = sample.shop(d, gifts=name != "agents")
     return d, root
 
 

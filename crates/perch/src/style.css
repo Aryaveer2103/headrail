@@ -157,6 +157,17 @@ button.back { margin-left: -6px; }
 button.found { min-height: 26px; padding: 0 12px; border: none; border-radius: 0; }
 button.found:hover { background: var(--hover); }
 
+/* ------------------------------------------------------------- agents */
+.agent-columns { min-height: 27px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.agent-columns.tall { min-height: 55px; padding-bottom: 8px; }
+.agent-columns.tall > label { margin-top: 36px; }
+listview.agent-files > row { min-height: 42px; padding: 0 12px; }
+.agent-foot { padding: 10px 12px; border-top: 1px solid var(--line); }
+.agent { border-right: 1px solid var(--line); }
+.agent-head { min-height: 57px; padding: 6px 8px 0 12px; border-bottom: 1px solid var(--line); }
+button.agent-row { min-height: 41px; padding: 0 12px; border: none; border-bottom: 1px solid var(--line); border-radius: 0; }
+menubutton.tight > button { min-width: 18px; min-height: 20px; }
+
 /* ------------------------------------------------------------- the commit */
 .commit-box { padding: 10px; border-top: 1px solid var(--line); }
 .commit-box > entry { min-height: 31px; }
@@ -206,6 +217,8 @@ list.boxed-list > row { min-height: 34px; border-radius: 0; border-bottom: 1px s
 list.boxed-list > row:first-child { border-radius: 3px 3px 0 0; }
 list.boxed-list > row:last-child { border-radius: 0 0 3px 3px; border-bottom: none; }
 list.boxed-list > row:only-child { border-radius: 3px; }
+row.spin button { min-height: 24px; margin-top: 4px; margin-bottom: 4px; }
+row.entry { min-height: 42px; }
 row .subtitle { font-size: 8.625pt; color: var(--dim); opacity: 1; }
 row > box.header { min-height: 34px; }
 .details-card { border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }

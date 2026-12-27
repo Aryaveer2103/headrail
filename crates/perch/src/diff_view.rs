@@ -60,11 +60,14 @@ impl Shown {
         clipped(self.diff.bytes(i), self.longest)
     }
 
-    fn new(diff: Arc<TextDiff>, name: &str, split: bool) -> Self {
+    fn new(diff: Arc<TextDiff>, name: &str, split: bool, slim: bool) -> Self {
         let mut rows = Vec::with_capacity(diff.lines.len() + diff.hunks.len());
         let mut partner = vec![NONE; diff.lines.len()];
         for (h, hunk) in diff.hunks.iter().enumerate() {
-            rows.push(RowKind::Block(h as u32));
+            // Where the numbers begin says the same.
+            if !slim || h > 0 {
+                rows.push(RowKind::Block(h as u32));
+            }
             let mut i = hunk.lines.start;
             while i < hunk.lines.end {
                 if diff.lines[i].kind == LineKind::Context {
@@ -447,7 +450,10 @@ impl Row {
                 v.text(s, self, &number(l.new), at, g.number, 2, &p.number);
             } else {
                 let new = l.kind == LineKind::Add || (l.kind == LineKind::Context && (both || x > 0.0));
-                v.text(s, self, &number(if new { l.new } else { l.old }), at, g.number, 2, &p.number);
+                let n = if new { l.new } else { l.old };
+                // With one column, old and new numbers would look mixed up.
+                let n = if v.slim.get() && l.kind == LineKind::Delete { 0 } else { n };
+                v.text(s, self, &number(n), at, g.number, 2, &p.number);
             }
             at += g.number;
             if let Some(m) = mark {
@@ -822,7 +828,7 @@ fn different(a: &str, b: &str) -> Option<std::ops::Range<usize>> {
         .sum();
     let r = start..a.len() - end;
     let shared = a[..start].trim().len() + a[a.len() - end..].trim().len();
-    (!r.is_empty() && shared * 3 >= a.trim().len()).then(|| from_word_start(a, r))
+    (!r.is_empty() && shared * 3 >= a.trim().len()).then(|| whole_words(a, from_word_start(a, r)))
 }
 
 /// "a simple" to "a small and simple" is "small and " and not "mall and s".
@@ -840,6 +846,25 @@ fn from_word_start(a: &str, r: std::ops::Range<usize>) -> std::ops::Range<usize>
             _ => return r,
         }
     }
+}
+
+/// "const" to "let" is all of "const", though both end with a "t". A word that
+/// is mostly the same keeps its small mark.
+fn whole_words(a: &str, r: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    let word = |c: &char| c.is_alphanumeric() || *c == '_';
+    let size = |i: &mut dyn Iterator<Item = char>| {
+        i.take_while(word).fold((0, 0), |(n, bytes), c| (n + 1, bytes + c.len_utf8()))
+    };
+    let (mut start, mut end) = (r.start, r.end);
+    let (before, first) = (size(&mut a[..r.start].chars().rev()), size(&mut a[r.clone()].chars()));
+    if first.0 > before.0 {
+        start -= before.1;
+    }
+    let (after, last) = (size(&mut a[r.end..].chars()), size(&mut a[r.clone()].chars().rev()));
+    if last.0 > after.0 {
+        end += after.1;
+    }
+    start..end
 }
 
 /// The line that git found above a hunk, if it names a place. Without a rule
@@ -983,7 +1008,7 @@ impl DiffView {
     pub fn connect_block(&self, f: impl Fn(BlockDo, usize) + 'static) {
         *self.on_block.borrow_mut() = Some(Box::new(f));
     }
-    #[expect(dead_code, reason = "for the Agents view, which comes next")]
+    /// One column of line numbers, for two diffs next to each other.
     pub fn set_slim(&self) {
         self.slim.set(true);
     }
@@ -994,7 +1019,7 @@ impl DiffView {
         }
         let Some(diff) = self.diff() else { return };
         let name = self.name.borrow().clone();
-        self.replace(Some(Shown::new(diff, &name, split)), false);
+        self.replace(Some(Shown::new(diff, &name, split, self.slim.get())), false);
     }
 
     pub fn diff(&self) -> Option<Arc<TextDiff>> {
@@ -1006,7 +1031,7 @@ impl DiffView {
         name.clone_into(&mut self.name.borrow_mut());
         self.on.borrow_mut().clear();
         self.reviewed.borrow_mut().clear();
-        self.replace(Some(Shown::new(diff, name, self.split.get())), same_file);
+        self.replace(Some(Shown::new(diff, name, self.split.get(), self.slim.get())), same_file);
     }
 
     pub fn clear(&self) {
@@ -1082,6 +1107,11 @@ impl DiffView {
         if let Some(at) = at {
             self.list.scroll_to(at as u32, gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT, None);
         }
+    }
+
+    /// How far down the list is.
+    pub fn scroll(&self) -> gtk::Adjustment {
+        self.root.vadjustment()
     }
 
     pub fn list(&self) -> &gtk::ListView {
@@ -1295,9 +1325,9 @@ mod tests {
     #[test]
     fn rows_for_both_layouts() {
         let d = text("a\nb\nc\n", "a\nX\nY\nc\n");
-        let one = Shown::new(d.clone(), "x.rs", false);
+        let one = Shown::new(d.clone(), "x.rs", false, false);
         assert_eq!(one.rows.len(), 6);
-        let two = Shown::new(d, "x.rs", true);
+        let two = Shown::new(d, "x.rs", true, false);
         assert_eq!(
             two.rows,
             [RowKind::Block(0), RowKind::Pair(0, 0), RowKind::Pair(1, 2), RowKind::Pair(NONE, 3), RowKind::Pair(4, 4)]
@@ -1315,6 +1345,9 @@ mod tests {
         assert_eq!(&long[different(long, "a simple app").unwrap()], "small and ");
         assert_eq!(different("a simple app", long), None);
         assert_eq!(different("let ab = é;", "let ac = é;"), Some(5..6));
+        assert_eq!(different("const due = total();", "let due = total();"), Some(0..5));
+        assert_eq!(different("let due = total();", "const due = total();"), Some(0..3));
+        assert_eq!(different("let due_date = 1;", "let due_time = 1;"), Some(8..12));
     }
 
     #[test]

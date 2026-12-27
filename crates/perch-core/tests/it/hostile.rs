@@ -296,7 +296,7 @@ fn an_agent_cannot_sneak_in_a_program() {
     let t = TestRepo::with(&[("a", "1\n")]);
     let (r, c) = (t.repo(), Cancel::new());
     let folder = t.root.parent().unwrap().join("copies");
-    let w = r.make_workspaces(&folder, &["x".into()], &[], &c, &mut |_| {}).unwrap().remove(0);
+    let w = r.make_workspaces(&folder, &["x".into()], "", &[], &c, &mut |_| {}).unwrap().remove(0);
     let ran = folder.join("ran");
     std::fs::write(w.path.join(".gitattributes"), "* filter=evil\n").unwrap();
     t.git(&["config", "filter.evil.clean", &format!("touch {}; cat", ran.display())]);
@@ -320,7 +320,7 @@ fn odd_names_go_through_a_workspace() {
     let t = TestRepo::with(&[("a", "1\n")]);
     let (r, c) = (t.repo(), Cancel::new());
     let folder = t.root.parent().unwrap().join("co pies\n$(x)");
-    let w = r.make_workspaces(&folder, &["x".into()], &[], &c, &mut |_| {}).unwrap().remove(0);
+    let w = r.make_workspaces(&folder, &["x".into()], "", &[], &c, &mut |_| {}).unwrap().remove(0);
     let names: [&[u8]; 7] =
         [b"new\nline", b"-rf", b":(glob)*", b"sp ace\t", b"\xff\xfe", b"quote\"'$(touch x)", b"deep/\xe2\x80\xae/f"];
     for n in names {
@@ -362,7 +362,7 @@ fn full_disk_helper() {
         }
         let (r, c) = (t.repo(), Cancel::new());
         let folder = t.root.parent().unwrap().join("copies");
-        let make = |n: &str| r.make_workspaces(&folder, &[n.to_owned()], &[], &c, &mut |_| {});
+        let make = |n: &str| r.make_workspaces(&folder, &[n.to_owned()], "", &[], &c, &mut |_| {});
         let w = make("w").unwrap().remove(0);
         for i in 0..6 {
             // Not the same twice, or the disk could store them as one.
@@ -488,7 +488,7 @@ fn an_agent_that_writes_meanwhile_loses_nothing() {
     }
     let (r, c) = (t.repo(), Cancel::new());
     let folder = t.root.parent().unwrap().join("copies");
-    let w = r.make_workspaces(&folder, &["w".into()], &[], &c, &mut |_| {}).unwrap().remove(0);
+    let w = r.make_workspaces(&folder, &["w".into()], "", &[], &c, &mut |_| {}).unwrap().remove(0);
     std::fs::write(w.path.join("a.txt"), "agent\n").unwrap();
     std::fs::write(w.path.join("new.txt"), "new\n").unwrap();
     let head = t.git(&["rev-parse", "HEAD"]);

@@ -1,5 +1,6 @@
 //! The main window: which repo is open, what is running, and refreshing.
 
+use crate::agents_view::Agents;
 use crate::branches::BranchPicker;
 use crate::changes::{self, Changes};
 use crate::dialogs::{self, Tone, short};
@@ -108,6 +109,7 @@ pub struct App {
     pub branches: BranchPicker,
     pub review: Review,
     pub history: History,
+    pub agents: Agents,
 }
 
 /// Why a repo could not be opened, and what to do about it.
@@ -169,6 +171,8 @@ pub static COMMANDS: &[Command] = &[
     cmd("show-changes", "Changes", &["<Ctrl>1"], true),
     cmd("show-review", "Review", &["<Ctrl>2"], true),
     cmd("show-agents", "Agents", &["<Ctrl>3", "<Ctrl><Shift>e"], true),
+    cmd("add-agent", "Add agent", &[], true),
+    cmd("remove-agents", "Remove all agents", &[], true),
     cmd("show-history", "History", &["<Ctrl>4"], true),
     cmd("show-pulls", "Pull requests", &["<Ctrl>5"], true),
     cmd("show-stashes", "Stashes", &["<Ctrl>6", "<Ctrl>h"], true),
@@ -272,12 +276,18 @@ impl App {
         let changes = Changes::new();
         let review = Review::new();
         let history = History::new();
+        let agents = Agents::new();
         // Only the page that shows says how high the window must be.
         let screens = gtk::Stack::builder().vhomogeneous(false).hhomogeneous(false).hexpand(true).vexpand(true).build();
-        let splits = vec![changes.split.clone(), review.split.clone(), history.split.clone()];
-        for (name, split) in ["changes", "review", "history"].iter().zip(&splits) {
+        let splits = vec![changes.split.clone(), review.split.clone(), history.split.clone(), agents.split.clone()];
+        for (name, split) in ["changes", "review", "history", "agents"].iter().zip(&splits) {
             split.paned.set_position(settings.sidebar);
-            screens.add_named(&split.paned, Some(name));
+            // Agents has a line above both panels.
+            if *name == "agents" {
+                screens.add_named(&agents.root, Some(name));
+            } else {
+                screens.add_named(&split.paned, Some(name));
+            }
             // The list is as wide in every view.
             if !std::ptr::eq(split, &splits[0]) {
                 let both = splits[0].paned.bind_property("position", &split.paned, "position");
@@ -349,6 +359,7 @@ impl App {
             branches: BranchPicker::new(),
             review,
             history,
+            agents,
         });
         #[cfg(debug_assertions)]
         crate::testing::count(&app);
@@ -358,6 +369,7 @@ impl App {
         app.connect_branches();
         app.connect_review();
         app.connect_history();
+        app.connect_agents();
         app.keep_times_fresh();
         app.apply_look();
         app.add_actions();
@@ -401,6 +413,7 @@ impl App {
             p.set_narrow(narrow);
         }
         self.history.set_narrow(narrow);
+        self.agents.fit(room);
         self.review.set_narrow(narrow);
         self.repo_messages.set_narrow(narrow);
         self.messages.set_narrow(narrow);
@@ -430,6 +443,9 @@ impl App {
         }
         self.refresh_review();
         self.refresh_history();
+        if name == "agents" {
+            self.watch_agents();
+        }
     }
 
     pub fn is_showing(&self, name: &str) -> bool {
@@ -612,6 +628,9 @@ impl App {
             p.view.set_other_colors(s.other_colors);
             p.set_split(s.side_by_side);
         }
+        for p in self.agents.panes() {
+            p.view.set_other_colors(s.other_colors);
+        }
     }
 
     fn add_actions(self: &Rc<Self>) {
@@ -705,7 +724,9 @@ impl App {
             "rename-branch" => ui::spawn(app.rename_branch()),
             "delete-branch" => ui::spawn(app.delete_branch()),
             "show-recover" => ui::spawn(app.oh_no()),
-            "show-agents" => ui::spawn(app.parallel()),
+            "show-agents" => self.show_view("agents"),
+            "add-agent" => ui::spawn(app.add_agents()),
+            "remove-agents" => ui::spawn(app.remove_all_agents()),
             "deleted-branches" => ui::spawn(app.deleted_branches()),
             "merge" => ui::spawn(app.merge_branch()),
             "show-pulls" => ui::spawn(app.pull_requests()),
@@ -994,6 +1015,7 @@ impl App {
         self.changes.reset();
         self.review.reset();
         self.history.reset();
+        self.agents.reset();
     }
 
     pub fn install(self: &Rc<Self>, repo: Repo, st: Status, facts: Facts, agreed: Option<String>) {
@@ -1300,6 +1322,7 @@ impl App {
         self.refresh_review();
         self.refresh_history();
         self.look_around(s);
+        self.watch_agents();
     }
 
     /// What the side and the foot show besides the open view. It comes later,
@@ -1312,7 +1335,7 @@ impl App {
             #[weak(rename_to = app)]
             self,
             async move {
-                let r = ui::blocking(move || repo.recent_branches(MOST_BRANCHES + 1)).await;
+                let r = ui::blocking(move || repo.recent_branches(2 * MOST_BRANCHES)).await;
                 if cancel.is_cancelled() || !app.is_current(&s) {
                     return;
                 }
@@ -1328,6 +1351,8 @@ impl App {
     }
 
     fn show_near(&self, mut near: Vec<Near>) {
+        // Those of the agents are in their own view, and cannot be opened here.
+        near.retain(|n| !n.branch.elsewhere);
         let more = near.len() > MOST_BRANCHES;
         near.truncate(MOST_BRANCHES);
         // The current one first, and the others where one expects them.

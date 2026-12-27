@@ -13,7 +13,7 @@ use std::ops::Range;
 pub const LARGE: usize = 8 * 1024 * 1024;
 /// And above this, never.
 pub const HUGE: usize = 128 * 1024 * 1024;
-const CONTEXT: u32 = 3;
+pub(crate) const CONTEXT: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LineKind {
@@ -233,6 +233,11 @@ pub fn looks_binary(b: &[u8]) -> bool {
 
 /// Compares two versions of a file held in memory.
 pub fn compare(old: &[u8], new: &[u8]) -> Content {
+    compare_with(old, new, CONTEXT)
+}
+
+/// The same with this many unchanged lines around each change.
+pub(crate) fn compare_with(old: &[u8], new: &[u8], around: u32) -> Content {
     if old == new {
         return Content::Same;
     }
@@ -271,11 +276,11 @@ pub fn compare(old: &[u8], new: &[u8]) -> Content {
     let mut i = 0;
     while i < changes.len() {
         let mut j = i;
-        while j + 1 < changes.len() && changes[j + 1].0.start - changes[j].0.end <= CONTEXT * 2 {
+        while j + 1 < changes.len() && changes[j + 1].0.start - changes[j].0.end <= around * 2 {
             j += 1;
         }
         let first = t.lines.len();
-        let lead = changes[i].0.start.min(CONTEXT);
+        let lead = changes[i].0.start.min(around);
         let (mut o, mut n) = (changes[i].0.start - lead, changes[i].1.start - lead);
         let (os, ns) = (o, n);
         let context = |t: &mut TextDiff, to: u32, o: &mut u32, n: &mut u32| {
@@ -295,7 +300,7 @@ pub fn compare(old: &[u8], new: &[u8]) -> Content {
             }
             (o, n) = (before.end, after.end);
         }
-        context(&mut t, (o + CONTEXT).min(a.len() as u32), &mut o, &mut n);
+        context(&mut t, (o + around).min(a.len() as u32), &mut o, &mut n);
         // Like git, an empty side starts at the line before it.
         let start = |from: u32, to: u32| if from == to { from } else { from + 1 };
         t.hunks.push(Hunk {
