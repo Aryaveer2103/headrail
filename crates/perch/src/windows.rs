@@ -138,6 +138,7 @@ impl Windows {
         self.remember();
         self.quitting.set(true);
         for a in all {
+            a.close_dialogs();
             a.window.close();
         }
     }

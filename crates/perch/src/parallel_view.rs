@@ -537,6 +537,7 @@ impl Board {
             if Rc::ptr_eq(&other, &app) || other.is_busy() {
                 return app.toast("This workspace is busy in another window");
             }
+            other.close_dialogs();
             other.window.close();
         }
         let r = app

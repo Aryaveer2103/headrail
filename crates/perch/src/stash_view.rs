@@ -228,7 +228,7 @@ impl App {
         let working: Rc<RefCell<Cancel>> = Rc::default();
         let inside: Rc<Vec<StashFile>> = Rc::new(files);
         let (all, show) = (inside.clone(), pane.clone());
-        list.connect_selected(move |p| {
+        let open = Rc::new(move |p: &RepoPath| {
             let Some(f) = all.iter().find(|f| f.file.path == *p).cloned() else { return };
             let cancel = Cancel::new();
             working.replace(cancel.clone()).cancel();
@@ -243,10 +243,13 @@ impl App {
                 }
             });
         });
+        let o = open.clone();
+        list.connect_selected(move |p| o(p));
         list.set_rows(inside.iter().map(|f| FileRow::new(f.file.path.clone(), f.file.kind.into())).collect());
         d.present(Some(&self.window));
         if let Some(p) = list.first() {
             list.select(&p);
+            open(&p);
         }
         back.grab_focus();
         let r = rx.recv().await.ok().flatten();

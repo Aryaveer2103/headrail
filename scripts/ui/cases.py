@@ -415,6 +415,22 @@ def test_put_aside_and_bring_back():
         assert read() == before
 
 
+def test_look_inside_one_file():
+    """The first file is shown without a click. With one file, a click on it
+    would do nothing, as it is chosen already."""
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.write(r, "README.md", "# Coffee shop\n")
+        d.start(r, wait="README.md")
+        d.do("stash")
+        d.see("Put changes aside")
+        d.press("Put aside", exact=True)
+        d.see("Put aside: 1 set of changes")
+        d.do("stashes")
+        d.see("Bring back, keep a copy")
+        d.see("Added line 1: # Coffee shop")
+
+
 def windows(d, *names):
     want = sorted(f"{n} \u2013 Perch" for n in names)
     d.wait(lambda: d.titles() == want, f"the windows {want}")
@@ -484,6 +500,27 @@ def test_several_windows():
         d.start()
         time.sleep(0.5)
         assert d.titles() == left, (d.titles(), left)
+
+
+def test_quit_with_something_open():
+    """Closing a window that shows a dialog only closes the dialog."""
+    import json
+    with Desk() as d:
+        a, b = (demo.shop(d, n, server=False) for n in ("one", "two"))
+        d.start(a, wait="Current repo: one")
+        d.again(b)
+        windows(d, "one", "two")
+        d.do("oh-no", window=1)
+        d.see("Oh no")
+        d.do("settings", window=2)
+        d.see("Settings")
+        time.sleep(0.5)
+        d.do("quit", window=2)
+        d.wait_end()
+        file = d.dir / "home/.config/perch/settings.json"
+        assert {pathlib.Path(w["repo"]).name for w in json.loads(file.read_text())["windows"]} == {"one", "two"}
+        d.start()
+        windows(d, "one", "two")
 
 
 def test_a_closed_window_leaves_nothing_behind():
@@ -1828,3 +1865,11 @@ def test_agent_that_crashes_and_worktrees_of_others():
         d.press("Look at it: claude", exact=True)
         d.wait(lambda: d.find("half.txt"), "the other window")
         assert own_state(d, r) == before
+        # Its window goes away together with the folder, also with something open in it.
+        d.do("settings", window=2)
+        d.see("Settings")
+        d.do("parallel", window=1)
+        d.press("Remove “claude”…", exact=True)
+        d.see("Remove “claude”?")
+        d.press("Remove", exact=True)
+        windows(d, "tea-shop")

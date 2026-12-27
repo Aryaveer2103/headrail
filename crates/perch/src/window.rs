@@ -1047,17 +1047,22 @@ impl App {
         true
     }
 
+    /// A window with an open dialog does not close: only its dialog would.
+    pub fn close_dialogs(&self) {
+        let mut last = None;
+        while let Some(d) = self.window.visible_dialog().filter(|d| last.as_ref() != Some(d)) {
+            d.force_close();
+            last = Some(d);
+        }
+    }
+
     fn close_session(&self) {
         if let Some(old) = self.session.take() {
             old.closed.cancel();
         }
         // Questions and Undo buttons belong to the repo that was open.
         self.hide_message();
-        let mut last = None;
-        while let Some(d) = self.window.visible_dialog().filter(|d| last.as_ref() != Some(d)) {
-            d.force_close();
-            last = Some(d);
-        }
+        self.close_dialogs();
         self.changes.reset();
         self.review.reset();
         self.history.reset();
