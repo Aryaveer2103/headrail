@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha (not released yet)
+## 0.1.0-alpha
 
 First public test version.
 

@@ -62,7 +62,7 @@
     <binary>perch</binary>
   </provides>
   <releases>
-    <release version="0.1.0~alpha" date="2026-12-24" type="development">
+    <release version="0.1.0~alpha" date="2026-12-27" type="development">
       <description>
         <p>First public test version.</p>
       </description>

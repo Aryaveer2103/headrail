@@ -73,7 +73,7 @@ If an agent deletes a failing test, everything passes. That is easy to miss in a
 
 ![Perch in Review mode: a coding agent deleted a test, and Perch points at it](docs/launch/review.png)
 
-1. **Save a checkpoint** before the agent starts. It includes new files and does not touch your branch. For Claude Code and Codex, Perch can set up a hook that does this by itself.
+1. **Save a checkpoint** before the agent starts. It includes new files and does not touch your branch. For Claude Code and Codex, Perch can set up a hook that does this by itself (tested with the real Claude Code 2.1.358 and Codex 0.175.0).
 2. **Watch.** Files show up while the agent edits them, and your place in the diff stays.
 3. **Read and tick.** Mark files or blocks as reviewed. If one changes again, its mark goes away.
 4. **Look at the warnings.** Simple rules point at deleted or skipped tests, possible secrets, new dependencies, changed CI files and big deletions.
@@ -121,11 +121,12 @@ I did not measure other apps, so I don't claim to be faster than any.
 - Perch keeps its checkpoints in the repo under `refs/perch`. `git log --all` and `git push --mirror` include them.
 - A merge can't be taken back with *Undo commit*. Revert it in History instead.
 - If another program writes to a file in the few milliseconds while Perch is discarding it, that last write can be lost.
+- If Perch is killed while it puts files back, a small file named `.perch-….tmp` can stay in your folder. Nothing is lost, and you can delete it.
 - English only.
 
 ## What GitHub Desktop users have asked for
 
-Four things in Perch are open requests for GitHub Desktop. I looked at its source and release notes on 2026-12-23 (version 4.0.1), and they were not there yet: a [commit graph](https://github.com/desktop/desktop/issues/9452), [several windows](https://github.com/desktop/desktop/issues/3606), [putting aside only some files](https://github.com/desktop/desktop/issues/11531) and [more than one stash on a branch](https://github.com/desktop/desktop/issues/12699). GitHub Desktop does much that Perch does not, and it has worktrees, reordering and squashing too.
+Four things in Perch are open requests for GitHub Desktop. I looked at the source and release notes of version 4.0.1, still the newest on 2026-12-27, and they were not there yet: a [commit graph](https://github.com/desktop/desktop/issues/9452), [several windows](https://github.com/desktop/desktop/issues/3606), [putting aside only some files](https://github.com/desktop/desktop/issues/11531) and [more than one stash on a branch](https://github.com/desktop/desktop/issues/12699). GitHub Desktop does much that Perch does not, and it has worktrees, reordering and squashing too.
 
 ## Other apps
 
