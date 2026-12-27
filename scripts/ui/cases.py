@@ -730,6 +730,50 @@ def test_very_narrow_window():
         d.see("Restored")
 
 
+def test_very_low_window():
+    """510 is the smallest height. The first page can be used with the keyboard,
+    which also scrolls to what does not fit."""
+    with Desk(size=(900, 510)) as d:
+        least = lambda: next(p[4] for p in d.places() if p[0] == "Smallest")
+        r = demo.shop(d)
+        d.start()
+        d.see("See every change")
+        assert least() <= 510, f"the first page needs {least()}"
+        for _ in range(8):
+            d.key("tab")
+            if next(p[6] for p in d.places() if p[0] == "Focus") == "AdwActionRow":
+                break
+        d.key("down")
+        d.key("down")
+        time.sleep(0.5)
+        x, y, w, h = d.spot("Create a new repo")
+        assert y + h < 500, (y, h)
+        d.shot("first-page-low")
+        d.key("enter")
+        d.see("Add a README file")
+        d.key("esc")
+        d.again(r)
+        d.see("No changes")
+        # Everything that can be below the list at once.
+        demo.edit(r)
+        d.see("Changes (")
+        d.do("stash")
+        d.see("Put changes aside")
+        d.press("Put aside", exact=True)
+        d.see("Put aside: 1 set of changes")
+        demo.edit(r)
+        d.see("Changes (")
+        commit(d, "All of it")
+        d.see("Committed just now")
+        time.sleep(0.5)
+        assert least() <= 510, f"no changes, with all lines, needs {least()}"
+        demo.write(r, "more.txt", "more\n")
+        d.see("more.txt")
+        assert least() <= 510, f"changes, with all lines, need {least()}"
+        x, y, w, h = d.spot("Undo commit")
+        assert y + h <= 510, (y, h)
+
+
 def test_scrolled_text_is_not_covered():
     """GTK marks a scrolled list with the class "top", which once was ours too."""
     with Desk() as d:

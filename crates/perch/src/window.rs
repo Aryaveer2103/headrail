@@ -233,7 +233,7 @@ impl App {
             .default_height(height)
             .maximized(maximized)
             .width_request(480)
-            .height_request(480)
+            .height_request(510)
             .build();
 
         let repo_button = TopButton::new("Current repo", "folder-symbolic");
@@ -313,8 +313,9 @@ impl App {
         let handle = gtk::WindowHandle::builder().child(&bar).build();
 
         let changes = Changes::new();
-        let sides = gtk::Stack::new();
-        let views = gtk::Stack::new();
+        // Only the page that shows says how high the window must be.
+        let sides = gtk::Stack::builder().vhomogeneous(false).build();
+        let views = gtk::Stack::builder().vhomogeneous(false).build();
         sides.add_named(&changes.side, Some("changes"));
         views.add_named(&changes.pane.root, Some("changes"));
         let review = Review::new();
@@ -361,7 +362,7 @@ impl App {
         let problem_buttons = ui::row(12);
         problem_buttons.set_halign(gtk::Align::Center);
         problem.set_child(Some(&problem_buttons));
-        let pages = gtk::Stack::new();
+        let pages = gtk::Stack::builder().vhomogeneous(false).build();
         pages.add_named(&welcome(), Some("welcome"));
         pages.add_named(&problem, Some("problem"));
         pages.add_named(&paned, Some("repo"));
@@ -497,6 +498,22 @@ impl App {
         }
         to.set_visible(all.len() > 1);
         let _ = self.tabs.set(all);
+    }
+
+    /// Keys go nowhere while the focus is on a page that does not show.
+    fn show_page(&self, name: &str) {
+        self.pages.set_visible_child_name(name);
+        let focus = gtk::prelude::RootExt::focus(&self.window);
+        if name == "repo" {
+            let tab = self.tabs.get().and_then(|t| t.iter().find(|t| t.1.is_active()));
+            if let Some((_, b)) = tab.filter(|_| focus.is_none_or(|f| !f.is_mapped())) {
+                b.grab_focus();
+            }
+        } else if let Some(page) = self.pages.child_by_name(name)
+            && focus.is_some_and(|f| !f.is_ancestor(&page))
+        {
+            gtk::prelude::GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
+        }
     }
 
     pub fn show_view(self: &Rc<Self>, name: &'static str) {
@@ -975,7 +992,7 @@ impl App {
     pub fn start(self: &Rc<Self>, given: Option<PathBuf>) {
         match given {
             Some(p) => self.open(p),
-            None => self.pages.set_visible_child_name("welcome"),
+            None => self.show_page("welcome"),
         }
     }
 
@@ -997,7 +1014,7 @@ impl App {
         self.opening.replace(cancel.clone()).cancel();
         let agreed = self.settings.borrow().trusted.get(&path).cloned();
         if self.session().is_none() {
-            self.pages.set_visible_child_name("opening");
+            self.show_page("opening");
         }
         ui::spawn(glib::clone!(
             #[weak(rename_to = app)]
@@ -1100,7 +1117,7 @@ impl App {
         self.repo_button.button.set_tooltip_text(Some(&short(&root)));
         self.window.set_title(Some(&format!("{} \u{2013} Perch", s.repo.name())));
         self.update_actions();
-        self.pages.set_visible_child_name("repo");
+        self.show_page("repo");
         self.show_facts(&s);
         self.load_review(&s);
         self.watch(&s, rx);
@@ -1119,7 +1136,7 @@ impl App {
                 app.settings.borrow_mut().trusted.insert(path.clone(), t.fingerprint());
                 app.open(path.clone());
             } else {
-                app.pages.set_visible_child_name("welcome");
+                app.show_page("welcome");
             }
         });
     }
@@ -1177,7 +1194,7 @@ impl App {
                     app.settings.borrow_mut().forget(&path);
                     app.save_settings();
                     app.update_actions();
-                    app.pages.set_visible_child_name("welcome");
+                    app.show_page("welcome");
                 }
                 n if n.starts_with("Create") => crate::add_repo::create_dialog(app, Some(path.clone())),
                 _ => app.run("add-repo"),
@@ -1213,7 +1230,7 @@ impl App {
             ));
             self.problem_buttons.append(&b);
         }
-        self.pages.set_visible_child_name("problem");
+        self.show_page("problem");
     }
 
     async fn forget_repo(self: Rc<Self>) {
@@ -1239,7 +1256,7 @@ impl App {
         self.update_actions();
         match next {
             Some(p) => self.open(p),
-            None => self.pages.set_visible_child_name("welcome"),
+            None => self.show_page("welcome"),
         }
     }
 
