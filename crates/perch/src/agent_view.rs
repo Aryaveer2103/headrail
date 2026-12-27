@@ -95,7 +95,7 @@ impl App {
         let f = Form::new("Checkpoints for your agent", "Save");
         f.dialog.set_content_width(560);
         f.body.append(&ui::text(
-            "Perch can save a checkpoint by itself each time you send your agent a message. Then Review shows exactly what the agent did, and you can go back. Nothing is saved when nothing changed, and only the newest 50 are kept. Perch does not read your message.",
+            "Perch can save a checkpoint by itself each time you send your agent a message. Choose it in Review to see exactly what the agent did, or to go back. Nothing is saved when nothing changed, and only the newest 50 are kept. Perch does not read your message.",
             &["dim-label"],
         ));
         let was = Agent::ALL.map(|a| self.agent_is_on(a, &repo));

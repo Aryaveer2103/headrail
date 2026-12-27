@@ -244,6 +244,8 @@ fn factory() -> gtk::SignalListItemFactory {
         if let (Some(star), Some(title), Some(detail), Some(note)) = (star, title, detail, note) {
             star.set_text(if e.item.current { "*" } else { "" });
             title.set_text(&e.item.title);
+            // Where there is little room, the text beside it gives way first.
+            title.set_width_chars(e.item.title.chars().count().min(26) as i32);
             detail.set_text(&e.item.detail);
             note.set_text(&e.item.note);
             note.set_css_classes(&[if e.item.tone.is_empty() { "faint" } else { e.item.tone }, "small"]);

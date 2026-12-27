@@ -448,7 +448,7 @@ impl Split {
         side.as_ref().add_css_class("panel");
         main.as_ref().add_css_class("main");
         // Enough for "Amend last commit" beside "Commit 4 to main".
-        side.as_ref().set_size_request(274, -1);
+        side.as_ref().set_size_request(286, -1);
         back.set_visible(false);
         let s = Rc::new(Self {
             paned,
