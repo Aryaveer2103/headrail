@@ -68,6 +68,12 @@ fn chosen_files_go_aside_and_come_back() {
     let inside = r.stash_files(&s[0], &go()).unwrap();
     let names: Vec<String> = inside.iter().map(|f| f.file.path.to_string()).collect();
     assert_eq!(names, ["a", "dir/run.sh", "gone", "link", "new/file"]);
+    let counts = r.stash_counts(&inside, &go()).unwrap();
+    for f in &inside {
+        let Content::Text(d) = r.stash_diff(f, 1 << 20, &go()).unwrap().content else { continue };
+        assert_eq!(counts.get(&f.file.path), Some(&(d.added(), d.deleted())), "{}", f.file.path);
+    }
+    assert!(counts.len() >= 4, "{counts:?}");
     for f in &inside {
         r.stash_diff(f, 1 << 20, &go()).unwrap();
     }

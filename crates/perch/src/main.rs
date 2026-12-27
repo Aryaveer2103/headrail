@@ -18,11 +18,13 @@ mod highlight;
 mod history_view;
 mod messages;
 mod picker;
+mod pulls_view;
 mod recover_view;
 mod review_view;
 mod settings;
 mod shell;
 mod stash_view;
+mod stashes;
 mod sync_view;
 #[cfg(debug_assertions)]
 mod testing;
@@ -56,6 +58,10 @@ fn main() -> glib::ExitCode {
     }
     let gtk_app = adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::HANDLES_OPEN).build();
     gtk_app.connect_startup(|_| {
+        // A text that can be copied would be marked as a whole as soon as the keyboard gets to it.
+        if let Some(s) = gtk::Settings::default() {
+            s.set_gtk_label_select_on_focus(false);
+        }
         let icons = glib::Bytes::from_static(include_bytes!(concat!(env!("OUT_DIR"), "/icons.gresource")));
         match gio::Resource::from_data(&icons) {
             Ok(r) => gio::resources_register(&r),

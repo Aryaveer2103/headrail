@@ -99,6 +99,29 @@ fn pull_requests_are_listed_with_their_checks() {
 }
 
 #[test]
+fn the_files_of_a_pull_request_are_listed() {
+    let h = Hub::new();
+    h.gh(r#"echo '{"files":[{"path":"src/a b.ts","additions":3,"deletions":1},{"path":"pic.png"}]}'"#);
+    let l = h.on(|g| g.files(7, &Cancel::new())).unwrap();
+    assert_eq!(
+        h.args(),
+        "pr
+view
+--repo
+github.com/tea/shop
+--json
+files
+--
+7
+"
+    );
+    let v: Vec<_> = l.iter().map(|f| (f.path.to_string(), f.added, f.deleted)).collect();
+    assert_eq!(v, [("src/a b.ts".to_owned(), 3, 1), ("pic.png".to_owned(), 0, 0)]);
+    h.gh("echo nonsense");
+    assert_eq!(h.on(|g| g.files(7, &Cancel::new())).unwrap_err().kind, Kind::Io);
+}
+
+#[test]
 fn a_pull_request_from_the_same_repo_opens_its_branch() {
     let h = Hub::new();
     h.gh(&format!("cat <<'E'\n{LIST}\nE"));

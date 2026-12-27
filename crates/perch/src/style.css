@@ -226,6 +226,9 @@ spinbutton.tall > button { min-width: 28px; min-height: 0; padding: 0; margin: 0
 .picks { border: 1px solid var(--line); border-radius: 4px; padding: 4px 0; }
 .picks > checkbutton { min-height: 26px; padding: 0 12px; border-spacing: 9px; border-radius: 0; }
 .picks > checkbutton:hover { background: var(--hover); }
+.picks .line { min-height: 26px; padding: 0 12px; border: none; border-radius: 0; font-weight: inherit; }
+.picks > button.line:hover { background: var(--hover); }
+.trouble { padding: 10px 12px; }
 .picks > checkbutton:focus-visible { outline-offset: -1px; }
 
 /* ------------------------------------------------------------- lists to pick from */

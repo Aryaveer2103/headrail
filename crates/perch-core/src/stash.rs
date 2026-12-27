@@ -15,7 +15,7 @@ use crate::path::{RepoPath, nul_list};
 use crate::repo::Repo;
 use crate::snapshot::{Entries, Entry, IdCache, Point, Scan, crash_point, temp_index};
 use crate::status::Change;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stash {
@@ -217,6 +217,19 @@ impl Repo {
         }
         v.sort_by(|a, b| a.file.path.cmp(&b.file.path));
         Ok(v)
+    }
+
+    /// Added and deleted lines of the files of one stash. Not of files that are no text.
+    pub fn stash_counts(&self, files: &[StashFile], cancel: &Cancel) -> Result<HashMap<RepoPath, (usize, usize)>> {
+        let mut all = HashMap::new();
+        let mut seen: Vec<&str> = Vec::new();
+        for f in files {
+            if !seen.contains(&f.holder.id.as_str()) {
+                seen.push(&f.holder.id);
+                all.extend(self.commit_counts(&f.holder, cancel)?);
+            }
+        }
+        Ok(all)
     }
 
     pub fn stash_diff(&self, f: &StashFile, limit: usize, cancel: &Cancel) -> Result<Diff> {

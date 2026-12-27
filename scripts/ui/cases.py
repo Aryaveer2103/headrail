@@ -369,8 +369,9 @@ def test_switch_with_changes():
         assert (r / "public/style.css").read_bytes() != css and not (r / "src/coupon.ts").exists()
         d.do("show-stashes")
         d.see("Changes on gift-cards")
-        d.press("Bring back", exact=True)
-        d.see("Your changes are back")
+        d.wait(lambda: ready(d, "Pop"), "the buttons")
+        d.press("Pop", exact=True)
+        d.see("Stash applied and removed")
         assert (r / "public/style.css").read_bytes() == css and (r / "src/coupon.ts").exists()
 
 
@@ -398,21 +399,33 @@ def test_put_aside_and_bring_back():
         d.see("Everything is committed")
         # Look first. Nothing changes.
         d.do("show-stashes")
-        d.see("Nicer cart")
-        d.see("Put aside on main")
-        d.click("cart.ts")
+        d.see("Nicer cart, main, just now")
+        d.click("src/cart.ts")
+        d.spot("Removes everything")
         d.shot("stash-inside")
-        d.press("Bring back, keep a copy")
-        d.see("Your changes are back")
+        d.press("Apply", exact=True)
+        d.see("Stash applied")
         assert read() == before
         d.see("Stashes, 1 stash")
         d.press("Undo", exact=True)
         d.see("Everything is as it was before")
         d.see("Everything is committed")
         d.do("show-stashes")
-        d.see("Nicer cart")
-        d.press("Bring back", exact=True)
-        d.see("Your changes are back")
+        d.see("Nicer cart, main")
+        # Deleting asks, and can be undone.
+        d.press("Delete\u2026", exact=True)
+        d.see("These changes are in no commit")
+        d.answer("Cancel")
+        d.press("Delete\u2026", exact=True)
+        d.answer("Delete")
+        d.see("No stashes")
+        d.gone("Pop")
+        assert not d.git("stash", "list", cwd=r)
+        d.press("Undo", exact=True)
+        d.see("Nicer cart, main")
+        d.wait(lambda: ready(d, "Pop"), "the buttons")
+        d.press("Pop", exact=True)
+        d.see("Stash applied and removed")
         d.gone("Stashes, 1 stash")
         assert read() == before
         # One file from its menu, and at once back again.
@@ -421,7 +434,7 @@ def test_put_aside_and_bring_back():
         d.see("Stashes, 1 stash")
         assert read()["src/cart.ts"] != before["src/cart.ts"]
         d.press("Undo", exact=True)
-        d.see("Your changes are back")
+        d.see("Stash applied and removed")
         assert read() == before
 
 
@@ -437,7 +450,7 @@ def test_look_inside_one_file():
         d.answer("Stash")
         d.see("Stashes, 1 stash")
         d.do("show-stashes")
-        d.see("Bring back, keep a copy")
+        d.wait(lambda: ready(d, "Pop"), "the buttons")
         d.see("Added line 1: # Coffee shop")
 
 
@@ -1697,6 +1710,7 @@ def test_conflict_stop():
 GH = """#!/bin/sh
 printf '%s\\n' "$@" >>"$HOME/gh-args"
 case "$2" in
+view) echo '{"files":[{"path":"src/gift.ts","additions":31,"deletions":0},{"path":"src/cart.ts","additions":4,"deletions":2}]}' ;;
 list) [ -e "$HOME/gh-fails" ] && { echo "please run: gh auth login" >&2; exit 4; }; cat "$HOME/gh-list" ;;
 create) [ "$1" = repo ] && { git init -q --bare "$HOME/../server/tea/$6.git"; echo "https://github.com/tea/$6"; exit; }
   cat >"$HOME/gh-body"; echo https://github.com/tea/tea-shop/pull/14 ;;
@@ -1743,28 +1757,38 @@ def test_pull_requests():
         github(d, r)
         d.start(r, wait="Everything is committed")
         d.do("show-pulls")
-        d.see("Sell gift cards")
-        d.see("1 check failed")
-        d.shot("pull-requests")
-        d.click("Sell gift cards")
+        d.see("#12 Sell gift cards, gift-cards, Checks passed")
+        d.see("#11 Round prices down, marek:fix-rounding, 1 check failed")
+        d.see("#8 Try a new cart layout, cart-layout, Draft")
+        d.see("Pull requests, 4 open")
+        d.spot("gift-cards into main")
         d.see("since spring. See the notes.")
         d.see("Picture: Screenshot")
         d.see("deploy preview")
-        d.shot("pull-request")
-        d.press("Switch to it")
+        d.spot("src/gift.ts", exact=True)
+        d.spot("+4 -2")
+        d.shot("pull-requests")
+        d.press("Switch", exact=True)
         d.see("You are on pull request #12 now")
         assert (r / "src/gift.ts").exists() and d.git("branch", "--show-current", cwd=r) == "gift-cards\n"
         # One from a fork gets a branch of its own.
         d.do("show-pulls")
+        # GitHub was asked a moment ago, so this shows what it said.
         d.click("Round prices down")
-        d.press("Switch to it")
+        d.spot("marek:fix-rounding into main")
+        d.press("Switch", exact=True)
         d.see("You are on pull request #11 now")
         assert d.git("branch", "--show-current", cwd=r) == "pr-11\n"
         # Not logged in.
         (d.dir / "home/gh-fails").touch()
         d.do("show-pulls")
+        d.press("Refresh")
         d.see("Log in to GitHub first")
         d.shot("pull-requests-login")
+        d.gone("Pull requests, 4 open")
+        # And a repo that is somewhere else.
+        d.git("remote", "set-url", "origin", str(d.dir / "server/tea/tea-shop.git"), cwd=r)
+        d.see("This repo is not on GitHub")
 
 
 def test_open_a_pull_request():

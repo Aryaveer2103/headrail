@@ -6,6 +6,7 @@
 use crate::branch::Branch;
 use crate::error::{Error, Kind, Result, redact};
 use crate::git::{Cancel, Git, OnLine, Output, Run};
+use crate::path::RepoPath;
 use crate::repo::Repo;
 use crate::sync::web_url;
 use serde::Deserialize;
@@ -86,6 +87,28 @@ impl PullRequest {
     pub fn count(&self, s: CheckState) -> usize {
         self.checks.iter().filter(|c| c.state == s).count()
     }
+}
+
+/// One file that a pull request changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrFile {
+    pub path: RepoPath,
+    pub added: usize,
+    pub deleted: usize,
+}
+
+#[derive(Deserialize)]
+struct RawFiles {
+    files: Vec<RawFile>,
+}
+
+#[derive(Deserialize)]
+struct RawFile {
+    path: String,
+    #[serde(default)]
+    additions: usize,
+    #[serde(default)]
+    deletions: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -185,6 +208,11 @@ impl From<RawPr> for PullRequest {
     }
 }
 
+fn unreadable(e: serde_json::Error) -> Error {
+    Error::new(Kind::Io, "GitHub's answer could not be read. A newer version of gh may help.")
+        .with_details(e.to_string())
+}
+
 /// The GitHub side of one repo.
 pub struct GitHub<'r> {
     repo: &'r Repo,
@@ -227,11 +255,18 @@ impl<'r> GitHub<'r> {
         let fields = "number,title,body,author,headRefName,baseRefName,headRepository,headRepositoryOwner,isDraft,updatedAt,url,statusCheckRollup";
         let slug = self.place.slug();
         let o = finish(self.run(&["pr", "list", "--repo", &slug, "--limit", "50", "--json", fields]).cancel(cancel))?;
-        let list: Vec<RawPr> = serde_json::from_slice(&o.stdout).map_err(|e| {
-            Error::new(Kind::Io, "GitHub's answer could not be read. A newer version of gh may help.")
-                .with_details(e.to_string())
-        })?;
+        let list: Vec<RawPr> = serde_json::from_slice(&o.stdout).map_err(unreadable)?;
         Ok(list.into_iter().map(PullRequest::from).collect())
+    }
+
+    /// The files that a pull request changes.
+    pub fn files(&self, number: u64, cancel: &Cancel) -> Result<Vec<PrFile>> {
+        let (slug, n) = (self.place.slug(), number.to_string());
+        let o = finish(self.run(&["pr", "view", "--repo", &slug, "--json", "files", "--", &n]).cancel(cancel))?;
+        let raw: RawFiles = serde_json::from_slice(&o.stdout).map_err(unreadable)?;
+        let file =
+            |f: RawFile| PrFile { path: RepoPath::new(f.path.as_bytes()), added: f.additions, deleted: f.deletions };
+        Ok(raw.files.into_iter().map(file).collect())
     }
 
     /// Gets the commits of a pull request, and returns the branch to switch to.

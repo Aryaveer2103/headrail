@@ -105,3 +105,6 @@ Newest last. Each entry: what, and why.
 - Recover: the number field has buttons for less and more, and an existing branch can be chosen. The old window could do both.
 - Recover: a fix does nothing if the branch or its newest commit changed since the page was drawn. Otherwise it would do something other than what it shows.
 - Recover: the last fix stays at the top of the list with its Undo until the next fix or until the repo is closed.
+- Pull requests: Perch asks GitHub when the screen is opened, at most once a minute, and when "Refresh" is pressed. Saving a file never asks. The files of a pull request are read when it is chosen.
+- Pull requests: the state of the checks is a word. Only a failed one has a colour, amber, because green and red are for code.
+- Stashes: "Apply" keeps the stash and "Pop" removes it, as in git. Both have Undo, Delete too.

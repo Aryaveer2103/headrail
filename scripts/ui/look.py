@@ -186,6 +186,38 @@ def recover(d, root):
     time.sleep(0.8)
 
 
+def pulls(d, root):
+    from cases import github
+    sample.edits(root)
+    github(d, root)
+    begin(d, root, "4 changed files")
+    d.do("show-pulls")
+    d.see("Sell gift cards")
+    if d.size[0] < 860 * d.scale:
+        time.sleep(0.6)
+        d.shot(out / f"pulls-list-{a.size}.png")
+        d.click("Sell gift cards", exact=True)
+    d.see("deploy preview")
+    d.spot("src/gift.ts")
+    time.sleep(0.8)
+
+
+def stashes(d, root):
+    sample.edits(root)
+    d.git("stash", "push", "-qu", "-m", "Gift cards at the till", cwd=root)
+    p = root / "src/cart.ts"
+    p.write_text(p.read_text().replace("const", "let", 1))
+    d.git("stash", "push", "-q", cwd=root)
+    d.git("stash", "apply", "-q", "stash@{1}", cwd=root)
+    begin(d, root, "4 changed files")
+    d.do("show-stashes")
+    d.click("Gift cards at the till", exact=True)
+    if d.size[0] >= 860 * d.scale:
+        d.click("src/cart.ts")
+    d.see("Apply")
+    time.sleep(0.8)
+
+
 def desk(name):
     scheme = "light" if a.light else "dark"
     d = Desk(size=size, scheme=scheme, scale=a.scale)

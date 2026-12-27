@@ -7,10 +7,12 @@ use crate::dialogs::{self, Tone, short};
 use crate::history_view::History;
 use crate::messages::{Messages, Then};
 use crate::picker::{Item, Picker};
+use crate::pulls_view::Pulls;
 use crate::recover_view::{LastFix, Recover};
 use crate::review_view::Review;
 use crate::settings::{OpenWindow, Settings, Theme};
 use crate::shell::{self, Nav, NavBranch, Room, Split, StatusBar, TopBar};
+use crate::stashes::Stashes;
 use crate::theme;
 use crate::timing;
 use crate::ui;
@@ -110,6 +112,8 @@ pub struct App {
     pub review: Review,
     pub history: History,
     pub recover: Recover,
+    pub pulls: Pulls,
+    pub stashes: Stashes,
     pub agents: Agents,
 }
 
@@ -187,6 +191,9 @@ pub static COMMANDS: &[Command] = &[
     cmd("commit-message", "Write a commit message", &["<Ctrl>g"], true),
     cmd("undo-commit", "Undo last commit", &[], true),
     cmd("stash", "Stash changes", &["<Ctrl><Shift>s"], true),
+    cmd("stash-apply", "Apply stash", &[], true),
+    cmd("stash-pop", "Pop stash", &[], true),
+    cmd("stash-delete", "Delete stash", &[], true),
     cmd("discard-all", "Discard all changes", &["<Ctrl><Shift>BackSpace"], true),
     cmd("checkpoint", "Save checkpoint", &["<Ctrl><Shift>c"], true),
     cmd("saved-states", "Checkpoints and recovery points", &["<Ctrl><Shift>z"], true),
@@ -279,6 +286,7 @@ impl App {
         let review = Review::new();
         let history = History::new();
         let recover = Recover::new();
+        let (pulls, stashes) = (Pulls::new(), Stashes::new());
         let agents = Agents::new();
         // Only the page that shows says how high the window must be.
         let screens = gtk::Stack::builder().vhomogeneous(false).hhomogeneous(false).hexpand(true).vexpand(true).build();
@@ -287,9 +295,13 @@ impl App {
             review.split.clone(),
             agents.split.clone(),
             recover.split.clone(),
+            pulls.split.clone(),
+            stashes.split.clone(),
             history.split.clone(),
         ];
-        for (name, split) in ["changes", "review", "agents", "recover", "history"].iter().zip(&splits) {
+        for (name, split) in
+            ["changes", "review", "agents", "recover", "pulls", "stashes", "history"].iter().zip(&splits)
+        {
             if *name == "history" {
                 screens.add_named(&split.paned, Some(name));
                 continue;
@@ -373,6 +385,8 @@ impl App {
             review,
             history,
             recover,
+            pulls,
+            stashes,
             agents,
         });
         #[cfg(debug_assertions)]
@@ -385,6 +399,8 @@ impl App {
         app.history.show_all(all.settings.borrow().all_branches);
         app.connect_history();
         app.connect_recover();
+        app.connect_pulls();
+        app.connect_stashes();
         app.connect_agents();
         app.keep_times_fresh();
         app.apply_look();
@@ -429,6 +445,7 @@ impl App {
             p.set_narrow(narrow);
         }
         self.history.set_narrow(narrow);
+        self.stashes.set_narrow(narrow);
         self.agents.fit(room);
         self.review.set_narrow(narrow);
         self.repo_messages.set_narrow(narrow);
@@ -460,6 +477,8 @@ impl App {
         self.refresh_review();
         self.refresh_history();
         self.refresh_recover();
+        self.refresh_stashes();
+        self.refresh_pulls();
         if name == "agents" {
             self.watch_agents();
         }
@@ -474,13 +493,9 @@ impl App {
             #[weak(rename_to = app)]
             self,
             move |name| {
-                if app.screens.child_by_name(name).is_some() {
-                    if !app.is_showing(name) {
-                        app.show_view(name);
-                    }
-                    return;
+                if !app.is_showing(name) {
+                    app.show_view(name);
                 }
-                app.run(&format!("show-{name}"));
             }
         ));
         self.nav.connect_branch(glib::clone!(
@@ -747,14 +762,17 @@ impl App {
             "remove-agents" => ui::spawn(app.remove_all_agents()),
             "deleted-branches" => ui::spawn(app.deleted_branches()),
             "merge" => ui::spawn(app.merge_branch()),
-            "show-pulls" => ui::spawn(app.pull_requests()),
+            "show-pulls" => self.show_view("pulls"),
             "new-pull-request" => ui::spawn(app.new_pull_request()),
             "view-online" => self.view_online(),
             "continue" => ui::spawn(app.continue_merge()),
             "abort" => ui::spawn(app.abort_merge()),
             "stash" => ui::spawn(app.put_aside()),
             "file-aside" => ui::spawn(app.put_file_aside()),
-            "show-stashes" => ui::spawn(app.show_stashes()),
+            "show-stashes" => self.show_view("stashes"),
+            "stash-apply" => ui::spawn(app.stash_action("stash-apply")),
+            "stash-pop" => ui::spawn(app.stash_action("stash-pop")),
+            "stash-delete" => ui::spawn(app.stash_action("stash-delete")),
             "discard-all" => ui::spawn(app.discard(None)),
             "filter" => {
                 let s = if self.is_showing("history") { &self.history.search } else { &self.changes.search };
@@ -1034,6 +1052,9 @@ impl App {
         self.review.reset();
         self.history.reset();
         self.recover.reset();
+        self.pulls.reset();
+        self.stashes.reset();
+        self.nav.set_count("pulls", "", "");
         self.agents.reset();
     }
 
@@ -1328,11 +1349,9 @@ impl App {
         let n = s.status.borrow().stashes as usize;
         self.nav.set_count("stashes", &some(n), &words(n, "stash", "stashes"));
         self.show_sync();
-        for (name, on) in [
-            ("show-pulls", s.facts.borrow().github),
-            ("new-pull-request", s.facts.borrow().github),
-            ("view-online", s.facts.borrow().web.is_some()),
-        ] {
+        for (name, on) in
+            [("new-pull-request", s.facts.borrow().github), ("view-online", s.facts.borrow().web.is_some())]
+        {
             if let Some(a) = self.window.lookup_action(name).and_downcast::<gio::SimpleAction>() {
                 a.set_enabled(on);
             }
@@ -1341,6 +1360,8 @@ impl App {
         self.refresh_review();
         self.refresh_history();
         self.refresh_recover();
+        self.refresh_stashes();
+        self.check_pulls();
         self.look_around(s);
         self.watch_agents();
     }

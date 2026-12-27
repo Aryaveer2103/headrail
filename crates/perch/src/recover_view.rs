@@ -129,13 +129,6 @@ struct Page {
     by_itself: Cell<bool>,
 }
 
-fn titled(title: &str, inside: &impl IsA<gtk::Widget>) -> gtk::Box {
-    let b = ui::column(5);
-    b.append(&ui::label(title, &["dim"]));
-    b.append(inside);
-    b
-}
-
 fn row_of(l: &Line) -> gtk::Box {
     let row = ui::row(10);
     row.add_css_class("plan-line");
@@ -218,7 +211,7 @@ impl Page {
         code.add_css_class("commands");
         code.append(&dollars);
         code.append(&commands);
-        let git = titled("Git commands", &code);
+        let git = ui::titled("Git commands", &code);
         let problem = Problem::new();
         problem.root().set_margin_start(0);
         problem.root().set_margin_end(0);
@@ -297,9 +290,7 @@ impl Page {
         }
         self.picture.set_visible(!o.plan.now.is_empty());
         for (side, lines) in self.sides.iter().zip([&o.plan.now, &o.plan.after]) {
-            while let Some(c) = side.first_child() {
-                side.remove(&c);
-            }
+            ui::clear(side);
             lines.iter().for_each(|l| side.append(&row_of(l)));
         }
         self.git.set_visible(!o.plan.commands.is_empty());
@@ -411,7 +402,7 @@ impl Page {
             });
             self.follow(c, "active");
         }
-        self.top.append(&titled(title, &b));
+        self.top.append(&ui::titled(title, &b));
         self.choices.replace(all.clone());
         Rc::new(move || all.iter().position(|c| c.is_active()).unwrap_or(0))
     }
@@ -475,7 +466,7 @@ impl Page {
         let b = ui::column(8);
         b.append(&summary);
         b.append(&scroll);
-        self.top.append(&titled("Message", &b));
+        self.top.append(&ui::titled("Message", &b));
         self.first.replace(Some(summary.clone().upcast()));
         Rc::new(move || {
             let more = read_all(&text.buffer());
@@ -790,7 +781,7 @@ impl App {
             return;
         }
         if r.found.borrow().is_none() && r.list.first_child().is_none() {
-            r.list.append(&note_row("Looking at your repo\u{2026}"));
+            r.list.append(&ui::note_row("Looking at your repo\u{2026}"));
             r.rows.replace(vec![None]);
         }
         let cancel = Cancel::new();
@@ -813,7 +804,7 @@ impl App {
                     Ok(x) => x,
                     Err(e) => {
                         r.reset();
-                        r.list.append(&note_row(&e.message));
+                        r.list.append(&ui::note_row(&e.message));
                         return r.rows.replace(vec![None]).clear();
                     }
                 };
@@ -869,7 +860,7 @@ impl App {
         let (likely, rest): (Vec<_>, Vec<_>) = found.look.findings.iter().partition(|f| f.fit == Fit::Likely);
         add(&title_row("Found in this repo"), None);
         if likely.is_empty() {
-            add(&note_row("Nothing"), None);
+            add(&ui::note_row("Nothing"), None);
         }
         for f in &likely {
             add(&problem_row(f), Some(f.trouble));
@@ -1082,7 +1073,7 @@ impl App {
                 ui::name(&row, &count);
                 let free = found.branches.iter().filter(|b| !b.current && !b.elsewhere && !b.name.starts_with('-'));
                 let to = Where::new(p, free.cloned().collect(), true, None);
-                p.pair(&titled(&count, &row), &to.root);
+                p.pair(&ui::titled(&count, &row), &to.root);
                 p.offer("Your files and the server stay as they are.", move || {
                     let (n, chosen, show) = (row.value() as usize, to.get(), to.or_nameless());
                     let plan = l.plan_move(n, show.name(), show.branch());
@@ -1101,7 +1092,7 @@ impl App {
                 let files: Vec<_> = look.can_add().cloned().collect();
                 let rows: Vec<_> = files.iter().take(FEW).map(|f| (f.path.to_string(), String::new(), false)).collect();
                 let (list, picked) = p.ticks("", &rows);
-                p.top.append(&titled("Files to add", &list));
+                p.top.append(&ui::titled("Files to add", &list));
                 if files.len() > FEW {
                     p.text("These are only the first ones. For others, or for single lines, use \u{201c}Amend\u{201d} below the commit message in Changes.");
                 }
@@ -1142,7 +1133,7 @@ impl App {
                 let row = p.how_many(&look.own, 1);
                 let count = format!("Commits to take back, {COUNT}");
                 ui::name(&row, &count);
-                p.pair(&titled(&count, &row), &ui::row(0));
+                p.pair(&ui::titled(&count, &row), &ui::row(0));
                 p.offer("No file changes. What the commits did shows up in Changes again.", move || {
                     let n = row.value() as usize;
                     let job: Job = Box::new(move |r, cache, cancel, _| r.take_back(n, cache, cancel));
@@ -1221,7 +1212,7 @@ impl App {
                 p.text("Your commits are made again without these files, as if they had never been in there.");
                 let rows: Vec<_> = list.iter().map(|u| (u.path.to_string(), u.why.clone(), true)).collect();
                 let (picks, picked) = p.ticks("", &rows);
-                p.top.append(&titled("Files to take out", &picks));
+                p.top.append(&ui::titled("Files to take out", &picks));
                 let ignore = gtk::CheckButton::builder()
                     .label("Add new files among them to .gitignore")
                     .active(list.iter().all(|u| u.whole))
@@ -1379,7 +1370,7 @@ impl App {
         let hold = ui::column(0);
         p.top.append(&hold);
         let name = p.field("found", "New branch for the commit", "found-again", NAMELESS, true);
-        let name_box = titled("New branch for the commit", &name);
+        let name_box = ui::titled("New branch for the commit", &name);
         name_box.set_visible(false);
         p.top.append(&name_box);
         let files: Rc<RefCell<Option<SavedFiles>>> = Rc::default();
@@ -1394,9 +1385,7 @@ impl App {
                 if shown.replace(at) == at {
                     return;
                 }
-                while let Some(c) = hold.first_child() {
-                    hold.remove(&c);
-                }
+                ui::clear(&hold);
                 files.replace(None);
                 name_box.set_visible(matches!(sources[at], Source::Commit(_)));
                 let Source::Point(point) = &sources[at] else { return };
@@ -1437,7 +1426,7 @@ impl App {
                         })
                         .collect();
                     let (box_, ticked) = p.ticks(&point.reference, &rows);
-                    hold.append(&titled("Files", &box_));
+                    hold.append(&ui::titled("Files", &box_));
                     let paths = list.into_iter().take(200).map(|(p, _)| p).collect();
                     files.replace(Some((point.reference, paths, ticked)));
                     p.update();
@@ -1505,29 +1494,9 @@ fn title_row(text: &str) -> gtk::ListBoxRow {
     gtk::ListBoxRow::builder().child(&l).selectable(false).activatable(false).focusable(false).build()
 }
 
-fn note_row(text: &str) -> gtk::ListBoxRow {
-    let l = ui::text(text, &["dim", "problem"]);
-    gtk::ListBoxRow::builder().child(&l).selectable(false).activatable(false).focusable(false).build()
-}
-
 fn problem_row(f: &Finding) -> gtk::ListBoxRow {
-    let b = ui::column(0);
-    b.add_css_class("problem");
-    let title = ui::label(f.trouble.title(), &[]);
-    title.set_vexpand(true);
-    title.set_valign(if f.short.is_empty() { gtk::Align::Center } else { gtk::Align::End });
-    b.append(&title);
-    if !f.short.is_empty() {
-        b.add_css_class("two");
-        let short = ui::label(&f.short, &["dim", "small"]);
-        short.set_vexpand(true);
-        short.set_valign(gtk::Align::Start);
-        b.append(&short);
-    }
-    let row = gtk::ListBoxRow::builder().child(&b).build();
-    ui::name(
-        &row,
-        &if f.short.is_empty() { f.trouble.title().into() } else { format!("{}, {}", f.trouble.title(), f.short) },
-    );
+    let title = f.trouble.title();
+    let row = gtk::ListBoxRow::builder().child(&ui::item(title, &f.short)).build();
+    ui::name(&row, &if f.short.is_empty() { title.into() } else { format!("{title}, {}", f.short) });
     row
 }

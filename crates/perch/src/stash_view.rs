@@ -1,37 +1,14 @@
-//! Changes that were put aside (stashes): naming them, looking inside, and
-//! bringing them back.
+//! What can be done with stashes: making, applying and deleting them.
 
 use crate::changes::Lines;
 use crate::dialogs::{self, Form, Tone};
-use crate::diff_pane::DiffPane;
-use crate::diff_view::Purpose;
-use crate::file_list::{FileList, FileRow};
-use crate::picker::{Item, Picker};
 use crate::ui;
 use crate::window::App;
 use adw::prelude::*;
 use perch_core::commit::Pick;
-use perch_core::diff::LARGE;
-use perch_core::stash::{Brought, Stash, StashFile};
+use perch_core::stash::{Brought, Stash};
 use perch_core::status::FileChange;
-use perch_core::{Cancel, Kind, RepoPath};
-use std::cell::RefCell;
 use std::rc::Rc;
-
-/// A button of the window that shows what is inside.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Next {
-    BringBack,
-    BringBackAndKeep,
-    Delete,
-}
-
-fn where_from(s: &Stash) -> String {
-    match &s.branch {
-        Some(b) => format!("Put aside on {b}, {}", ui::ago(s.when)),
-        None => format!("Put aside {}", ui::ago(s.when)),
-    }
-}
 
 impl App {
     /// Asks for a name, and whether to take everything or only what is ticked.
@@ -127,158 +104,41 @@ impl App {
         }
     }
 
-    pub async fn show_stashes(self: Rc<Self>) {
-        let Some(s) = self.session() else { return };
-        let repo = s.repo.clone();
-        let list = match ui::blocking(move || repo.stashes()).await {
-            Ok(l) => l,
-            Err(e) => return dialogs::show_error(&self, &e).await,
+    /// The buttons of the Stashes screen.
+    pub async fn stash_action(self: Rc<Self>, what: &'static str) {
+        let Some(st) = self.stashes.target().filter(|_| self.is_showing("stashes")) else {
+            return self.show_view("stashes");
         };
-        let one = if list.len() == 1 {
-            Some(0)
-        } else {
-            let picker = Picker::new("Find changes", "Changes put aside");
-            picker.set_empty("Nothing is put aside. Use \u{201c}Put changes aside\u{201d} in the branch menu.");
-            picker.set_items(
-                list.iter()
-                    .map(|s| Item {
-                        title: s.title.clone(),
-                        detail: s.branch.as_ref().map(|b| format!("From {b}")).unwrap_or_default(),
-                        note: ui::ago(s.when),
-                        ..Default::default()
-                    })
-                    .collect(),
-            );
-            self.pick_from("Changes put aside (stash)", "Choose one to see what is inside.", &picker).await
-        };
-        let Some(st) = one.and_then(|i| list.into_iter().nth(i)) else { return };
-        match self.look_inside(&st).await {
-            Some(Next::Delete) => self.delete_stash(st).await,
-            Some(n) => self.bring_back(st, n == Next::BringBackAndKeep).await,
-            None => {}
+        match what {
+            "stash-delete" => self.delete_stash(st).await,
+            _ => self.bring_back(st, what == "stash-apply").await,
         }
-    }
-
-    /// Shows the files and differences of a stash. Changes nothing.
-    async fn look_inside(self: &Rc<Self>, st: &Stash) -> Option<Next> {
-        let s = self.session()?;
-        let (repo, stash) = (s.repo.clone(), st.clone());
-        let files = match ui::blocking(move || repo.stash_files(&stash, &Cancel::new())).await {
-            Ok(f) => f,
-            Err(e) => {
-                dialogs::show_error(self, &e).await;
-                return None;
-            }
-        };
-        let list = FileList::new("Files in these changes", "");
-        list.root.set_size_request(120, 90);
-        let pane = DiffPane::new(Purpose::Read);
-        let paned = gtk::Paned::builder()
-            .start_child(&list.root)
-            .end_child(&pane.root)
-            .position(220)
-            .resize_start_child(false)
-            .shrink_start_child(false)
-            .vexpand(true)
-            .build();
-        let (tx, rx) = async_channel::bounded(1);
-        let button = |label: &str, tip: &str, class: &str, next: Next| {
-            let b = gtk::Button::builder().label(label).tooltip_text(tip).css_classes([class]).build();
-            let tx = tx.clone();
-            b.connect_clicked(move |_| {
-                let _ = tx.try_send(Some(next));
-            });
-            b
-        };
-        let back = button("Bring back", "Puts the changes into your files again", "suggested-action", Next::BringBack);
-        let keep = button("Bring back, keep a copy", "They also stay in this list", "flat", Next::BringBackAndKeep);
-        let gone = button("Delete\u{2026}", "Deletes them without bringing them back", "flat", Next::Delete);
-        let bar = gtk::ActionBar::new();
-        bar.pack_start(&gone);
-        bar.pack_end(&back);
-        bar.pack_end(&keep);
-        let view = adw::ToolbarView::new();
-        let head = adw::HeaderBar::new();
-        head.set_title_widget(Some(&adw::WindowTitle::new(&st.title, &where_from(st))));
-        view.add_top_bar(&head);
-        view.add_bottom_bar(&bar);
-        view.set_content(Some(&paned));
-        let d = adw::Dialog::builder()
-            .title(&st.title)
-            .content_width(940)
-            .content_height(620)
-            .width_request(340)
-            .height_request(300)
-            .child(&view)
-            .default_widget(&back)
-            .build();
-        let small = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-            adw::BreakpointConditionLengthType::MaxWidth,
-            640.0,
-            adw::LengthUnit::Px,
-        ));
-        small.add_setter(&paned, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
-        small.add_setter(&paned, "position", Some(&140.to_value()));
-
-        d.add_breakpoint(small);
-        d.connect_closed(move |_| {
-            let _ = tx.try_send(None);
-        });
-
-        let (repo, pane) = (s.repo.clone(), Rc::new(pane));
-        let working: Rc<RefCell<Cancel>> = Rc::default();
-        let inside: Rc<Vec<StashFile>> = Rc::new(files);
-        let (all, show) = (inside.clone(), pane.clone());
-        let open = Rc::new(move |p: &RepoPath| {
-            let Some(f) = all.iter().find(|f| f.file.path == *p).cloned() else { return };
-            let cancel = Cancel::new();
-            working.replace(cancel.clone()).cancel();
-            let (repo, pane, p, stop): (_, _, RepoPath, _) = (repo.clone(), show.clone(), p.clone(), cancel.clone());
-            ui::spawn(async move {
-                let r = ui::blocking(move || repo.stash_diff(&f, LARGE, &stop)).await;
-                match r {
-                    _ if cancel.is_cancelled() => {}
-                    Ok(d) => pane.show(&p, d),
-                    Err(e) if e.kind == Kind::Cancelled => {}
-                    Err(e) => pane.show_error(&p, &e),
-                }
-            });
-        });
-        let o = open.clone();
-        list.connect_selected(move |p| o(p));
-        list.set_rows(inside.iter().map(|f| FileRow::new(f.file.path.clone(), f.file.kind.into())).collect());
-        d.present(Some(&self.window));
-        if let Some(p) = list.first() {
-            list.select(&p);
-            open(&p);
-        }
-        back.grab_focus();
-        let r = rx.recv().await.ok().flatten();
-        d.force_close();
-        r
     }
 
     async fn bring_back(self: Rc<Self>, st: Stash, keep: bool) {
         let s = st.clone();
-        match self.act("Bringing changes back", move |r, cache, cancel, _| r.bring_back(&s, keep, cache, cancel)).await
-        {
+        match self.act("Applying the stash", move |r, cache, cancel, _| r.bring_back(&s, keep, cache, cancel)).await {
             Ok(Brought::Done(before)) => {
                 self.show_view("changes");
                 let app = Rc::downgrade(&self);
-                self.toast_action("Your changes are back", "Undo", move || {
-                    let (Some(app), st, before) = (app.upgrade(), st.clone(), before.clone()) else { return };
-                    ui::spawn(async move {
-                        let r = app
-                            .act("Putting them aside again", move |r, cache, cancel, _| {
-                                r.undo_bring_back(&st, &before, cache, cancel)
-                            })
-                            .await;
-                        match r {
-                            Ok(_) => app.toast("Everything is as it was before"),
-                            Err(e) => dialogs::show_error(&app, &e).await,
-                        }
-                    });
-                });
+                self.toast_action(
+                    if keep { "Stash applied" } else { "Stash applied and removed" },
+                    "Undo",
+                    move || {
+                        let (Some(app), st, before) = (app.upgrade(), st.clone(), before.clone()) else { return };
+                        ui::spawn(async move {
+                            let r = app
+                                .act("Undoing", move |r, cache, cancel, _| {
+                                    r.undo_bring_back(&st, &before, cache, cancel)
+                                })
+                                .await;
+                            match r {
+                                Ok(_) => app.toast("Everything is as it was before"),
+                                Err(e) => dialogs::show_error(&app, &e).await,
+                            }
+                        });
+                    },
+                );
             }
             Ok(Brought::Conflicts(_)) => self.tell_conflicts(),
             Err(e) => dialogs::show_error(&self, &e).await,
@@ -286,20 +146,20 @@ impl App {
     }
 
     async fn delete_stash(self: Rc<Self>, st: Stash) {
-        let body = "These changes are in no commit. You can undo this right after, and later under \u{201c}Deleted branches\u{201d}.";
+        let body = "These changes are in no commit. You can undo this right after, and later under \u{201c}Deleted branches\u{201d} in the branch menu.";
         if !dialogs::confirm(&self, &format!("Delete \u{201c}{}\u{201d}?", st.title), body, "Delete", Tone::Danger)
             .await
         {
             return;
         }
         let s = st.clone();
-        match self.act("Deleting", move |r, _, _, _| r.drop_stash(&s)).await {
+        match self.act("Deleting the stash", move |r, _, _, _| r.drop_stash(&s)).await {
             Ok(()) => {
                 let app = Rc::downgrade(&self);
-                self.toast_action("Deleted", "Undo", move || {
+                self.toast_action("Stash deleted", "Undo", move || {
                     let (Some(app), st) = (app.upgrade(), st.clone()) else { return };
                     ui::spawn(async move {
-                        if let Err(e) = app.act("Bringing it back", move |r, _, _, _| r.keep_stash(&st)).await {
+                        if let Err(e) = app.act("Undoing", move |r, _, _, _| r.keep_stash(&st)).await {
                             dialogs::show_error(&app, &e).await;
                         }
                     });

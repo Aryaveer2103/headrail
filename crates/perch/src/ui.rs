@@ -78,6 +78,55 @@ pub fn column(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Vertical, spacing)
 }
 
+/// A small title above something.
+pub fn titled(title: &str, inside: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let b = column(5);
+    b.append(&label(title, &["dim"]));
+    b.append(inside);
+    b
+}
+
+pub fn clear(b: &gtk::Box) {
+    while let Some(c) = b.first_child() {
+        b.remove(&c);
+    }
+}
+
+pub fn scroll(w: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder().child(w).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build()
+}
+
+/// What a row of a list shows: a title, and a smaller line if there is one.
+pub fn item(title: &str, short: &str) -> gtk::Box {
+    if short.is_empty() {
+        let b = column(0);
+        b.add_css_class("problem");
+        let l = label(title, &[]);
+        l.set_vexpand(true);
+        b.append(&l);
+        return b;
+    }
+    two_lines(&label(title, &[]), &label(short, &["dim", "small"]))
+}
+
+pub fn two_lines(one: &impl IsA<gtk::Widget>, two: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let b = column(0);
+    b.add_css_class("problem");
+    b.add_css_class("two");
+    for (w, at) in [(one.as_ref(), gtk::Align::End), (two.as_ref(), gtk::Align::Start)] {
+        w.set_vexpand(true);
+        w.set_valign(at);
+        b.append(w);
+    }
+    b
+}
+
+/// A line of text in a list that nobody can choose.
+pub fn note_row(text_: &str) -> gtk::ListBoxRow {
+    let l = text(text_, &["dim", "problem"]);
+    gtk::ListBoxRow::builder().child(&l).selectable(false).activatable(false).focusable(false).build()
+}
+
 /// A box for the rows of long lists. The theme has rules like
 /// `scrolledwindow + actionbar > revealer > box`. Because of them GTK works
 /// out the style of every single `box` again, and that was more than half of
