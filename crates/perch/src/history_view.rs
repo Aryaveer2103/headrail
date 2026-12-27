@@ -356,9 +356,10 @@ fn exact(when: i64) -> String {
 }
 
 /// The line above each group. The lines of the graph go on behind it.
-fn head_factory(heads: &Rc<RefCell<Heads>>, room: &Room) -> gtk::SignalListItemFactory {
+fn head_factory(app: &Rc<App>) -> gtk::SignalListItemFactory {
     let f = gtk::SignalListItemFactory::new();
-    let room = room.clone();
+    let (room, heads) = (app.history.room.clone(), app.history.heads.clone());
+    let app = Rc::downgrade(app);
     f.connect_setup(move |_, o| {
         let Some(item) = o.downcast_ref::<gtk::ListHeader>() else { return };
         let line = ui::cell(gtk::Orientation::Horizontal, 0);
@@ -369,8 +370,11 @@ fn head_factory(heads: &Rc<RefCell<Heads>>, room: &Room) -> gtk::SignalListItemF
         hint.set_margin_start(8);
         line.append(&hint);
         item.set_child(Some(&line));
+        if let Some(app) = app.upgrade() {
+            let i = item.downgrade();
+            app.connect_commit_heading(&line, move || i.upgrade().map_or(0, |i| i.start() as usize));
+        }
     });
-    let heads = heads.clone();
     f.connect_bind(move |_, o| {
         let Some(item) = o.downcast_ref::<gtk::ListHeader>() else { return };
         let Some(line) = item.child() else { return };
@@ -432,7 +436,6 @@ impl History {
         stack.add_named(&empty, Some("empty"));
         let room = Room::default();
         let heads: Rc<RefCell<Heads>> = Rc::default();
-        list.set_header_factory(Some(&head_factory(&heads, &room)));
 
         let this = gtk::ToggleButton::builder().active(true).css_classes(["m"]).build();
         let name = ui::label("", &["m"]);
@@ -668,6 +671,7 @@ impl App {
     pub fn connect_history(self: &Rc<Self>) {
         let h = &self.history;
         h.list.set_factory(Some(&factory(self)));
+        h.list.set_header_factory(Some(&head_factory(self)));
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(glib::clone!(
             #[weak(rename_to = app)]

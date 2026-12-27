@@ -36,8 +36,7 @@ fn line(title: &str, detail: &str, code: bool, keys: &str) -> gtk::Button {
 /// Words are easier to read than GTK's own notation.
 fn keys(command: &str) -> String {
     let first = COMMANDS.iter().find(|c| c.name == command).and_then(|c| c.keys.first());
-    let parsed = first.and_then(|k| gtk::accelerator_parse(*k));
-    parsed.map_or_else(String::new, |(k, m)| gtk::accelerator_get_label(k, m).replace('+', " "))
+    first.and_then(|k| ui::keys(k)).unwrap_or_default().replace('+', " ")
 }
 
 impl FirstPage {

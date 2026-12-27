@@ -67,3 +67,21 @@ fn windows_line_endings_stay_when_git_hides_them() {
     r.discard_lines(&f, d, |i| d.bytes(i) != b"d", &t.cache, &Cancel::new()).unwrap();
     assert_eq!(t.read("f"), "a\r\nb\r\nc\r\nd\r\n");
 }
+
+#[test]
+fn folders_of_a_killed_perch_are_cleared_later() {
+    let t = TestRepo::with(&[("a", "1\n")]);
+    let make = |n: &str, days: u64| {
+        let d = t.path(format!(".git/perch-old-versions-{n}"));
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(d.join("a"), "1\n").unwrap();
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 3600);
+        std::fs::File::open(&d).unwrap().set_modified(then).unwrap();
+        d
+    };
+    // The new one can belong to another Perch that is at work.
+    let (old, new) = (make("old", 3), make("new", 0));
+    t.write("a", "2\n");
+    t.repo().discard_files(&t.status().files, &t.cache, &Cancel::new()).unwrap();
+    assert_eq!((old.exists(), new.exists(), t.read("a").as_str()), (false, true, "1\n"));
+}

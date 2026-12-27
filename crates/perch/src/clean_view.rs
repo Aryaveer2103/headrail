@@ -150,26 +150,50 @@ impl App {
             }
         ));
         row.add_controller(drag);
+        let app = Rc::downgrade(self);
+        self.connect_drop_place(row, move |y| {
+            let (p, at) = app.upgrade()?.place_at(&id()?, y)?;
+            Some((p, p, at))
+        });
+    }
 
+    /// The line above a group of commits, for a drop above the first one or below the last.
+    /// `before` says how many commits come before the group.
+    pub fn connect_commit_heading(self: &Rc<Self>, line: &gtk::Box, before: impl Fn() -> usize + Clone + 'static) {
+        let app = Rc::downgrade(self);
+        self.connect_drop_place(line, move |_| {
+            let own = app.upgrade()?.history.own.borrow().len();
+            match before() {
+                _ if own == 0 => None,
+                0 => Some((Place::Below, Place::Above, 0)),
+                n => (n == own).then_some((Place::Above, Place::Above, n)),
+            }
+        });
+    }
+
+    /// `place` says for a height between 0 and 1 where the line shows, and what a drop does.
+    fn connect_drop_place(
+        self: &Rc<Self>,
+        row: &gtk::Box,
+        place: impl Fn(f64) -> Option<(Place, Place, usize)> + Clone + 'static,
+    ) {
         let drop = gtk::DropTarget::new(Dragged::static_type(), gdk::DragAction::MOVE);
         let clear = |row: &gtk::Box| {
             for p in [Place::Above, Place::Into, Place::Below] {
                 row.remove_css_class(p.class());
             }
         };
-        let get = id.clone();
+        let get = place.clone();
         drop.connect_motion(glib::clone!(
-            #[weak(rename_to = app)]
-            self,
             #[weak]
             row,
             #[upgrade_or]
             gdk::DragAction::empty(),
             move |_, _, y| {
                 clear(&row);
-                match get().and_then(|id| app.place_at(&id, y / f64::from(row.height().max(1)))) {
-                    Some((p, _)) => {
-                        row.add_css_class(p.class());
+                match get(y / f64::from(row.height().max(1))) {
+                    Some((line, ..)) => {
+                        row.add_css_class(line.class());
                         gdk::DragAction::MOVE
                     }
                     None => gdk::DragAction::empty(),
@@ -192,8 +216,8 @@ impl App {
                 clear(&row);
                 let own = app.history.own.borrow().clone();
                 let from = v.get::<Dragged>().ok().and_then(|c| own.iter().position(|o| *o == c.0));
-                let to = id().and_then(|id| app.place_at(&id, y / f64::from(row.height().max(1))));
-                let (Some(from), Some((place, at))) = (from, to) else { return false };
+                let to = place(y / f64::from(row.height().max(1)));
+                let (Some(from), Some((_, place, at))) = (from, to) else { return false };
                 let app = app.clone();
                 ui::spawn(async move {
                     match place {

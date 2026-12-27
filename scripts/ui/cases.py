@@ -1243,6 +1243,13 @@ def test_clean_up_commits():
         d.drag("Add delta", "Explain how to run it", at=0.05)
         want("gamma", "beta", "alpha", "delta")
         undo()
+        # The same on the line that says where the pushed ones begin, and at the other end.
+        d.drag("Add delta", "On origin", at=0.5)
+        want("gamma", "beta", "alpha", "delta")
+        undo()
+        d.drag("Add alpha", "Not pushed", at=0.5)
+        want("alpha", "delta", "gamma", "beta")
+        undo()
         d.drag("Add delta", "Serve the cart", at=0.5)
         assert head() == start
         # One that is on the server does not move, and Perch says why.

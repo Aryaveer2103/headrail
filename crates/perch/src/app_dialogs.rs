@@ -14,8 +14,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 fn keys(c: &Command) -> Option<String> {
-    let (key, mods) = gtk::accelerator_parse(*c.keys.first()?)?;
-    Some(gtk::accelerator_get_label(key, mods).into())
+    ui::keys(c.keys.first()?)
 }
 
 fn combo(title: &str, names: &[&str], now: usize, then: impl Fn(usize) + 'static) -> adw::ComboRow {

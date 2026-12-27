@@ -100,7 +100,7 @@ switch { border-radius: 9px; }
 expander-widget label, expander-title { color: var(--dim); }
 
 popover.background { background: none; }
-popover > contents { padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28); }
+popover > contents { padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: none; }
 popover.menu > contents { padding: 4px; min-width: 200px; }
 popover.menu modelbutton { min-height: 26px; padding: 0 8px; border-radius: 3px; }
 popover.menu modelbutton:hover, popover.menu modelbutton:selected { background: var(--sel); }

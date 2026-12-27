@@ -12,6 +12,19 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 
+const FOLDER: &str = "perch-old-versions-";
+
+/// Folders that stayed because Perch was killed.
+fn forget_old_folders(git_dir: &std::path::Path) {
+    let day = std::time::Duration::from_secs(24 * 3600);
+    for e in std::fs::read_dir(git_dir).into_iter().flatten().flatten() {
+        let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if e.file_name().as_bytes().starts_with(FOLDER.as_bytes()) && age.is_some_and(|a| a > day) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 impl Repo {
     /// Takes whole files back to the last commit. New files are deleted.
     pub fn discard_files(&self, chosen: &[FileChange], cache: &IdCache, cancel: &Cancel) -> Result<Point> {
@@ -82,7 +95,8 @@ impl Repo {
     /// them into a folder of its own, and from there each one goes to its place.
     fn put_committed(&self, old: &[&FileChange], scan: &Scan) -> Result<()> {
         let no_temp = |e| Error::io("A temporary folder could not be made", &e);
-        let dir = tempfile::Builder::new().prefix("perch-").tempdir_in(self.git_dir()).map_err(no_temp)?;
+        forget_old_folders(self.git_dir());
+        let dir = tempfile::Builder::new().prefix(FOLDER).tempdir_in(self.git_dir()).map_err(no_temp)?;
         let (index, files) = (dir.path().join("index"), dir.path().join("files"));
         std::fs::create_dir(&files).map_err(no_temp)?;
         // The rules for line endings and filters are those of the index, or else of the folder.

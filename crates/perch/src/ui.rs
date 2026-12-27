@@ -139,6 +139,13 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
 }
 
+/// A shortcut in words, with Ctrl in front as everybody else writes it.
+pub fn keys(accelerator: &str) -> Option<String> {
+    let (key, mods) = gtk::accelerator_parse(accelerator)?;
+    let s = gtk::accelerator_get_label(key, mods);
+    Some(s.strip_prefix("Shift+Ctrl+").map_or_else(|| s.to_string(), |rest| format!("Ctrl+Shift+{rest}")))
+}
+
 /// "just now", "5 minutes ago", "yesterday", or a date.
 pub fn ago(seconds: i64) -> String {
     let now = glib::DateTime::now_utc().map_or(0, |d| d.to_unix());
