@@ -5,26 +5,137 @@ use adw::subclass::prelude::*;
 use gtk::{gdk, glib, graphene, gsk};
 use perch_core::graph::{End, Row};
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 
 const LANE: f32 = 12.0;
-/// The sidebar has no room for more. Lanes further right share a grey one.
-const MOST: u16 = 8;
-const DOT: f32 = 4.0;
+/// Before the first lane, and between the last one and the text.
+const EDGE: f32 = 14.0;
+/// More would take the room of the messages. Lanes further right share a grey one.
+pub const MOST: u16 = 8;
+const DOT: f32 = 3.5;
+const LINE: f32 = 1.5;
 
-/// Chosen to stay apart for people who see red and green alike, and dark or
-/// light enough for lines. The test below checks both.
-const LIGHT: [u32; 6] = [0x0675c2, 0xcc6b07, 0x079173, 0x8b2d84, 0x675b00, 0x484845];
-const DARK: [u32; 6] = [0x59aeba, 0xff9a4d, 0x3ad59d, 0xe298fe, 0xf0e441, 0xcfd6ec];
-const REST: u32 = 0x8a8a8a;
+/// Close to the colours of the design, but moved so far that they stay apart
+/// for people who see red and green alike. The test below checks it.
+const LIGHT: [u32; 6] = [0x1e67a0, 0x5c23bd, 0x904d0d, 0x12705f, 0x3f4450, 0xbf759a];
+const DARK: [u32; 6] = [0x74afe0, 0x9678ba, 0xd4a673, 0x86ccbf, 0xb4909a, 0xdf6932];
+const REST: u32 = 0x858a93;
+
+/// What a row draws. Lines swing from dot to dot, so it needs its neighbours.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub row: Arc<Row>,
+    pub above: Option<Arc<Row>>,
+    /// Known when the next page was read.
+    pub below: Arc<OnceLock<Arc<Row>>>,
+    /// Not on a server yet.
+    pub hollow: bool,
+}
+
+/// How many lanes all rows of a list leave room for.
+#[derive(Clone, Default)]
+pub struct Room(Rc<Shared>);
+
+#[derive(Default)]
+struct Shared {
+    lanes: Cell<u16>,
+    cells: RefCell<Vec<glib::WeakRef<GraphCell>>>,
+}
+
+impl Room {
+    pub fn set(&self, lanes: u16) {
+        if self.0.lanes.replace(lanes.min(MOST)) == lanes.min(MOST) {
+            return;
+        }
+        self.0.cells.borrow_mut().retain(|c| {
+            let c = c.upgrade();
+            c.iter().for_each(WidgetExt::queue_resize);
+            c.is_some()
+        });
+    }
+    pub fn lanes(&self) -> u16 {
+        self.0.lanes.get()
+    }
+}
+
+#[derive(Default)]
+enum What {
+    #[default]
+    Nothing,
+    Commit(Picture),
+    /// Between two rows: the lines that go on into the lower one.
+    Pass(Arc<Row>),
+}
+
+fn x(lane: u16) -> f32 {
+    f32::from(lane.min(MOST - 1)) * LANE + EDGE
+}
+
+struct Pen<'a> {
+    s: &'a gtk::Snapshot,
+    dark: bool,
+    stroke: gsk::Stroke,
+}
+
+impl Pen<'_> {
+    fn color(&self, e: End) -> gdk::RGBA {
+        if e.lane >= MOST - 1 {
+            return rgb(REST);
+        }
+        rgb((if self.dark { DARK } else { LIGHT })[usize::from(e.color)])
+    }
+
+    fn line(&self, e: End, from: (f32, f32), to: (f32, f32)) {
+        let (c, h) = (self.color(e), to.1 - from.1);
+        if from.0 == to.0 {
+            self.s.append_color(&c, &graphene::Rect::new(from.0 - LINE / 2.0, from.1, LINE, h));
+            return;
+        }
+        let p = gsk::PathBuilder::new();
+        p.move_to(from.0, from.1);
+        p.cubic_to(from.0, from.1 + 0.58 * h, to.0, from.1 + 0.5 * h, to.0, to.1);
+        self.s.append_stroke(&p.to_path(), &self.stroke, &c);
+    }
+
+    /// Everything between the middle of one row and the middle of the next.
+    fn between(&self, up: &Row, down: &Row, top: f32, bottom: f32) {
+        let has = |v: &[End], e: End| v.iter().any(|x| x.lane == e.lane);
+        let mut done = Vec::new();
+        for e in up.below.iter().chain(&up.past).copied() {
+            if done.contains(&e.lane.min(MOST - 1)) {
+                continue;
+            }
+            done.push(e.lane.min(MOST - 1));
+            let to = if has(&down.above, e) { down.dot.lane } else { e.lane };
+            let mut starts = Vec::new();
+            if has(&up.past, e) {
+                starts.push(e.lane);
+            }
+            if has(&up.below, e) {
+                starts.push(up.dot.lane);
+            }
+            for from in starts {
+                if from == to && from != e.lane {
+                    // Out into its lane and straight back.
+                    let half = f32::midpoint(top, bottom);
+                    self.line(e, (x(from), top), (x(e.lane), half));
+                    self.line(e, (x(e.lane), half), (x(to), bottom));
+                } else {
+                    self.line(e, (x(from), top), (x(to), bottom));
+                }
+            }
+        }
+    }
+}
 
 mod imp {
     use super::*;
 
     #[derive(Default)]
     pub struct GraphCell {
-        pub row: RefCell<Option<Row>>,
-        /// The commit that is checked out.
-        pub here: Cell<bool>,
+        pub(super) what: RefCell<What>,
+        pub room: RefCell<Room>,
     }
 
     #[glib::object_subclass]
@@ -43,74 +154,62 @@ mod imp {
 
     impl WidgetImpl for GraphCell {
         fn measure(&self, o: gtk::Orientation, _: i32) -> (i32, i32, i32, i32) {
-            let lanes = self.row.borrow().as_ref().map_or(1, |r| r.width().min(MOST));
-            let n = if o == gtk::Orientation::Horizontal { (f32::from(lanes) * LANE) as i32 + 4 } else { 0 };
+            if o == gtk::Orientation::Vertical {
+                return (0, 0, -1, -1);
+            }
+            // Fewer than two would put the text right at the line.
+            let lanes = self.room.borrow().lanes().max(2);
+            let n = (f32::from(lanes - 1) * LANE + 2.0 * EDGE) as i32;
             (n, n, -1, -1)
         }
 
         fn snapshot(&self, s: &gtk::Snapshot) {
-            if let Some(r) = &*self.row.borrow() {
-                self.draw(s, r);
+            let (w, h) = (self.obj().width() as f32, self.obj().height() as f32);
+            let pen = Pen { s, dark: adw::StyleManager::default().is_dark(), stroke: gsk::Stroke::new(LINE) };
+            s.push_clip(&graphene::Rect::new(0.0, 0.0, w, h));
+            match &*self.what.borrow() {
+                What::Nothing => {}
+                What::Commit(p) => self.commit(&pen, p, h),
+                What::Pass(r) => {
+                    let mut done = Vec::new();
+                    for e in r.above.iter().chain(&r.past).copied() {
+                        if !done.contains(&e.lane.min(MOST - 1)) {
+                            done.push(e.lane.min(MOST - 1));
+                            pen.line(e, (x(e.lane), 0.0), (x(e.lane), h));
+                        }
+                    }
+                }
             }
+            s.pop();
         }
     }
 
     impl GraphCell {
-        fn draw(&self, s: &gtk::Snapshot, r: &Row) {
-            let dark = adw::StyleManager::default().is_dark();
-            let h = self.obj().height() as f32;
-            let mid = (h / 2.0).round();
-            let x = |lane: u16| f32::from(lane.min(MOST - 1)) * LANE + LANE / 2.0 + 1.0;
-            let color = |e: &End| {
-                if e.lane >= MOST - 1 {
-                    rgb(REST)
-                } else {
-                    rgb((if dark { DARK } else { LIGHT })[usize::from(e.color)])
+        fn commit(&self, pen: &Pen<'_>, p: &Picture, h: f32) {
+            let mid = h / 2.0;
+            let (r, dot) = (&p.row, x(p.row.dot.lane));
+            match &p.above {
+                Some(up) => pen.between(up, r, mid - h, mid),
+                None => {
+                    r.past.iter().for_each(|e| pen.line(*e, (x(e.lane), 0.0), (x(e.lane), mid)));
+                    r.above.iter().for_each(|e| pen.line(*e, (x(e.lane), 0.0), (dot, mid)));
                 }
-            };
-            let stroke = gsk::Stroke::new(2.0);
-            let line = |e: &End, from: f32, to: f32, y1: f32, y2: f32| {
-                let c = color(e);
-                if from == to {
-                    s.append_color(&c, &graphene::Rect::new(from - 1.0, y1, 2.0, y2 - y1));
-                    return;
-                }
-                let p = gsk::PathBuilder::new();
-                p.move_to(from, y1);
-                let m = (y1 + y2) / 2.0;
-                p.cubic_to(from, m, to, m, to, y2);
-                s.append_stroke(&p.to_path(), &stroke, &c);
-            };
-            let dot = x(r.dot.lane);
-            let mut rest = false;
-            for e in &r.past {
-                // Lanes that share the last place are drawn once.
-                if e.lane >= MOST - 1 && std::mem::replace(&mut rest, true) {
-                    continue;
-                }
-                line(e, x(e.lane), x(e.lane), 0.0, h);
             }
-            r.above.iter().for_each(|e| line(e, x(e.lane), dot, 0.0, mid));
-            r.below.iter().for_each(|e| line(e, dot, x(e.lane), mid, h));
-
-            // A ring for merges and a bigger dot for where the user is, so
-            // that neither needs a colour.
+            match p.below.get() {
+                Some(down) => pen.between(r, down, mid, mid + h),
+                None => {
+                    r.past.iter().for_each(|e| pen.line(*e, (x(e.lane), mid), (x(e.lane), h)));
+                    r.below.iter().for_each(|e| pen.line(*e, (dot, mid), (x(e.lane), h)));
+                }
+            }
             let circle = |radius: f32, c: &gdk::RGBA| {
-                let p = gsk::PathBuilder::new();
-                p.add_circle(&graphene::Point::new(dot, mid), radius);
-                s.append_fill(&p.to_path(), gsk::FillRule::Winding, c);
+                let b = gsk::PathBuilder::new();
+                b.add_circle(&graphene::Point::new(dot, mid), radius);
+                pen.s.append_fill(&b.to_path(), gsk::FillRule::Winding, c);
             };
-            let back = rgb(if dark { 0x2a2a2d } else { 0xffffff });
-            let c = color(&r.dot);
-            if self.here.get() {
-                circle(DOT + 3.0, &c);
-                circle(DOT + 1.0, &back);
-                circle(DOT - 1.0, &c);
-            } else if r.is_merge {
-                circle(DOT + 0.5, &c);
-                circle(DOT - 1.5, &back);
-            } else {
-                circle(DOT, &c);
+            circle(DOT + LINE / 2.0, &pen.color(r.dot));
+            if p.hollow {
+                circle(DOT - LINE / 2.0, &rgb(crate::theme::now().bg));
             }
         }
     }
@@ -121,18 +220,24 @@ glib::wrapper! {
 }
 
 impl GraphCell {
-    pub fn new() -> Self {
-        glib::Object::new()
+    pub fn new(room: &Room) -> Self {
+        let c: Self = glib::Object::new();
+        c.imp().room.replace(room.clone());
+        room.0.cells.borrow_mut().push(c.downgrade());
+        c
     }
 
-    pub fn show(&self, row: Option<&Row>, here: bool) {
-        let i = self.imp();
-        let wide = |r: Option<&Row>| r.map(|r| r.width().min(MOST));
-        let same = wide(i.row.borrow().as_ref()) == wide(row);
-        i.row.replace(row.cloned());
-        i.here.set(here);
-        self.set_visible(row.is_some());
-        if same { self.queue_draw() } else { self.queue_resize() }
+    /// Without a picture there is no room for one either.
+    pub fn show(&self, p: Option<&Picture>) {
+        self.set_visible(p.is_some());
+        self.imp().what.replace(p.cloned().map_or(What::Nothing, What::Commit));
+        self.queue_draw();
+    }
+
+    pub fn pass(&self, r: Option<&Arc<Row>>) {
+        self.set_visible(r.is_some());
+        self.imp().what.replace(r.cloned().map_or(What::Nothing, What::Pass));
+        self.queue_draw();
     }
 }
 
@@ -191,7 +296,7 @@ mod tests {
 
     #[test]
     fn colours_can_be_told_apart_and_seen() {
-        for (set, back) in [(LIGHT, 0xffffff), (DARK, 0x2a2a2d)] {
+        for (set, back) in [(LIGHT, crate::theme::LIGHT.bg), (DARK, crate::theme::DARK.bg)] {
             let paper = brightness(linear(back));
             for (i, a) in set.iter().enumerate() {
                 let own = brightness(linear(*a));

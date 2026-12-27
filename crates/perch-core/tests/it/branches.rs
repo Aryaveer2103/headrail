@@ -212,7 +212,11 @@ fn history_search_files_and_tags() {
     assert!(r.commit_diff(&l[0], &files[1], 1 << 20, &c).unwrap().text().is_some());
     assert_eq!(r.commit_files(&l[1], &c).unwrap().len(), 1, "the first commit has files too");
     for q in ["rename", "ZOË", "[X]", &l[0].id[..8]] {
-        assert_eq!(r.search_log(perch_core::history::Start::One("HEAD"), q, 50, &c).unwrap(), l[..1], "{q}");
+        assert_eq!(
+            r.search_log(perch_core::history::Start::One("HEAD"), q, &Default::default(), 50, &c).unwrap(),
+            l[..1],
+            "{q}"
+        );
     }
     r.create_tag("v1", &l[1].id, "").unwrap();
     r.create_tag("v2", &l[0].id, "notes").unwrap();
@@ -379,4 +383,52 @@ fn one_side_for_one_place_leaves_the_rest_alone() {
     }
     assert_eq!(t.read("f"), ten("top main", "end main"));
     assert!(matches!(t.file("f").change, perch_core::status::Change::Conflicted(_)));
+}
+
+#[test]
+fn commits_are_found_by_the_files_they_changed() {
+    use perch_core::history::Start;
+    let t = TestRepo::with(&[("src/Cart.ts", "1\n")]);
+    t.write("a*b.txt", "1\n");
+    t.commit_all("Second");
+    t.write("axb.txt", "1\n");
+    t.commit_all("Third");
+    let (r, c) = (t.repo(), Cancel::new());
+    let ids: Vec<String> = r.log("HEAD", 0, 9, &c).unwrap().into_iter().map(|c| c.id).collect();
+    for start in [Start::One("HEAD"), Start::All(&ids[..1])] {
+        let find = |text: &str| {
+            let mut v: Vec<_> = r.search_files(start, text, 50, &c).unwrap().into_iter().collect();
+            v.sort_by_key(|x| ids.iter().position(|i| i == x));
+            v
+        };
+        assert_eq!(find("src/cart"), ids[2..]);
+        assert_eq!(find("CART.TS"), ids[2..]);
+        // A star in the text is a star, and nothing here is an option.
+        assert_eq!(find("a*b"), ids[1..2]);
+        assert_eq!(find(".txt"), ids[..2]);
+        assert!(find("--all").is_empty() && find("x").is_empty() && find(":(top)").is_empty());
+        let also = r.search_files(start, "cart", 50, &c).unwrap();
+        let all = r.search_log(start, "third", &also, 50, &c).unwrap();
+        assert_eq!(all.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(), ["Third", "first"]);
+    }
+}
+
+#[test]
+fn a_commit_knows_how_many_lines_changed_in_each_file() {
+    let t = TestRepo::with(&[("a b.txt", "1\n2\n"), ("old.txt", "1\n2\n3\n4\n5\n6\n7\n8\n")]);
+    t.write("a b.txt", "1\n3\n4\n");
+    t.git(&["mv", "old.txt", "new\tname.txt"]);
+    t.write("new\tname.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n");
+    t.write("pic.bin", [0u8, 1, 2, 0]);
+    t.write("empty.txt", "");
+    t.commit_all("Many");
+    let (r, c) = (t.repo(), Cancel::new());
+    let l = r.log("HEAD", 0, 2, &c).unwrap();
+    let got = r.commit_counts(&l[0], &c).unwrap();
+    let mut got: Vec<_> = got.into_iter().map(|(p, n)| (p.to_string(), n)).collect();
+    got.sort();
+    let want = [("a b.txt", (2, 1)), ("empty.txt", (0, 0)), ("new\tname.txt", (1, 0))];
+    assert_eq!(got, want.map(|(p, n)| (perch_core::RepoPath::new(p.as_bytes()).to_string(), n)));
+    // The first commit has nothing before it.
+    assert_eq!(r.commit_counts(&l[1], &c).unwrap().len(), 2);
 }

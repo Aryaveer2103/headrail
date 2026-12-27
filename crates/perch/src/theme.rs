@@ -1,7 +1,7 @@
 //! The colours of Perch, once for the stylesheet and once for what is drawn
 //! by hand. A colour has a meaning: greys are neutral, blue is what is
 //! selected or the one main action, amber needs a look, green and red are
-//! added and removed code. `l1` to `l4` are the lines of the history graph.
+//! added and removed code. The lines of the history graph have their own colours, see graph_view.rs.
 
 use gtk::gdk;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,10 +42,6 @@ colors! {
     function "f" 0x8bb1de 0x1f5fa8;
     kind "t" 0x83bcb1 0x12705f;
     string "s" 0xcba684 0x8f4f17;
-    l1 "l1" 0x74afe0 0x1f66a0;
-    l2 "l2" 0xb9a0d8 0x6f42a8;
-    l3 "l3" 0xcba684 0x8f4f17;
-    l4 "l4" 0x83bcb1 0x12705f;
 }
 
 /// For people who cannot tell green from red: added is blue, removed orange.

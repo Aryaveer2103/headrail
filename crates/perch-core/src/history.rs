@@ -7,6 +7,7 @@ use crate::git::{Cancel, OnLine, Run};
 use crate::path::RepoPath;
 use crate::repo::Repo;
 use crate::snapshot::{IdCache, Point};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Commit {
@@ -107,8 +108,37 @@ impl Repo {
         Ok(out.split(|b| *b == 0).filter_map(parse).collect())
     }
 
-    /// Finds commits by message, author, email or id. Stops after `max`.
-    pub fn search_log(&self, from: Start<'_>, text: &str, max: usize, cancel: &Cancel) -> Result<Vec<Commit>> {
+    /// The commits that changed a file with this text in its path. Git has to
+    /// look at the files of every commit, so this is slow in a large repo.
+    pub fn search_files(&self, from: Start<'_>, text: &str, max: usize, cancel: &Cancel) -> Result<HashSet<String>> {
+        let text = text.trim();
+        // Two letters are in almost every path.
+        if text.chars().count() < 3 {
+            return Ok(HashSet::new());
+        }
+        // Only the stars around it stand for something.
+        let plain: String =
+            text.chars().flat_map(|c| "\\*?[".contains(c).then_some('\\').into_iter().chain([c])).collect();
+        let path = format!(":(top,icase)*{plain}*");
+        let run = self.git().quiet(["log", "--format=%H", &format!("--max-count={max}")]).without_literal_paths();
+        let run = match from {
+            Start::One(_) => from.add_to(run).arg(path),
+            Start::All(_) => from.add_to(run).args(["--", &path]),
+        };
+        let out = run.cancel(cancel).checked()?;
+        Ok(out.text().lines().map(str::to_owned).collect())
+    }
+
+    /// Finds commits by message, author, email or id, and those in `also`.
+    /// Stops after `max`.
+    pub fn search_log(
+        &self,
+        from: Start<'_>,
+        text: &str,
+        also: &HashSet<String>,
+        max: usize,
+        cancel: &Cancel,
+    ) -> Result<Vec<Commit>> {
         let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
         let mut found = Vec::new();
         let mut rest: Vec<u8> = Vec::new();
@@ -116,7 +146,7 @@ impl Repo {
             if let Some(c) = parse(r) {
                 let hay = format!("{}\n{}\n{}\n{}\n{}", c.subject, c.body, c.author, c.email, c.tags.join("\n"))
                     .to_lowercase();
-                if words.iter().all(|w| hay.contains(w) || c.id.starts_with(w.as_str())) {
+                if also.contains(&c.id) || words.iter().all(|w| hay.contains(w) || c.id.starts_with(w.as_str())) {
                     found.push(c);
                 }
             }
@@ -163,6 +193,39 @@ impl Repo {
             v.push(CommitFile { path: RepoPath::new(path), old_path, kind });
         }
         Ok(v)
+    }
+
+    /// Added and deleted lines of each file. Not of files that are no text.
+    pub fn commit_counts(&self, c: &Commit, cancel: &Cancel) -> Result<HashMap<RepoPath, (usize, usize)>> {
+        let out = self
+            .git()
+            .quiet([
+                "diff-tree",
+                "-r",
+                "-z",
+                "-M",
+                "--numstat",
+                "--no-ext-diff",
+                "--no-textconv",
+                &self.before(c),
+                &c.id,
+            ])
+            .cancel(cancel)
+            .checked()?
+            .stdout;
+        let mut parts = out.split(|b| *b == 0);
+        let mut all = HashMap::new();
+        while let Some(p) = parts.next() {
+            let mut f = p.splitn(3, |b| *b == b'\t');
+            let (Some(add), Some(del), Some(path)) = (f.next(), f.next(), f.next()) else { continue };
+            // A renamed file has both names after it, the old one first.
+            let path = if path.is_empty() { parts.nth(1).unwrap_or_default() } else { path };
+            let n = |b: &[u8]| std::str::from_utf8(b).ok()?.parse().ok();
+            if let (Some(add), Some(del)) = (n(add), n(del)) {
+                all.insert(RepoPath::new(path), (add, del));
+            }
+        }
+        Ok(all)
     }
 
     pub fn commit_diff(&self, c: &Commit, f: &CommitFile, limit: usize, cancel: &Cancel) -> Result<Diff> {
@@ -301,16 +364,11 @@ impl Repo {
     }
 
     /// The newest commits that are on no server yet, at most `max`.
-    pub fn unpushed(&self, from: &str, max: usize, cancel: &Cancel) -> Result<std::collections::HashSet<String>> {
+    pub fn unpushed(&self, from: &str, max: usize, cancel: &Cancel) -> Result<HashSet<String>> {
         self.unpushed_from(Start::One(from), max, cancel)
     }
 
-    pub fn unpushed_from(
-        &self,
-        from: Start<'_>,
-        max: usize,
-        cancel: &Cancel,
-    ) -> Result<std::collections::HashSet<String>> {
+    pub fn unpushed_from(&self, from: Start<'_>, max: usize, cancel: &Cancel) -> Result<HashSet<String>> {
         let run = self.git().quiet(["rev-list", &format!("--max-count={max}"), "--not", "--remotes", "--not"]);
         let out = from.add_to(run).cancel(cancel).checked()?;
         Ok(out.text().lines().map(str::to_owned).collect())

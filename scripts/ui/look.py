@@ -150,6 +150,24 @@ def agents(d, root):
     time.sleep(1.5)
 
 
+def history(d, root):
+    sample.edits(root)
+    begin(d, root, "4 changed files")
+    d.do("show-history")
+    d.see("Fix a typo in gift wrap")
+    d.click("All branches", exact=True)
+    d.see("branch search")
+    d.click("Add gift cards", exact=True)
+    d.see("A card can pay for a part")
+    d.click("src/gift.ts")
+    if d.size[0] < 860 * d.scale:
+        time.sleep(0.6)
+        d.shot(out / f"history-commit-{a.size}.png")
+        d.press("Back to the list (Esc)")
+    d.x.move(1200 * d.scale, 860 * d.scale)
+    time.sleep(0.8)
+
+
 def desk(name):
     scheme = "light" if a.light else "dark"
     d = Desk(size=size, scheme=scheme, scale=a.scale)

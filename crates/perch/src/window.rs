@@ -209,6 +209,7 @@ pub static COMMANDS: &[Command] = &[
     cmd("commit-older", "Move commit down", &["<Alt>Down"], true),
     cmd("combine", "Squash commit into the one below", &[], true),
     cmd("split", "Split commit", &[], true),
+    cmd("move-to-branch", "Move commit and all newer ones to a branch", &[], true),
     cmd("revert", "Revert commit", &[], true),
     cmd("cherry-pick", "Cherry-pick commit", &[], true),
     cmd("branch-here", "New branch from commit", &[], true),
@@ -279,8 +280,12 @@ impl App {
         let agents = Agents::new();
         // Only the page that shows says how high the window must be.
         let screens = gtk::Stack::builder().vhomogeneous(false).hhomogeneous(false).hexpand(true).vexpand(true).build();
-        let splits = vec![changes.split.clone(), review.split.clone(), history.split.clone(), agents.split.clone()];
-        for (name, split) in ["changes", "review", "history", "agents"].iter().zip(&splits) {
+        let splits = vec![changes.split.clone(), review.split.clone(), agents.split.clone(), history.split.clone()];
+        for (name, split) in ["changes", "review", "agents", "history"].iter().zip(&splits) {
+            if *name == "history" {
+                screens.add_named(&split.paned, Some(name));
+                continue;
+            }
             split.paned.set_position(settings.sidebar);
             // Agents has a line above both panels.
             if *name == "agents" {
@@ -368,6 +373,7 @@ impl App {
         app.connect_changes();
         app.connect_branches();
         app.connect_review();
+        app.history.show_all(all.settings.borrow().all_branches);
         app.connect_history();
         app.connect_agents();
         app.keep_times_fresh();
@@ -701,6 +707,7 @@ impl App {
             "commit-older" => ui::spawn(app.step_commit(false)),
             "combine" => ui::spawn(app.combine_with_older()),
             "split" => ui::spawn(app.split()),
+            "move-to-branch" => ui::spawn(app.move_to_branch()),
             "copy-hash" => self.copy_hash(),
             "show-review" => self.show_view("review"),
             "checkpoint" => ui::spawn(app.checkpoint()),
@@ -723,7 +730,7 @@ impl App {
             "new-branch" => ui::spawn(app.new_branch(None)),
             "rename-branch" => ui::spawn(app.rename_branch()),
             "delete-branch" => ui::spawn(app.delete_branch()),
-            "show-recover" => ui::spawn(app.oh_no()),
+            "show-recover" => ui::spawn(app.oh_no(None)),
             "show-agents" => self.show_view("agents"),
             "add-agent" => ui::spawn(app.add_agents()),
             "remove-agents" => ui::spawn(app.remove_all_agents()),

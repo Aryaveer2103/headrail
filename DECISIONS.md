@@ -92,3 +92,9 @@ Newest last. Each entry: what, and why.
 - Agents: 25 unchanged lines around a change instead of 3, so that two versions stand next to each other for longer. There is no hunk line above the first one.
 - Branches that are open in another folder are not in the list at the side. Git cannot switch to them, and those of the agents have their own view.
 - Forms scroll when the window is too low, and grow otherwise.
+- History: commits that are on no server come first, as a group of their own. A commit on a server never has one of them as a parent, so the lines still go only down. Without a server, or if there are more of them than the page shows, there is one group.
+- History: the four colours of the graph in the drawing are not apart enough for people who see red and green alike (2.2 where 10 is needed). Perch uses the closest set of six that passes its own test.
+- History: a branch keeps its lane down to the commit where it started, as drawn. From the seventh lane on it joins earlier, because there is no room.
+- History: a search looks at messages first and then at file names, which takes git longer. What it finds joins the list.
+- History: "Undo" is the git revert of the drawing. Its name for screen readers is "Undo this commit", as messages have an Undo too.
+- History: "Show another branch" next to the two switches is not in the drawing. It worked before.

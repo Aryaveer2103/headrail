@@ -299,6 +299,7 @@ def shop(desk, name="tea-shop", gifts=True):
     more = git("commit-tree", tree, "-p", "gift-wrap", "-m", "Try gold paper").strip()
     git("push", "-q", "origin", f"{more}:refs/heads/gift-wrap")
     git("branch", "-q", "--set-upstream-to=origin/gift-wrap", "gift-wrap")
+    git("push", "-q", "origin", "faster-start")
     git("fetch", "-q")
     # In History it would be one more line, so only the name is known here.
     if gifts:

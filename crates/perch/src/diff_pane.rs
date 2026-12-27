@@ -27,6 +27,8 @@ pub struct DiffPane {
     pub load_anyway: gtk::Button,
     /// Something about the file in a few words, after its name.
     pub about: gtk::Label,
+    /// The lines of the first hunk, in the small header.
+    place: gtk::Label,
     path: gtk::Label,
     counts: gtk::Label,
     split: [gtk::ToggleButton; 2],
@@ -55,6 +57,10 @@ impl DiffPane {
         let header = ui::row(8);
         header.add_css_class("head");
         header.append(&back);
+        let place = ui::label("", &["m", "faint"]);
+        place.set_ellipsize(gtk::pango::EllipsizeMode::None);
+        place.set_visible(false);
+        header.append(&place);
         header.append(&path);
         header.append(&counts);
         header.append(&about);
@@ -102,6 +108,7 @@ impl DiffPane {
             notes,
             load_anyway,
             about,
+            place,
             path,
             counts,
             split,
@@ -163,6 +170,7 @@ impl DiffPane {
         self.count.set(None);
         self.counts.set_text("");
         self.about.set_text("");
+        self.place.set_text("");
     }
 
     pub fn shown(&self) -> Option<RepoPath> {
@@ -199,6 +207,14 @@ impl DiffPane {
         self.header.reorder_child_after(&self.counts, Some(&self.about));
     }
 
+    /// A small header that begins with the lines, for one diff below a list
+    /// that has the counts.
+    pub fn make_slim_with_place(&self) {
+        self.make_slim();
+        self.place.set_visible(true);
+        self.counts.set_visible(false);
+    }
+
     /// Shows a few words about a file.
     pub fn show_text(&self, path: &RepoPath, text: &str) {
         self.name(path);
@@ -217,6 +233,9 @@ impl DiffPane {
         self.name(path);
         match d.content {
             Content::Text(t) => {
+                if let Some(h) = t.hunks.first() {
+                    self.place.set_text(&h.place());
+                }
                 self.count.set(Some((t.added(), t.deleted())));
                 show_counts(&self.counts, t.added(), t.deleted());
                 self.counts.update_property(&[gtk::accessible::Property::Label(&format!(

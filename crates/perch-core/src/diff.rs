@@ -44,6 +44,13 @@ pub struct Hunk {
     heading: Range<u32>,
 }
 
+impl Hunk {
+    /// As git writes it: `@@ -5,6 +5,8 @@`.
+    pub fn place(&self) -> String {
+        format!("@@ -{},{} +{},{} @@", self.old_start, self.old_count, self.new_start, self.new_count)
+    }
+}
+
 /// Lines point into one buffer, so file contents are held once.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextDiff {

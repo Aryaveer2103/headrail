@@ -28,7 +28,7 @@ fn main() -> Result<()> {
     time("history: first page of 300", 5, || r.log("HEAD", 0, 300, &c))?;
     time("history: page at commit 40000", 3, || r.log("HEAD", 40_000, 300, &c))?;
     time("history: search everything", 3, || {
-        r.search_log(perch_core::history::Start::One("HEAD"), "no such words here", 500, &c)
+        r.search_log(perch_core::history::Start::One("HEAD"), "no such words here", &Default::default(), 500, &c)
     })?;
     let tips = time("graph: all branches and tags", 5, || r.tips())?;
     time("graph: first page of 300", 5, || r.log_all(&tips, 0, 300, &c))?;

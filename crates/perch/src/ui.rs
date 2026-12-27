@@ -98,7 +98,20 @@ pub fn ago(seconds: i64) -> String {
 
 /// The same for places with little room: "2 min ago".
 pub fn ago_short(seconds: i64) -> String {
-    ago(seconds).replace(" minutes", " min").replace(" minute", " min").replace(" hours", " h").replace(" hour", " h")
+    let now = glib::DateTime::now_utc().map_or(0, |d| d.to_unix());
+    if now - seconds < 604_800 {
+        let when = ago_at(seconds, now);
+        return when
+            .replace(" minutes", " min")
+            .replace(" minute", " min")
+            .replace(" hours", " h")
+            .replace(" hour", " h");
+    }
+    // A year is only worth its room when it is not this one.
+    let year = |t| glib::DateTime::from_unix_local(t).map(|d| d.year()).ok();
+    glib::DateTime::from_unix_local(seconds)
+        .and_then(|d| d.format(if year(seconds) == year(now) { "%-d %b" } else { "%-d %b %Y" }))
+        .map_or_else(|_| "long ago".into(), |s| s.to_string())
 }
 
 fn ago_at(then: i64, now: i64) -> String {
@@ -116,6 +129,64 @@ fn ago_at(then: i64, now: i64) -> String {
             .and_then(|d| d.format("%-d %b %Y"))
             .map_or_else(|_| "long ago".into(), |s| s.to_string()),
     }
+}
+
+mod low {
+    use adw::prelude::*;
+    use adw::subclass::prelude::*;
+    use gtk::glib;
+    use std::cell::{Cell, RefCell};
+
+    /// As high as the text needs at its width, up to a limit.
+    #[derive(Default)]
+    pub struct LowLayout {
+        pub text: RefCell<glib::WeakRef<gtk::Label>>,
+        pub most: Cell<i32>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for LowLayout {
+        const NAME: &'static str = "PerchLowLayout";
+        type Type = super::LowLayout;
+        type ParentType = gtk::LayoutManager;
+    }
+    impl ObjectImpl for LowLayout {}
+    impl LayoutManagerImpl for LowLayout {
+        fn request_mode(&self, _: &gtk::Widget) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+        fn measure(&self, _: &gtk::Widget, o: gtk::Orientation, wide: i32) -> (i32, i32, i32, i32) {
+            let Some(l) = self.text.borrow().upgrade() else { return (0, 0, -1, -1) };
+            let (least, all, ..) = l.measure(o, wide);
+            if o == gtk::Orientation::Horizontal {
+                return (least, all, -1, -1);
+            }
+            let high = all.min(self.most.get());
+            (high, high, -1, -1)
+        }
+        fn allocate(&self, w: &gtk::Widget, wide: i32, high: i32, base: i32) {
+            if let Some(c) = w.first_child() {
+                c.allocate(wide, high, base, None);
+            }
+        }
+    }
+}
+glib::wrapper! {
+    pub struct LowLayout(ObjectSubclass<low::LowLayout>) @extends gtk::LayoutManager;
+}
+
+/// A text that scrolls if it is higher than `most`. A `GtkScrolledWindow` alone
+/// would ask for the height that the text has at its smallest width.
+pub fn up_to(text: &gtk::Label, most: i32) -> gtk::Box {
+    let scroll = gtk::ScrolledWindow::builder().child(text).hscrollbar_policy(gtk::PolicyType::Never).build();
+    let layout: LowLayout = glib::Object::new();
+    let inner = adw::subclass::prelude::ObjectSubclassIsExt::imp(&layout);
+    inner.text.replace(text.downgrade());
+    inner.most.set(most);
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    b.append(&scroll);
+    b.set_layout_manager(Some(layout));
+    b
 }
 
 pub fn clock(seconds: i64) -> String {

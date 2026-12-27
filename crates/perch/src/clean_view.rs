@@ -126,10 +126,6 @@ impl App {
             None,
             move |_, _, _| {
                 let id = get()?;
-                if app.history.shows_all() {
-                    app.toast("Commits can be dragged in \u{201c}This branch\u{201d}");
-                    return None;
-                }
                 if !app.history.own.borrow().contains(&id) {
                     app.say_why_not(id);
                     return None;
@@ -216,9 +212,6 @@ impl App {
     /// not change still has a place above it.
     fn place_at(&self, id: &str, height: f64) -> Option<(Place, usize)> {
         let h = &self.history;
-        if h.shows_all() {
-            return None;
-        }
         let own = h.own.borrow();
         if let Some(i) = own.iter().position(|o| o == id) {
             let p = match height {
@@ -228,7 +221,7 @@ impl App {
             };
             return Some((p, i));
         }
-        (!own.is_empty() && h.id_at(own.len()).as_deref() == Some(id)).then_some((Place::Above, own.len()))
+        (!own.is_empty() && h.is_own_base(id)).then_some((Place::Above, own.len()))
     }
 
     /// Tells why a commit has to stay as it is.
@@ -357,7 +350,7 @@ impl App {
             Ok(None) => return,
             Err(e) => return dialogs::show_error(&self, &e).await,
         };
-        let f = Form::new("Make one commit of two", "Combine");
+        let f = Form::new("Squash two commits", "Squash");
         f.body.append(&ui::text(
             &format!(
                 "\u{201c}{}\u{201d} and \u{201c}{}\u{201d} become one commit. Your files stay the same.",
@@ -377,7 +370,7 @@ impl App {
         let Some(message) = self.ask_message(f, "Summary", &text).await else { return };
         let Some(order) = combined(&own, from, to, &message) else { return };
         let focus = older.id;
-        self.rewrite("Combining two commits", "Two commits are one now", move |r, cache, cancel| {
+        self.rewrite("Squashing", "Two commits are one now", move |r, cache, cancel| {
             r.arrange(&order, &focus, cache, cancel)
         })
         .await;
@@ -410,7 +403,7 @@ impl App {
         let Some((c, at)) = self.own_place().await else { return };
         let own = self.history.own.borrow().clone();
         let old = whole_message(&c);
-        let f = Form::new("Change the message", "Change");
+        let f = Form::new("Reword", "Reword");
         let Some(message) = self.ask_message(f, "Summary", &old).await else { return };
         if message == old {
             return;
@@ -421,6 +414,12 @@ impl App {
             r.arrange(&order, &c.id, cache, cancel)
         })
         .await;
+    }
+
+    /// This commit and those above it go to another branch.
+    pub async fn move_to_branch(self: Rc<Self>) {
+        let Some((_, at)) = self.own_place().await else { return };
+        self.oh_no(Some(at + 1)).await;
     }
 
     /// The user ticks what goes into the first of the two new commits.

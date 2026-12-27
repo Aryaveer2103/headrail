@@ -269,8 +269,9 @@ class Desk:
         height in that row: 0 is its top edge, 1 its bottom edge."""
         x, y, w, h = self.spot(text, exact=True)
         _, y2, _, h2 = self.spot(onto, exact=True)
-        # The rows are two lines high, and the text is the upper one.
-        top, high = y2 - 1, h2 * 2 + 2
+        # A row is 26 pixels high, and the text fills it.
+        high = 26
+        top = y2 + h2 // 2 - high // 2
         k = self.scale
         self.x.drag((x + 20) * k, (y + h // 2) * k, (x + 24) * k, round((top + high * at) * k), lambda: shot and self.shot(shot))
         time.sleep(0.3)

@@ -703,7 +703,7 @@ impl Inner {
         let i = b.index.get() as usize;
         let Some(h) = s.diff.hunks.get(i) else { return };
         b.updating.set(true);
-        b.place.set_text(&format!("@@ -{},{} +{},{} @@", h.old_start, h.old_count, h.new_start, h.new_count));
+        b.place.set_text(&h.place());
         let last = (h.new_start + h.new_count.saturating_sub(1)).max(h.new_start);
         b.place.set_tooltip_text(Some(&format!("Lines {} to {last}", h.new_start)));
         let heading = clipped(s.diff.heading(i), LONGEST);

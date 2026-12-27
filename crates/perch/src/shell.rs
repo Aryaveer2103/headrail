@@ -477,6 +477,18 @@ impl Split {
         s
     }
 
+    /// The list above what it shows, and not beside it.
+    pub fn stack_up(&self) {
+        self.paned.set_orientation(gtk::Orientation::Vertical);
+        self.paned.set_resize_start_child(true);
+        self.side.set_size_request(-1, 160);
+        self.main.set_size_request(-1, 200);
+        self.side.remove_css_class("panel");
+        self.side.add_css_class("main");
+        // As it was drawn, until the user moves it.
+        self.paned.set_position(526);
+    }
+
     fn show(&self) {
         let narrow = self.narrow.get();
         self.side.set_visible(!narrow || !self.inside.get());

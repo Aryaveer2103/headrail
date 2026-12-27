@@ -1018,12 +1018,13 @@ def test_an_old_undo_goes_away():
         slow = d.dir / "slow"
         d.git("config", "--global", "core.hooksPath", str(slow), cwd=r)
         slow.mkdir()
-        (slow / "pre-commit").write_text("#!/bin/sh\nsleep 3\n")
+        (slow / "pre-commit").write_text(f"#!/bin/sh\nwhile [ ! -e '{slow}/go' ]; do sleep 0.1; done\n")
         (slow / "pre-commit").chmod(0o755)
         commit(d, "Slow")
         d.see("Committing")
         time.sleep(0.5)
         assert not d.all("Undo", "button", exact=True), "the old Undo is still there"
+        (slow / "go").touch()
         d.wait(lambda: d.all("Committed", exact=True), "the commit", 10)
         assert d.git("status", "--porcelain", cwd=r) == "", "the old Undo did something"
 
@@ -1050,6 +1051,14 @@ def test_history():
         d.see("Count money in whole cents, Sam Doe")
         d.see("money.ts")
         d.shot("history-search")
+        # Also by the name of a file, which no message has.
+        d.key("ctrl+a")
+        d.type("cart.test")
+        d.see("Test the cart, Sam Doe")
+        d.gone("Count money in whole cents, Sam Doe")
+        d.key("ctrl+a")
+        d.type("whole cents")
+        d.see("Count money in whole cents, Sam Doe")
         d.type(" zzz")
         d.see("Nothing found")
         for _ in range(16):
@@ -1062,7 +1071,10 @@ def test_history():
         d.see("Made a commit that takes it back")
         assert "Run it" not in (r / "README.md").read_text()
         d.see("Revert ")
-        d.see("not on the server yet")
+        # What is not pushed is a group of its own.
+        d.see("not pushed")
+        d.spot("Not pushed", exact=True)
+        d.spot("On origin", exact=True)
 
         # Copy a commit from another branch.
         d.do("history-branch")
@@ -1107,7 +1119,7 @@ def test_graph_of_all_branches():
         d.see("on the server origin/main")
         d.see("joins branches")
         d.click("Join gift", exact=True)
-        d.see("joins two branches")
+        d.see("joins branches")
         d.shot("graph")
         # By keyboard, down the list.
         d.key("down")
@@ -1141,6 +1153,33 @@ def test_graph_of_all_branches():
         d.key("ctrl+shift+l")
         d.gone("Work on fix 2, Sam Doe")
         d.see("Join search")
+
+
+def test_move_commits_from_history():
+    with Desk() as d:
+        r = demo.shop(d)
+        for n in ("alpha", "beta", "gamma"):
+            demo.write(r, f"{n}.txt", f"{n}\n")
+            d.git("add", "-A", cwd=r)
+            d.git("commit", "-qm", f"Add {n}", cwd=r)
+        d.start(r, wait="Everything is committed")
+        d.do("show-history")
+        # Nobody may change what is on the server.
+        d.click("Serve the cart", exact=True)
+        d.see("Added line")
+        d.gone("Move to branch")
+        d.click("Add beta", exact=True)
+        d.press("Move to branch", exact=True)
+        d.spot("How many commits")
+        # The chosen one and the one above it.
+        d.spot("Add gamma\\nAdd beta".replace("\\n", " "))
+        d.shot("move-to-branch")
+        d.click("Name of the new branch")
+        d.type("greek")
+        d.press("Move the commits")
+        log = lambda b: d.git("log", "--format=%s", f"origin/main..{b}", cwd=r).split("\n")[:-1]
+        d.wait(lambda: log("main") == ["Add alpha"], "the moved commits")
+        assert log("greek") == ["Add gamma", "Add beta", "Add alpha"]
 
 
 def test_clean_up_commits():
@@ -1180,7 +1219,7 @@ def test_clean_up_commits():
         undo()
         # Too high: the search field must not take it for text.
         x, y, w, h = d.spot("Add alpha", exact=True)
-        sx, sy, sw, sh = d.spot("Search messages, people, tags")
+        sx, sy, sw, sh = d.spot("Message, author, hash or file")
         d.x.drag(x + 20, y + h // 2, sx + sw // 2, sy + sh // 2, lambda: None)
         time.sleep(0.6)
         want("delta", "gamma", "beta", "alpha")
@@ -1197,9 +1236,9 @@ def test_clean_up_commits():
         assert head() == start
         # Drop one onto another.
         d.drag("Add delta", "Add alpha", at=0.5, shot="drag-onto")
-        d.see("Make one commit of two")
+        d.see("Squash two commits")
         d.shot("combine")
-        d.press("Combine", exact=True)
+        d.press("Squash", exact=True)
         want("gamma", "beta", "alpha")
         assert d.git("log", "-1", "--format=%B", "HEAD~2", cwd=r).split() == "Add alpha Add delta".split()
         undo()
@@ -1214,7 +1253,7 @@ def test_clean_up_commits():
         d.see("Commit moved")
         time.sleep(0.4)
         d.key("f2")
-        d.see("Change the message")
+        d.spot("Reword", exact=True, last=True)
         d.key("ctrl+a")
         d.type("Better words")
         d.shot("reword")
@@ -1225,16 +1264,16 @@ def test_clean_up_commits():
         d.see("Better words, Sam Doe")
         d.click("Better words", button=3)
         # Drawn text, as GTK before 4.24 gives a submenu no accessible name.
-        d.spot("Clean up", exact=True)
+        d.spot("Squash into the one below", last=True)
         d.shot("commit-menu")
         d.key("esc")
         d.do("combine")
-        d.see("Make one commit of two")
+        d.see("Squash two commits")
         d.key("esc")
         # Split by a file and one line.
         d.do("split")
         d.see("Split into two commits")
-        yes = lambda: d.find("Split", "button", exact=True).get_state_set().contains(d.Atspi.StateType.SENSITIVE)
+        yes = lambda: d.all("Split", "button", exact=True)[-1].get_state_set().contains(d.Atspi.StateType.SENSITIVE)
         assert not yes()
         # Away from the list, where its hint has the same text as the row.
         d.x.move(700, 500)
@@ -1249,7 +1288,7 @@ def test_clean_up_commits():
         d.type("The rest")
         d.wait(yes, "the button")
         d.shot("split-commit")
-        d.press("Split", exact=True)
+        d.answer("Split")
         d.see("One commit is two now")
         assert log() == ["Add delta", "The rest", "Better words", "Add beta", "Add alpha"], log()
         assert d.git("show", "--format=", "--name-only", "HEAD~2", cwd=r).split() == ["gamma.txt"]

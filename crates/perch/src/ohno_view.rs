@@ -217,7 +217,7 @@ fn when(p: &Point) -> String {
 }
 
 impl App {
-    pub async fn oh_no(self: Rc<Self>) {
+    pub async fn oh_no(self: Rc<Self>, moving: Option<usize>) {
         let Some(s) = self.session() else { return };
         if self.is_busy() {
             return self.toast("Wait until this is done, or cancel it first");
@@ -278,7 +278,7 @@ impl App {
                     if let (Some(app), Some(nav), Some(d), Some(s)) =
                         (app.upgrade(), nav.upgrade(), d.upgrade(), s.upgrade())
                     {
-                        app.explain(&nav, &d, &s, &look, &branches, &f);
+                        app.explain(&nav, &d, &s, &look, &branches, &f, 0);
                     }
                 });
                 g.add(&row);
@@ -287,6 +287,11 @@ impl App {
             list.append(&g);
         }
         nav.replace(&[page("What went wrong?", &scrolled(&list), None)]);
+        if let Some(n) = moving
+            && let Some(f) = look.findings.iter().find(|f| f.trouble == Trouble::WrongBranch)
+        {
+            self.explain(&nav, &d, &s, &look, &branches, f, n);
+        }
         // Enter opens the best guess. The page is in place a moment later.
         glib::idle_add_local_once(move || {
             if let Some(row) = first {
@@ -331,6 +336,7 @@ impl App {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn explain(
         self: &Rc<Self>,
         nav: &adw::NavigationView,
@@ -339,6 +345,7 @@ impl App {
         look: &Rc<Look>,
         branches: &Rc<Vec<Branch>>,
         f: &Finding,
+        moving: usize,
     ) {
         let body = ui::column(18);
         body.add_css_class("oh-no");
@@ -350,7 +357,7 @@ impl App {
         let p = Page { body, yes, problem: Problem::new(), make: Rc::default(), first: Rc::default() };
         p.part(if f.fit == Fit::No { "Perch does nothing here" } else { "What happened" }, &f.what);
         if f.fit != Fit::No {
-            self.fill(&p, s, look, branches, f.trouble);
+            self.fill(&p, s, look, branches, f.trouble, moving);
         }
         p.body.append(p.problem.root());
         p.body.append(&p.yes);
@@ -428,14 +435,22 @@ impl App {
     }
 
     /// The questions and the promise of one fix.
-    fn fill(self: &Rc<Self>, p: &Page, s: &Rc<Session>, look: &Rc<Look>, branches: &Rc<Vec<Branch>>, t: Trouble) {
+    fn fill(
+        self: &Rc<Self>,
+        p: &Page,
+        s: &Rc<Session>,
+        look: &Rc<Look>,
+        branches: &Rc<Vec<Branch>>,
+        t: Trouble,
+        moving: usize,
+    ) {
         const FILES: &str = "Your files, also those that are not committed yet.";
         let group = adw::PreferencesGroup::new();
         let l = look.clone();
         match t {
             Trouble::WrongBranch => {
                 // Without a server Perch cannot know which ones are new.
-                let row = how_many(&look.own, if look.sent.is_empty() { 1 } else { look.own.len() });
+                let row = how_many(&look.own, if moving > 0 { moving } else if look.sent.is_empty() { 1 } else { look.own.len() });
                 p.follow(&row, "value");
                 group.add(&row);
                 let free = branches.iter().filter(|b| !b.current && !b.elsewhere && !b.name.starts_with('-'));

@@ -45,6 +45,8 @@ pub struct Settings {
     pub sidebar: i32,
     pub theme: Theme,
     pub side_by_side: bool,
+    /// History shows all branches and not only the current one.
+    pub all_branches: bool,
     /// Blue and orange instead of green and red.
     pub other_colors: bool,
     pub editor: String,
@@ -70,6 +72,7 @@ impl Default for Settings {
             sidebar: crate::shell::SIDE,
             theme: Theme::System,
             side_by_side: false,
+            all_branches: false,
             other_colors: false,
             editor: String::new(),
             terminal: String::new(),

@@ -13,6 +13,9 @@ use std::collections::{HashMap, HashSet};
 /// How many colours there are before they repeat.
 pub const COLORS: u8 = 6;
 
+/// This many lanes stay open next to each other for the same commit.
+const STRAIGHT: usize = 6;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct End {
     pub lane: u16,
@@ -71,10 +74,15 @@ impl Lanes {
             self.open.iter().enumerate().filter_map(|(i, l)| l.as_ref().map(|l| end(i, l.color))).collect();
         let mut below: Vec<End> = Vec::new();
         for (n, p) in parents.iter().enumerate() {
-            // Two lines to the same place would say nothing more than one.
             // The first parent goes on in the same lane, so that a branch stays
-            // one straight line, unless a lane further left goes there too.
-            let upto = if n == 0 { at } else { self.open.len() };
+            // one straight line until the commit where it started. Far to the
+            // right there is no room for that, and it joins a lane that goes
+            // to the same commit.
+            let upto = match n {
+                0 if at < STRAIGHT => 0,
+                0 => at,
+                _ => self.open.len(),
+            };
             let there = (0..upto).find(|i| self.wants(*i, p));
             let to = there.unwrap_or_else(|| {
                 let i = if n == 0 { at } else { self.free(at + 1) };
@@ -257,13 +265,18 @@ mod tests {
     fn a_branch_and_its_merge() {
         // m joins b into c; both started at a.
         let rows = draw(&[("m", &["c", "b"]), ("c", &["a"]), ("b", &["a"]), ("a", &[])]);
-        assert_eq!(rows, ["* >0,1", "*| 0>0", "|* 1>0", "* 0>"]);
+        assert_eq!(rows, ["* >0,1", "*| 0>0", "|* 1>1", "* 0,1>"]);
     }
 
     #[test]
     fn branches_that_are_not_merged() {
         let rows = draw(&[("x", &["a"]), ("y", &["a"]), ("z", &["y"]), ("a", &[])]);
-        assert_eq!(rows[..2], ["* >0", "|* >0"]);
+        assert_eq!(rows, ["* >0", "|* >1", "||* >2", "* | 0,1>"]);
+        // Many of them at once do not each keep a lane.
+        let names: Vec<String> = (0..30).map(|i| i.to_string()).collect();
+        let many: Vec<(&str, &[&str])> =
+            names.iter().map(|n| (n.as_str(), &["a"][..])).chain([("a", &[][..])]).collect();
+        assert_eq!(draw(&many)[29..], ["|||||| * >0", "* 0,1,2,3,4,5>"].map(|s| s.replace("| *", "|*")));
         // An octopus, and two parents that are the same.
         assert_eq!(draw(&[("o", &["a", "b", "c"]), ("t", &["d", "d"])]), ["* >0,1,2", "|||* >3"]);
     }
