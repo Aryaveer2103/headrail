@@ -407,7 +407,7 @@ impl Repo {
             });
         }
         Ok(Fixed::new(
-            "You have the server\u{2019}s commits now. Push again to send yours.",
+            "You have the server\u{2019}s commits now. Push again to upload yours.",
             Undo::Went { branch, before, after },
         ))
     }
@@ -426,10 +426,7 @@ impl Repo {
                 messages: Vec::new(),
             });
         }
-        Ok(Fixed::new(
-            "A new commit takes it back. Push it to send it to the server.",
-            Undo::Went { branch, before, after },
-        ))
+        Ok(Fixed::new("A new commit takes it back. Push it to the server.", Undo::Went { branch, before, after }))
     }
 
     // --------------------------------------------------------- not for git
@@ -627,7 +624,7 @@ impl Repo {
             }
         }
         let undo = Undo::Moved { branch, before, after, index: was, files };
-        Ok(Fixed::new("Git stops tracking it from now on. Push to send that to the server.", undo))
+        Ok(Fixed::new("Git stops tracking it from now on. Push to tell the server.", undo))
     }
 
     // --------------------------------------------------------------- stuck

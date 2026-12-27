@@ -1182,7 +1182,7 @@ impl App {
 
     pub async fn tag_commit(self: Rc<Self>) {
         let (Some(c), Some(s)) = (self.picked(), self.session()) else { return };
-        let send = adw::SwitchRow::builder().title("Send it to the server too").active(true).build();
+        let send = adw::SwitchRow::builder().title("Push it to the server too").active(true).build();
         let remote = s.facts.borrow().remote.is_some();
         let group = dialogs::group(&[send.upcast_ref()]);
         let hint =

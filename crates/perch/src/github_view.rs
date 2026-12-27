@@ -109,7 +109,7 @@ impl App {
             return dialogs::tell(
                 &self,
                 "The server has no branches yet",
-                "Send your main branch first. Then make a new branch for the pull request.",
+                "Push your main branch first. Then make a new branch for the pull request.",
             )
             .await;
         }

@@ -396,7 +396,8 @@ impl Inner {
 
     fn reload(&self) {
         self.live.borrow_mut().retain(|w| w.strong_count() > 0);
-        let live: Vec<_> = self.live.borrow().iter().filter_map(Weak::upgrade).filter(|w| w.root.is_mapped()).collect();
+        // Also those that do not show yet, or while another view shows. GTK fills them only once.
+        let live: Vec<_> = self.live.borrow().iter().filter_map(Weak::upgrade).collect();
         for w in live {
             let p = w.path.borrow().clone();
             if let Some(r) = p.and_then(|p| self.row(&p)) {

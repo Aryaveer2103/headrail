@@ -127,7 +127,7 @@ impl App {
             with(|a, i| a.change(|s| s.theme = [Theme::System, Theme::Light, Theme::Dark][i.min(2)])),
         ));
         look.add(&switch(
-            "Side by side",
+            "Split diff",
             "Shows the old and the new version next to each other",
             s.side_by_side,
             flag(|s, on| s.side_by_side = on),

@@ -121,7 +121,11 @@ impl Changes {
         let over = gtk::Overlay::builder().child(&scroll).css_classes(["field", "area"]).build();
         over.add_overlay(&hint);
         message.buffer().connect_changed(move |b| hint.set_visible(b.char_count() == 0));
-        let amend = gtk::CheckButton::builder().label("Amend last commit").css_classes(["dim"]).build();
+        let amend = gtk::CheckButton::builder()
+            .label("Amend last commit")
+            .tooltip_text("Put these changes into the last commit instead of a new one")
+            .css_classes(["dim"])
+            .build();
         amend.set_hexpand(true);
         let commit = gtk::Button::builder().css_classes(["suggested-action"]).label("Commit").build();
         let last = ui::row(8);

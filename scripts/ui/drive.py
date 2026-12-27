@@ -254,7 +254,8 @@ class Desk:
     def spot(self, text, kind=None, last=False, exact=False):
         """Where a text is, as (x, y, w, h)."""
         def look():
-            v = [p for p in self.places() if (p[6] == text if exact else text.lower() in p[6].lower()) and (kind is None or kind in p[0]) and p[3] > 0]
+            # A new row has no height until it is laid out, and is not at its place yet.
+            v = [p for p in self.places() if (p[6] == text if exact else text.lower() in p[6].lower()) and (kind is None or kind in p[0]) and p[3] > 0 and p[4] > 0]
             return v and v[-1 if last else 0][1:5]
         return self.wait(look, f"{text!r} on the screen")
 

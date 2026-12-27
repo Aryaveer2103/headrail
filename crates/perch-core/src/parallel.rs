@@ -558,7 +558,7 @@ impl Repo {
             Error::new(
                 Kind::WouldOverwrite,
                 format!(
-                    "The same places are different in this folder: {}. Nothing was changed. Undo or put aside your own changes there and try again. Or commit the work in the workspace and merge its branch, where you can choose for each place.",
+                    "The same places are different in this folder: {}. Nothing was changed. Undo or stash your own changes there and try again. Or commit the work in the workspace and merge its branch, where you can choose for each place.",
                     names.join(", ")
                 ),
             )

@@ -84,7 +84,7 @@ impl Repo {
     }
 
     pub fn stash(&self, name: &str, cache: &IdCache, cancel: &Cancel) -> Result<Option<Point>> {
-        let point = self.recovery_if_changed("Before putting changes aside", cache, cancel)?;
+        let point = self.recovery_if_changed("Before stashing", cache, cancel)?;
         if point.is_some() {
             self.stash_changes(name)?;
         }
@@ -94,10 +94,10 @@ impl Repo {
     /// Puts only these files or lines aside. Everything else stays as it is.
     pub fn stash_some(&self, picks: &[Pick<'_>], name: &str, cache: &IdCache, cancel: &Cancel) -> Result<Point> {
         let Some(head) = self.head()? else {
-            return Err(Error::unsupported("Make a first commit before you put changes aside."));
+            return Err(Error::unsupported("Make a first commit before you stash."));
         };
         if self.operation().is_some() {
-            return Err(Error::unsupported("Finish or stop the merge before you put changes aside."));
+            return Err(Error::unsupported("Finish or stop the merge before you stash."));
         }
         for p in picks {
             let path = &p.file.path;
@@ -107,17 +107,17 @@ impl Repo {
             match p.file.change {
                 Change::Submodule => {
                     return Err(Error::unsupported(format!(
-                        "\u{201c}{path}\u{201d} is a submodule, and git cannot put those aside. Nothing was changed."
+                        "\u{201c}{path}\u{201d} is a submodule, and git cannot stash those. Nothing was changed."
                     )));
                 }
                 Change::Conflicted(_) => {
-                    return Err(Error::unsupported("Settle the conflicts before you put changes aside."));
+                    return Err(Error::unsupported("Settle the conflicts before you stash."));
                 }
                 Change::Modified => {}
                 _ if p.is_whole() => {}
                 _ => {
                     return Err(Error::unsupported(format!(
-                        "\u{201c}{path}\u{201d} can only be put aside as a whole. Choose all of its lines, or none."
+                        "\u{201c}{path}\u{201d} can only be stashed as a whole. Choose all of its lines, or none."
                     )));
                 }
             }
@@ -130,7 +130,7 @@ impl Repo {
         let (whole, part): (Vec<&Pick<'_>>, Vec<&Pick<'_>>) = picks.iter().partition(|p| p.is_whole());
         let whole: Vec<_> = whole.into_iter().map(|p| p.file.clone()).collect();
         self.expect_old_versions(&whole)?;
-        let (point, scan) = self.save_recovery("Before putting changes aside", &all, cache, cancel)?;
+        let (point, scan) = self.save_recovery("Before stashing", &all, cache, cancel)?;
 
         // The changes to known files, on top of the last commit.
         let head_tree = self.head_tree()?;
@@ -163,7 +163,7 @@ impl Repo {
 
         // From here on every change is in the stash and in the recovery point.
         let safe = |mut e: Error| {
-            e.message.push_str(" What you chose is safe: it is in the list of changes that were put aside.");
+            e.message.push_str(" What you chose is safe: it is in the list of stashes.");
             e
         };
         self.discard_scanned(&whole, &scan).map_err(safe)?;
@@ -289,7 +289,7 @@ impl Repo {
                 return Err(Error::new(
                     Kind::WouldOverwrite,
                     format!(
-                        "The same places were changed here since then: {}. Nothing was brought back. Commit your changes first, or put them aside too, and try again.",
+                        "The same places were changed here since then: {}. Nothing was applied. Commit or stash your changes first, and try again.",
                         names.join(", ")
                     ),
                 ));

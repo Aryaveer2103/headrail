@@ -733,7 +733,7 @@ impl Inner {
         let (one, two) = if asks {
             ("Keep only the version of the current side here", "Keep only the version that comes in here")
         } else {
-            ("Put these lines aside", "Put these lines back to the last commit")
+            ("Stash these lines", "Put these lines back to the last commit")
         };
         b.first.set_tooltip_text(Some(one));
         b.second.set_tooltip_text(Some(two));

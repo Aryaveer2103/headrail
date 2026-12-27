@@ -127,7 +127,7 @@ impl Repo {
         }
         let o = self.git().quiet(["symbolic-ref", "--quiet", "HEAD"]).output()?;
         if !o.ok() {
-            return Err(Error::unsupported("You are not on a branch, so there is no branch to clean up."));
+            return Err(Error::unsupported("You are not on a branch, so there is no branch to change."));
         }
         let branch = o.text();
         let head = self.head()?.ok_or_else(|| Error::new(Kind::Invalid, "There are no commits yet."))?;
@@ -430,7 +430,7 @@ impl Repo {
             return Err(changed_meanwhile());
         }
         crash_point();
-        self.move_branch(&branch, &after, &tip.id, "perch: clean up commits")?;
+        self.move_branch(&branch, &after, &tip.id, "perch: change commits")?;
         crash_point();
         Ok(Rewritten { branch, before: tip.id.clone(), after, commit, point })
     }
@@ -458,7 +458,7 @@ impl Repo {
             ));
         }
         self.not_sent_since(&r.before, &r.after)?;
-        self.move_branch(&r.branch, &r.before, &r.after, "perch: undo clean up")
+        self.move_branch(&r.branch, &r.before, &r.after, "perch: undo changed commits")
     }
 
     /// Going back from `after` to `before` must not leave the server with

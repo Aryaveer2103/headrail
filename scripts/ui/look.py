@@ -53,6 +53,8 @@ def changes(d, root):
         _, x, y, w, h, *_ = rows[-1]
         d.x.click((x + 90) * d.scale, (y + h // 2) * d.scale)
         time.sleep(0.2)
+    if d.size[0] < 860 * d.scale:
+        d.press("Back to the list (Esc)")
     d.click("Summary")
     d.type("Empty the cart after an order")
     d.x.move(620 * d.scale, 700 * d.scale)
@@ -247,6 +249,25 @@ def menus(d, root):
         d.key("esc")
         d.key("esc")
         time.sleep(0.4)
+
+
+def big(d, root):
+    """Every screen with 10,000 files and 50,000 commits. PERCH_BIG is a repo from bench.py."""
+    import os, shutil
+    r = d.dir / "home/code/big"
+    shutil.copytree(os.environ["PERCH_BIG"], r)
+    # Copied files have new inodes, and git would read each one again and again.
+    subprocess.run(["git", "status"], cwd=r, env=d.env, stdout=subprocess.DEVNULL)
+    d.start(r, wait="7 changed files")
+    d.do("checkpoint")
+    d.see("Nothing has changed since the checkpoint")
+    (r / "src/part07/file0007.rs").write_text("let changed = 1;\n")
+    d.see("0 of 1 reviewed")
+    for name, see in [("changes", "big.txt"), ("review", "file0007"), ("agents", ""), ("history", "Change number"), ("pulls", "not on GitHub"), ("stashes", "No stashes"), ("recover", "Everything else")]:
+        d.do("show-" + name)
+        see and d.see(see)
+        time.sleep(1.2)
+        d.shot(out / f"big-{name}.png")
 
 
 def desk(name):

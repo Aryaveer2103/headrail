@@ -932,8 +932,9 @@ impl App {
             r.page.replace(None);
             r.title.set_text("");
             r.note.set_text("");
-            r.scroll
-                .set_child(Some(&ui::text("Choose what happened. Nothing changes before you confirm it.", &["empty"])));
+            let l = ui::text("Choose what happened. Nothing changes before you confirm it.", &["dim", "recover"]);
+            l.set_valign(gtk::Align::Start);
+            r.scroll.set_child(Some(&l));
             return;
         };
         let p = Page::new(r);

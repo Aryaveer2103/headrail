@@ -1022,6 +1022,7 @@ def test_an_old_undo_goes_away():
         d.do("checkpoint")
         d.see("Nothing has changed since the checkpoint")
         demo.agent(r)
+        d.spot("0 of 4 reviewed")
         d.click("cart.test.ts")
         d.see("is gone. A missing test")
         d.click("Restore file")
@@ -1527,6 +1528,39 @@ def test_recover_files_and_branches():
         undone(d, r, before)
 
 
+def test_lists_stay_right_while_another_view_shows():
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.edit(r)
+        d.start(r, wait="3 changed files")
+        d.spot("+8 -0")
+        d.do("show-recover")
+        d.spot("Everything else")
+        with (r / "src/coupon.ts").open("a") as f:
+            f.write("// one\n// two\n")
+        time.sleep(1.5)
+        d.do("show-changes")
+        d.spot("+10 -0")
+
+
+def test_the_open_file_stays_open_when_others_arrive():
+    with Desk() as d:
+        r = demo.shop(d)
+        d.start(r, wait="No changes")
+        d.do("checkpoint")
+        d.see("Nothing has changed since the checkpoint")
+        demo.write(r, "m.txt", "middle\n")
+        d.spot("0 of 1 reviewed")
+        d.click("m.txt")
+        d.see("middle")
+        for i, n in enumerate(["a.txt", "z.txt", "b.txt"]):
+            demo.write(r, n, f"other {n}\n")
+            d.spot(f"0 of {i + 2} reviewed")
+        time.sleep(0.5)
+        d.see("middle")
+        assert not d.all("other a.txt"), "another file opened by itself"
+
+
 def test_recover_an_earlier_state():
     with Desk() as d:
         r = demo.shop(d)
@@ -1587,7 +1621,7 @@ def test_recover_with_a_server():
         d.spot("Their title", exact=True)
         d.shot("recover-push")
         d.press("Fetch and combine", exact=True)
-        d.see("Push again to send yours")
+        d.see("Push again to upload yours")
         assert (r / "README.md").read_text() == "# Their tea shop\n"
         d.press("Undo", exact=True)
         d.see("Everything is as it was before the fix")
