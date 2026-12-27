@@ -23,6 +23,11 @@ pub struct Commit {
 }
 
 impl Commit {
+    /// All of it, as it was written.
+    pub fn message(&self) -> String {
+        if self.body.is_empty() { self.subject.clone() } else { format!("{}\n\n{}", self.subject, self.body) }
+    }
+
     pub fn short(&self) -> &str {
         &self.id[..self.id.len().min(7)]
     }

@@ -520,8 +520,8 @@ def test_quit_with_something_open():
         d.start(a, wait="Current repo: one")
         d.again(b)
         windows(d, "one", "two")
-        d.do("show-recover", window=1)
-        d.see("What went wrong?")
+        d.do("about", window=1)
+        d.see("About")
         d.do("settings", window=2)
         d.see("Settings")
         time.sleep(0.5)
@@ -723,7 +723,7 @@ def test_very_narrow_window():
         for step in [s for _, s in demo.agent_steps(r)]:
             step()
         d.start(r, wait="cart.ts")
-        for view in ("show-review", "show-history", "show-changes"):
+        for view in ("show-review", "show-history", "show-recover", "show-changes"):
             d.do(view, pause=0.6)
             least = next(p[3:5] for p in d.places() if p[0] == "Smallest")
             assert least[0] <= 480 and least[1] <= 480, f"{view} needs {least}"
@@ -1170,13 +1170,14 @@ def test_move_commits_from_history():
         d.gone("Move to branch")
         d.click("Add beta", exact=True)
         d.press("Move to branch", exact=True)
-        d.spot("How many commits")
-        # The chosen one and the one above it.
-        d.spot("Add gamma\\nAdd beta".replace("\\n", " "))
+        d.spot("Commits to move, from the newest")
+        # The chosen one and the one above it. The cursor is in the field.
+        d.wait(lambda: d.find("Move 2 commits", "button", exact=True), "the button")
+        time.sleep(0.3)
         d.shot("move-to-branch")
-        d.click("Name of the new branch")
         d.type("greek")
-        d.press("Move the commits")
+        d.wait(lambda: ready(d, "Move 2 commits"), "the button")
+        d.press("Move 2 commits", exact=True)
         log = lambda b: d.git("log", "--format=%s", f"origin/main..{b}", cwd=r).split("\n")[:-1]
         d.wait(lambda: log("main") == ["Add alpha"], "the moved commits")
         assert log("greek") == ["Add gamma", "Add beta", "Add alpha"]
@@ -1299,18 +1300,25 @@ def test_clean_up_commits():
         assert (r / "public/style.css").read_text() == "/* not committed */\n"
 
 
-def oh_no(d, item, shot=None):
-    """Opens the window and goes to one problem."""
+def recover(d, item, button=None, shot=None):
+    """Opens the screen and goes to one problem."""
     d.do("show-recover")
-    d.see("What went wrong?")
-    d.see(item)
+    d.spot("Everything else")
+    d.spot(item, exact=True)
     if shot:
         d.shot(shot + "-list")
     d.click(item, exact=True)
-    d.wait(lambda: d.find("What Perch will do") or d.find("Perch does nothing here"), "the page")
+    if button:
+        d.wait(lambda: d.find(button, "button", exact=True), button)
     time.sleep(0.4)
     if shot:
         d.shot(shot)
+
+
+def ready(d, button):
+    """Whether a button can be pressed."""
+    b = d.find(button, "button", exact=True)
+    return bool(b) and b.get_state_set().contains(d.Atspi.StateType.SENSITIVE)
 
 
 def repo_state(d, r):
@@ -1327,7 +1335,7 @@ def undone(d, r, before):
     assert now == before, (now[:3], before[:3])
 
 
-def test_oh_no_with_commits():
+def test_recover_commits():
     with Desk() as d:
         r = demo.shop(d)
         for n in ("Add gift cards", "Add coupons"):
@@ -1341,32 +1349,64 @@ def test_oh_no_with_commits():
         subjects = lambda b: d.git("log", "--format=%s", b, cwd=r).split("\n")[:-1]
         # 1. The wrong branch, all by keyboard.
         d.key("ctrl+shift+h")
-        d.see("This fits what Perch sees here")
-        d.see("has 2 commits that you have not pushed")
-        d.shot("show-recover")
-        d.key("enter")
-        d.see("The commits move to the branch you choose")
-        yes = lambda t: d.find(t, "button", exact=True).get_state_set().contains(d.Atspi.StateType.SENSITIVE)
-        assert not yes("Move the commits")
+        d.see("Committed to the wrong branch, main has 2 commits that aren\u2019t pushed")
+        d.see("Forgot a file in the last commit, 2 files changed and not committed")
         time.sleep(0.4)
+        d.shot("recover")
+        d.key("enter")
+        time.sleep(0.3)
+        assert not ready(d, "Move 2 commits")
         d.type("Gift ideas")
-        d.wait(lambda: yes("Move the commits"), "the button")
-        d.shot("oh-no-branch")
-        d.press("Move the commits", exact=True)
+        d.wait(lambda: ready(d, "Move 2 commits"), "the button")
+        # What will happen, and how to do it by hand.
+        d.spot("git switch -c Gift-ideas")
+        assert len([p for p in d.places() if p[6] == "Gift-ideas"]) == 1, "the new branch in the picture"
+        d.shot("recover-branch")
+        d.key("enter")
         d.see("2 commits moved to")
         assert subjects("main")[0] == "Explain how to run it" and subjects("Gift-ideas")[0] == "Add coupons"
         assert (r / "forgotten.txt").exists()
         undone(d, r, before)
-        # 2. A forgotten file and another message.
-        oh_no(d, "I forgot a file, or wrote the wrong message", "oh-no-last")
-        d.click("forgotten.txt", exact=True, last=True)
-        d.press("Change the commit", exact=True)
+        # What was typed is still there after the repo changed elsewhere.
+        recover(d, "Committed to the wrong branch", "Move 2 commits")
+        d.type("typed")
+        demo.write(r, "one more.txt", "x\n")
+        d.spot("3 files changed and not committed")
+        d.spot("git switch -c typed")
+        d.type("-on")
+        d.spot("git switch -c typed-on")
+        # And onto a branch that exists.
+        d.click("Choose an existing one")
+        d.spot("Move commits to another branch")
+        d.spot("git switch fix-rounding")
+        (r / "one more.txt").unlink()
+        d.spot("2 files changed and not committed")
+        d.press("Move 2 commits", exact=True)
+        d.see("2 commits moved to")
+        assert subjects("fix-rounding")[0] == "Add coupons" and subjects("main")[0] == "Explain how to run it"
+        undone(d, r, before)
+        # 2. A forgotten file.
+        recover(d, "Forgot a file in the last commit", "Add files", "recover-file")
+        assert not ready(d, "Add files")
+        d.click("forgotten.txt", exact=True)
+        d.spot("git add -- forgotten.txt")
+        d.press("Add 1 file", exact=True)
         d.see("The last commit was changed")
         assert "forgotten.txt" in d.git("show", "--name-only", "--format=", cwd=r)
         undone(d, r, before)
+        # And another message.
+        recover(d, "Wrong message in the last commit", "Reword", "recover-message")
+        assert not ready(d, "Reword")
+        d.key("ctrl+a")
+        d.type("Better words")
+        d.spot("git commit --amend -m 'Better words' --only")
+        d.press("Reword", exact=True)
+        d.see("The last commit was changed")
+        assert subjects("main")[0] == "Better words"
+        undone(d, r, before)
         # 3. Back as changes. The message is offered again.
-        oh_no(d, "I want my last commits back as changes")
-        d.press("Take them back", exact=True)
+        recover(d, "Committed too early", "Take back 1 commit")
+        d.press("Take back 1 commit", exact=True)
         d.see("1 commit taken back")
         d.see("Changes, 3 files")
         assert subjects("main")[0] == "Add gift cards"
@@ -1374,28 +1414,38 @@ def test_oh_no_with_commits():
         # The message with its button is gone, but the way back is still there.
         d.press("Close this message")
         d.do("show-recover")
-        d.see("Your last fix")
-        undone(d, r, before)
+        d.spot("Last fix")
+        d.press("Undo the last fix")
+        d.see("Everything is as it was before the fix")
+        assert repo_state(d, r) == before
+        d.gone("Undo the last fix")
+        d.do("show-changes")
         assert d.text_of("Commit message, summary") == ""
         # 4. Pushed: a new commit, never a change.
-        oh_no(d, "I pushed a bad commit", "oh-no-pushed")
-        d.click("Serve the cart", exact=True, last=True)
+        recover(d, "Pushed something by mistake", "Revert", "recover-pushed")
+        d.click("Serve the cart", exact=True)
         # That one would touch a file with changes that are not committed.
-        d.press("Make the commit", exact=True)
-        d.see("Nothing was changed")
+        d.press("Revert", exact=True)
+        d.spot("Nothing was changed")
         assert repo_state(d, r) == before
-        d.click("Test the cart", exact=True, last=True)
-        d.press("Make the commit", exact=True)
+        # The reason stays when the screen looks at the repo again.
+        demo.write(r, "one more.txt", "x\n")
+        d.spot("3 files changed and not committed")
+        d.spot("Nothing was changed")
+        (r / "one more.txt").unlink()
+        d.spot("2 files changed and not committed")
+        d.click("Test the cart", exact=True)
+        d.press("Revert", exact=True)
         d.see("A new commit takes it back")
         assert subjects("main")[0].startswith("Revert ") and not (r / "tests/cart.test.ts").exists()
         undone(d, r, before)
         # What does not fit says so and has no button.
-        oh_no(d, "I am stuck in a merge or rebase")
-        d.see("No merge or rebase is open here")
+        recover(d, "Stuck in a merge or rebase")
+        d.spot("No merge or rebase is open here")
         assert not d.find("Stop the merge")
 
 
-def test_oh_no_with_files_and_branches():
+def test_recover_files_and_branches():
     with Desk() as d:
         r = demo.shop(d)
         demo.write(r, "src/money.ts", "hours of work\n")
@@ -1405,19 +1455,25 @@ def test_oh_no_with_files_and_branches():
         d.see("No changes")
         d.press("Close this message")
         before = repo_state(d, r)
-        oh_no(d, "I deleted or discarded work", "oh-no-lost")
-        d.see("src/money.ts")
-        d.press("Bring it back", exact=True)
+        recover(d, "Lost changes", "Bring back 1 file", "recover-lost")
+        d.spot("src/money.ts", exact=True)
+        d.press("Bring back 1 file", exact=True)
         d.see("1 file is back")
         assert (r / "src/money.ts").read_text() == "hours of work\n"
         undone(d, r, before)
+        # The undo saved a state too, which is the same as now. The first
+        # choice is the newest one that has something to bring back.
+        d.do("show-changes")
+        recover(d, "Lost changes", "Bring back 1 file")
+        d.spot("src/money.ts", exact=True)
         # A file that something else deleted.
         (r / "src/cart.ts").unlink()
         d.see("Changes, 1 file")
         before = repo_state(d, r)
-        oh_no(d, "I deleted or discarded work")
-        d.see("Files that are missing in the folder")
-        d.press("Bring it back", exact=True)
+        recover(d, "Lost changes", "Bring back 1 file")
+        d.spot("Files that are missing in the folder")
+        d.spot("git restore --source=HEAD --staged --worktree -- src/cart.ts")
+        d.press("Bring back 1 file", exact=True)
         d.see("The file is back")
         assert (r / "src/cart.ts").exists()
         undone(d, r, before)
@@ -1426,9 +1482,10 @@ def test_oh_no_with_files_and_branches():
         d.git("commit", "-q", "--allow-empty", "-m", "Night work", cwd=r)
         d.git("reset", "-q", "--hard", "HEAD~1", cwd=r)
         before = repo_state(d, r)
-        oh_no(d, "I deleted or discarded work", "oh-no-commit")
-        d.click("Night work", last=True)
-        d.see("Name of the branch for the commit")
+        recover(d, "Lost changes")
+        d.click("Night work")
+        d.spot("New branch for the commit")
+        d.shot("recover-commit")
         d.press("Bring it back", exact=True)
         d.see("on the new branch")
         assert d.git("log", "-1", "--format=%s", "found-again", cwd=r) == "Night work\n"
@@ -1439,8 +1496,8 @@ def test_oh_no_with_files_and_branches():
         d.git("switch", "-q", "main", cwd=r)
         d.git("branch", "-D", "feature/night", cwd=r)
         before = repo_state(d, r)
-        oh_no(d, "I deleted a branch")
-        d.see("Newest commit: More night work")
+        recover(d, "Deleted a branch", "Bring it back", "recover-deleted")
+        d.spot("newest commit: More night work")
         d.click("feature/night", exact=True)
         d.press("Bring it back", exact=True)
         d.see("is back")
@@ -1449,14 +1506,54 @@ def test_oh_no_with_files_and_branches():
         # On no branch.
         d.git("checkout", "-q", "HEAD~1", cwd=r)
         before = repo_state(d, r)
-        oh_no(d, "I am not on any branch")
-        d.press("Go to the branch", exact=True)
+        recover(d, "Not on any branch", "Switch", "recover-no-branch")
+        d.spot("git switch main")
+        d.press("Switch", exact=True)
         d.see("You are on the branch")
         assert d.git("branch", "--show-current", cwd=r) == "main\n"
         undone(d, r, before)
 
 
-def test_oh_no_with_a_server():
+def test_recover_an_earlier_state():
+    with Desk() as d:
+        r = demo.shop(d)
+        d.start(r, wait="No changes")
+        recover(d, "Go back to an earlier state")
+        d.spot("Nothing is saved here yet")
+        d.do("checkpoint")
+        d.see("Nothing has changed since the checkpoint")
+        demo.edit(r)
+        d.see("Changes, 3 files")
+        before = repo_state(d, r)
+        recover(d, "Go back to an earlier state", "Restore all files", "recover-state")
+        d.spot("Changes 3 files: ")
+        d.press("Restore all files", exact=True)
+        d.see("Restored 3 files")
+        assert d.git("status", "--porcelain", cwd=r) == ""
+        d.press("Undo", exact=True)
+        d.wait(lambda: repo_state(d, r) == before, "the files as they were")
+
+
+def test_recover_does_only_what_it_showed():
+    """Somebody commits in a terminal between the look and the click."""
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.write(r, "one.txt", "1\n")
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "One", cwd=r)
+        d.start(r, wait="No changes")
+        recover(d, "Committed to the wrong branch", "Move 1 commit")
+        d.type("other")
+        d.wait(lambda: ready(d, "Move 1 commit"), "the button")
+        button = d.find("Move 1 commit", "button", exact=True)
+        subprocess.run("echo 2 >two.txt; git add -A; git commit -qm Two", shell=True, cwd=r, env=d.env, check=True)
+        button.do_action(0)
+        d.wait(lambda: d.all("The repo changed in the meantime", None) or d.find("Move 2 commits", "button", exact=True) or [p for p in d.places() if "changed in the meantime" in p[6]], "a no")
+        assert d.git("log", "-1", "--format=%s", "main", cwd=r) == "Two\n"
+        assert d.git("branch", "--list", "other", cwd=r) == ""
+
+
+def test_recover_with_a_server():
     with Desk() as d:
         r = demo.shop(d)
         other = d.dir / "home/else"
@@ -1471,8 +1568,12 @@ def test_oh_no_with_a_server():
         d.do("push")
         d.see("The server has commits that you do not have")
         d.press("Cancel")
-        oh_no(d, "My push was rejected", "oh-no-push")
-        d.press("Get them and combine", exact=True)
+        recover(d, "Push was rejected", "Fetch and combine")
+        d.do("fetch")
+        d.spot("git merge -m 'Merge origin/main into main' origin/main")
+        d.spot("Their title", exact=True)
+        d.shot("recover-push")
+        d.press("Fetch and combine", exact=True)
         d.see("Push again to send yours")
         assert (r / "README.md").read_text() == "# Their tea shop\n"
         d.press("Undo", exact=True)
@@ -1482,13 +1583,14 @@ def test_oh_no_with_a_server():
         demo.write(r, "README.md", "# My tea shop\n")
         d.git("commit", "-qam", "My title", cwd=r)
         clean = (r / "README.md").read_text()
-        oh_no(d, "My push was rejected")
-        d.press("Get them and combine", exact=True)
+        recover(d, "Push was rejected", "Fetch and combine")
+        d.press("Fetch and combine", exact=True)
         # Not "what to keep": the page before says that too, while the fix still runs.
         d.see("The server\u2019s commits and yours change the same lines")
         before = repo_state(d, r)
-        oh_no(d, "I am stuck in a merge or rebase", "oh-no-stuck")
-        d.see("1 file still has conflicts")
+        recover(d, "Stuck in a merge or rebase", "Stop the merge", "recover-stuck")
+        d.spot("1 file still has conflicts")
+        d.spot("git merge --abort")
         d.press("Stop the merge", exact=True)
         d.see("The merge was stopped")
         assert (r / "README.md").read_text() == clean and not (r / ".git/MERGE_HEAD").exists()
@@ -1496,7 +1598,7 @@ def test_oh_no_with_a_server():
         assert (r / ".git/MERGE_HEAD").exists()
 
 
-def test_oh_no_with_passwords():
+def test_recover_passwords():
     with Desk() as d:
         r = demo.shop(d)
         demo.write(r, ".env", "PAYMENT_KEY=1\n")
@@ -1505,8 +1607,8 @@ def test_oh_no_with_passwords():
         d.git("commit", "-qm", "Add tax", cwd=r)
         d.start(r, wait="Everything is committed")
         before = repo_state(d, r)
-        oh_no(d, "I committed a password or a file that is too big", "oh-no-password")
-        d.see("a file that usually holds secrets")
+        recover(d, "Password or big file in a commit", "Take them out", "recover-password")
+        d.spot("a file that usually holds secrets")
         d.press("Take them out", exact=True)
         d.see("out of your commits")
         assert ".env" not in d.git("ls-files", cwd=r) and (r / ".env").read_text() == "PAYMENT_KEY=1\n"
@@ -1514,10 +1616,10 @@ def test_oh_no_with_passwords():
         undone(d, r, before)
         d.git("push", "-q", cwd=r)
         before = repo_state(d, r)
-        oh_no(d, "I pushed a password", "oh-no-pushed-password")
-        d.see("First: change it at the service")
-        d.see("Deleting it from git is not enough")
-        d.press("I changed it. Stop tracking the file", exact=True)
+        recover(d, "Pushed a password or key", "I changed it, stop tracking", "recover-pushed-password")
+        d.spot("switch the old one off there")
+        d.spot("Deleting it from git is not enough")
+        d.press("I changed it, stop tracking", exact=True)
         d.see("Git stops tracking it")
         assert ".env" not in d.git("ls-files", cwd=r) and (r / ".env").exists()
         undone(d, r, before)

@@ -98,3 +98,10 @@ Newest last. Each entry: what, and why.
 - History: a search looks at messages first and then at file names, which takes git longer. What it finds joins the list.
 - History: "Undo" is the git revert of the drawing. Its name for screen readers is "Undo this commit", as messages have an Undo too.
 - History: "Show another branch" next to the two switches is not in the drawing. It worked before.
+- Recover: the old list had fewer entries. "Forgot a file" and "Wrong message" are apart now, as drawn, and "Go back to an earlier state" is new in the list. That makes 13.
+- Recover: "Pushed something by mistake" never counts as found, because every pushed commit would look like it. A deleted branch counts only if no other branch or tag has its newest commit. Deleting a merged branch is normal.
+- Recover: no git commands are shown for taking files out of commits, for stopping to track a file and for bringing back what Perch saved. There is no short plain equivalent that gives the same result.
+- Recover: after moving commits the new branch is the marked one, because that is where the user is then. The drawing marks main.
+- Recover: the number field has buttons for less and more, and an existing branch can be chosen. The old window could do both.
+- Recover: a fix does nothing if the branch or its newest commit changed since the page was drawn. Otherwise it would do something other than what it shows.
+- Recover: the last fix stays at the top of the list with its Undo until the next fix or until the repo is closed.

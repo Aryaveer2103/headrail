@@ -128,12 +128,17 @@ impl Repo {
         if ahead == "0" {
             return self.merge_ref(&t.local_copy, &short, &["--ff-only"], cache, cancel, on_line);
         }
-        let get = |k: &str| self.git().quiet(["config", "--get", k]).output().ok().filter(|o| o.ok()).map(|o| o.text());
-        let rebase = get(&format!("branch.{branch}.rebase")).or_else(|| get("pull.rebase"));
-        if !matches!(rebase.as_deref(), None | Some("false" | "no" | "off" | "0")) {
+        if self.pull_rebases(&branch) {
             return self.rebase_onto(&t.local_copy, cache, cancel, on_line);
         }
         self.merge_ref(&t.local_copy, &short, &[], cache, cancel, on_line)
+    }
+
+    /// What git is set to do when both sides have new commits.
+    pub(crate) fn pull_rebases(&self, branch: &str) -> bool {
+        let get = |k: &str| self.git().quiet(["config", "--get", k]).output().ok().filter(|o| o.ok()).map(|o| o.text());
+        let rebase = get(&format!("branch.{branch}.rebase")).or_else(|| get("pull.rebase"));
+        !matches!(rebase.as_deref(), None | Some("false" | "no" | "off" | "0"))
     }
 
     fn rebase_onto(

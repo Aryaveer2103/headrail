@@ -1,4 +1,4 @@
-//! For every item of "Oh no": make the exact mess, fix it, undo the fix.
+//! For every item of Recover: make the exact mess, fix it, undo the fix.
 
 use crate::common::TestRepo;
 use perch_core::branch::{Branch, Merged};
@@ -71,6 +71,10 @@ fn what(l: &Look, t: Trouble) -> &str {
     &l.findings.iter().find(|f| f.trouble == t).unwrap().what
 }
 
+fn short(l: &Look, t: Trouble) -> &str {
+    &l.findings.iter().find(|f| f.trouble == t).unwrap().short
+}
+
 fn undo(t: &TestRepo, f: &Fixed) -> Result<()> {
     t.repo().undo_fix(f.undo.as_ref().unwrap(), &t.cache, &Cancel::new())
 }
@@ -95,8 +99,7 @@ fn nothing_is_wrong_and_perch_says_so() {
     let t = repo();
     let l = look(&t);
     let likely: Vec<_> = l.findings.iter().filter(|f| f.fit == Fit::Likely).map(|f| f.trouble).collect();
-    // The commit was pushed a moment ago, so only that could be regretted.
-    assert_eq!(likely, [Trouble::SentMistake]);
+    assert_eq!(likely, []);
     assert_eq!(l.findings.len(), Trouble::ALL.len());
     // A repo without any commit is no problem either.
     let l = look(&TestRepo::empty());
@@ -111,6 +114,7 @@ fn wrong_branch_to_a_new_one() {
     let (before, files) = (state(&t), t.everything());
     let l = look(&t);
     assert_eq!((fit(&l, Trouble::WrongBranch), l.own.len()), (Fit::Likely, 2));
+    assert_eq!(short(&l, Trouble::WrongBranch), "main has 2 commits that aren\u{2019}t pushed");
     let f = t.repo().move_commits(2, &Target::New("feature/x"), &t.cache, &Cancel::new()).unwrap();
     assert_eq!(log(&t, "main"), ["second", "first"]);
     assert_eq!(log(&t, "HEAD"), ["mine 2", "mine 1", "second", "first"]);
@@ -200,7 +204,9 @@ fn forgotten_file_and_wrong_message() {
     work(&t);
     dirty(&t);
     let before = state(&t);
-    assert_eq!(fit(&look(&t), Trouble::LastCommit), Fit::Likely);
+    let l = look(&t);
+    assert_eq!((fit(&l, Trouble::ForgotFile), fit(&l, Trouble::WrongMessage)), (Fit::Likely, Fit::Possible));
+    assert_eq!(short(&l, Trouble::ForgotFile), "2 files changed and not committed");
     let file = t.file("new file.txt");
     let pick = [Pick { file: &file, lines: None }];
     let f = t.repo().change_last(&pick, "Right words", &t.cache, &Cancel::new(), &mut |_| {}).unwrap();
@@ -214,7 +220,8 @@ fn forgotten_file_and_wrong_message() {
     // Never one that others have.
     t.git(&["push", "-q"]);
     let l = look(&t);
-    assert_eq!((fit(&l, Trouble::LastCommit), l.can_amend), (Fit::No, false));
+    assert_eq!((fit(&l, Trouble::ForgotFile), l.can_amend), (Fit::No, false));
+    assert_eq!(fit(&l, Trouble::WrongMessage), Fit::No);
     let e = t.repo().change_last(&[], "x", &t.cache, &Cancel::new(), &mut |_| {}).unwrap_err();
     assert_eq!(e.kind, Kind::Unsupported);
 }
@@ -288,6 +295,28 @@ fn commits_lost_in_a_terminal_come_back() {
     assert_eq!(log(&t, "found"), ["mine 2", "mine 1", "second", "first"]);
     undo(&t, &f).unwrap();
     assert_eq!(state(&t), before);
+}
+
+#[test]
+fn a_merged_branch_that_was_deleted_is_no_trouble() {
+    let t = repo();
+    t.git(&["switch", "-q", "-c", "done"]);
+    t.commit_all("done");
+    t.git(&["switch", "-q", "main"]);
+    t.git(&["merge", "-q", "--no-ff", "-m", "Merge done", "done"]);
+    t.git(&["branch", "-d", "done"]);
+    let l = look(&t);
+    // It can still be brought back, but nobody is told that something is wrong.
+    assert_eq!(fit(&l, Trouble::DeletedBranch), Fit::Possible);
+    assert_eq!(l.gone[0].name, "done");
+    // One that is really lost comes first.
+    t.git(&["switch", "-q", "-c", "lost"]);
+    t.commit_all("lost");
+    t.git(&["switch", "-q", "main"]);
+    t.git(&["branch", "-D", "lost"]);
+    let l = look(&t);
+    assert_eq!(fit(&l, Trouble::DeletedBranch), Fit::Likely);
+    assert_eq!(l.gone[0].name, "lost");
 }
 
 #[test]
@@ -631,7 +660,7 @@ fn bad_commit_on_the_server() {
     t.write("new file.txt", "new\n");
     let before = state(&t);
     let l = look(&t);
-    assert_eq!(fit(&l, Trouble::SentMistake), Fit::Likely);
+    assert_eq!(fit(&l, Trouble::SentMistake), Fit::Possible);
     let f = t.repo().revert_sent(&l.sent[1], &t.cache, &Cancel::new(), &mut |_| {}).unwrap();
     assert!(t.read("a.txt").starts_with("1\n"));
     t.git(&["merge-base", "--is-ancestor", "origin/main", "main"]);
@@ -709,4 +738,260 @@ fn a_crash_halfway_loses_nothing() {
         }
         assert!(finished, "{fix} never got to its end");
     }
+}
+
+/// What somebody gets who types the commands that Perch shows: the same files,
+/// branches, messages and authors. Only times and ids can differ.
+fn result(t: &TestRepo, dir: &str) -> Vec<String> {
+    let git = |args: &[&str]| t.git(&[&["-C", dir][..], args].concat());
+    let mut v = vec![
+        std::fs::read_to_string(t.path(dir).join(".git/HEAD")).unwrap(),
+        git(&["status", "--porcelain"]),
+        git(&["ls-files", "-s"]),
+    ];
+    for b in git(&["for-each-ref", "--format=%(refname)", "refs/heads"]).lines() {
+        v.push(format!(
+            "{b}\n{}",
+            git(&["log", "--format=%T %an %p|%B", b, "--"])
+                .lines()
+                .map(|l| {
+                    // How many parents, not which: those are ids.
+                    l.split_once('|').map_or_else(
+                        || l.to_owned(),
+                        |(a, m)| {
+                            format!(
+                                "{} {m}",
+                                a.split(' ').enumerate().map(|(i, x)| if i == 0 { x } else { "." }).collect::<String>()
+                            )
+                        },
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
+    let list = std::process::Command::new("sh")
+        .args(["-c", "find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 md5sum"])
+        .current_dir(t.path(dir))
+        .output()
+        .unwrap();
+    v.push(String::from_utf8(list.stdout).unwrap());
+    v
+}
+
+#[test]
+fn the_commands_that_are_shown_do_the_same() {
+    use perch_core::plan::Plan;
+    type Mess = fn(&TestRepo);
+    type Do = fn(&TestRepo, &Look) -> (Plan, Result<Fixed>);
+    let mine: Mess = |t| {
+        t.git(&["switch", "-q", "other"]);
+        t.write("o.txt", "o\n");
+        t.commit_all("theirs");
+        t.git(&["switch", "-q", "main"]);
+        work(t);
+        t.write("e.txt", "e\n");
+        t.commit_all("mine 3\n\nWith more words.");
+    };
+    let c = Cancel::new;
+    let _ = c;
+    let all: &[(&str, Mess, bool, Do)] = &[
+        ("move new", mine, true, |t, l| {
+            (
+                l.plan_move(2, "it-s/new", None),
+                t.repo().move_commits(2, &Target::New("it-s/new"), &t.cache, &Cancel::new()),
+            )
+        }),
+        ("move one", mine, false, |t, l| {
+            let b = branch(t, "other");
+            (
+                l.plan_move(1, "other", Some(&b)),
+                t.repo().move_commits(1, &Target::Existing(&b), &t.cache, &Cancel::new()),
+            )
+        }),
+        ("move three", mine, false, |t, l| {
+            let b = branch(t, "other");
+            (
+                l.plan_move(3, "other", Some(&b)),
+                t.repo().move_commits(3, &Target::Existing(&b), &t.cache, &Cancel::new()),
+            )
+        }),
+        ("message", mine, true, |t, l| {
+            let m = "It's $HOME \"now\"\n\nTwo\nlines `here`.";
+            (l.plan_amend(&[], m), t.repo().change_last(&[], m, &t.cache, &Cancel::new(), &mut |_| {}))
+        }),
+        ("files", mine, true, |t, l| {
+            t.write("sub dir/it's.txt", "x\n");
+            let files = [t.file("sub dir/it's.txt"), t.file("b.txt")];
+            let picks: Vec<Pick<'_>> = files.iter().map(|file| Pick { file, lines: None }).collect();
+            let m = l.last.as_ref().unwrap().message();
+            let plan = l.plan_amend(&[&files[0].path, &files[1].path], &m);
+            (plan, t.repo().change_last(&picks, &m, &t.cache, &Cancel::new(), &mut |_| {}))
+        }),
+        ("back", mine, true, |t, l| (l.plan_take_back(2), t.repo().take_back(2, &t.cache, &Cancel::new()))),
+        (
+            "missing",
+            |t| {
+                std::fs::remove_file(t.path("a.txt")).unwrap();
+                t.git(&["rm", "-q", "c.txt"]);
+            },
+            false,
+            |t, l| (l.plan_files(), t.repo().bring_back_files(&l.deleted, &t.cache, &Cancel::new())),
+        ),
+        (
+            "lost",
+            |t| {
+                work(t);
+                t.git(&["reset", "-q", "--hard", "HEAD~2"]);
+            },
+            true,
+            |t, l| (l.plan_branch(&l.lost[0], "found"), t.repo().bring_back_commit(&l.lost[0].id, "found")),
+        ),
+        (
+            "gone",
+            |t| {
+                t.git(&["branch", "-q", "old", "HEAD~1"]);
+                t.repo().delete_branch(&branch(t, "old")).unwrap();
+            },
+            true,
+            |t, l| (l.plan_gone(&l.gone[0]), t.repo().bring_back_gone(&l.gone[0])),
+        ),
+        (
+            "combine",
+            |t| {
+                work(t);
+                somebody_pushes(t, "z.txt", "z\n");
+                t.git(&["fetch", "-q"]);
+            },
+            false,
+            |t, l| (l.plan_combine(), t.repo().combine_with_server(&t.cache, &Cancel::new(), &mut |_| {})),
+        ),
+        (
+            "combine by rebase",
+            |t| {
+                work(t);
+                t.git(&["config", "pull.rebase", "true"]);
+                somebody_pushes(t, "z.txt", "z\n");
+                t.git(&["fetch", "-q"]);
+            },
+            false,
+            |t, l| (l.plan_combine(), t.repo().combine_with_server(&t.cache, &Cancel::new(), &mut |_| {})),
+        ),
+        (
+            "stuck",
+            |t| {
+                t.git(&["switch", "-q", "other"]);
+                t.write("a.txt", "theirs\n");
+                t.commit_all("theirs");
+                t.git(&["switch", "-q", "main"]);
+                t.write("a.txt", "ours\n");
+                t.commit_all("ours");
+                assert!(!t.try_git(&["merge", "-q", "other"]).0);
+            },
+            false,
+            |t, l| (l.plan_stuck(), t.repo().get_unstuck(&t.cache, &Cancel::new())),
+        ),
+        (
+            "loose",
+            |t| {
+                t.git(&["switch", "-q", "--detach"]);
+                work(t);
+            },
+            true,
+            |t, l| {
+                (
+                    l.plan_attach("kept", None),
+                    t.repo().leave_detached(&Target::New("kept"), &t.cache, &Cancel::new(), &mut |_| {}),
+                )
+            },
+        ),
+        (
+            "no branch",
+            |t| drop(t.git(&["switch", "-q", "--detach", "HEAD~1"])),
+            false,
+            |t, l| {
+                let b = branch(t, "main");
+                (
+                    l.plan_attach("main", Some(&b)),
+                    t.repo().leave_detached(&Target::Existing(&b), &t.cache, &Cancel::new(), &mut |_| {}),
+                )
+            },
+        ),
+        (
+            "revert",
+            |t| {
+                work(t);
+                t.git(&["push", "-q"]);
+            },
+            false,
+            |t, l| (l.plan_revert(&l.sent[1]), t.repo().revert_sent(&l.sent[1], &t.cache, &Cancel::new(), &mut |_| {})),
+        ),
+    ];
+    for (name, mess, also_dirty, go) in all {
+        let t = repo();
+        mess(&t);
+        if *also_dirty {
+            dirty(&t);
+        }
+        let l = look(&t);
+        // The files that a case adds have to be in both.
+        if *name == "files" {
+            t.write("sub dir/it's.txt", "x\n");
+        }
+        assert!(
+            std::process::Command::new("cp")
+                .args(["-a", ".", "../typed"])
+                .current_dir(&t.root)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let (plan, fixed) = go(&t, &l);
+        fixed.unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert!(!plan.commands.is_empty(), "{name}");
+        for c in &plan.commands {
+            let o = std::process::Command::new("sh").args(["-c", c]).current_dir(t.path("../typed")).output().unwrap();
+            assert!(o.status.success(), "{name}: {c}: {}", String::from_utf8_lossy(&o.stderr));
+        }
+        assert_eq!(result(&t, "../typed"), result(&t, "."), "{name}: {:?}", plan.commands);
+        // The picture ends with what is really there. Only times change ids.
+        if let Some(top) = plan.after.iter().find(|x| x.names.iter().any(|n| n.1)) {
+            let head = t.git(&["log", "-1", "--format=%h %s"]);
+            assert!(head.ends_with(&top.text) && head.starts_with(&top.id), "{name}: {top:?} is not {head}");
+            let on = t.git(&["branch", "--show-current"]);
+            assert!(top.names.contains(&(on.clone(), true)), "{name}: {top:?} is not {on}");
+        }
+    }
+}
+
+#[test]
+fn a_plan_shows_the_commits_now_and_after() {
+    let t = repo();
+    work(&t);
+    let l = look(&t);
+    let say = |v: &[perch_core::plan::Line]| -> Vec<String> {
+        let one = |x: &perch_core::plan::Line| {
+            let names: Vec<String> =
+                x.names.iter().map(|n| if n.1 { format!("[{}]", n.0) } else { n.0.clone() }).collect();
+            format!(
+                "{}{} {} {}",
+                if x.aside { "  " } else { "" },
+                if x.id.is_empty() { "new" } else { "*" },
+                x.text,
+                names.join(" ")
+            )
+        };
+        v.iter().map(|x| one(x).trim_end().to_owned()).collect()
+    };
+    let p = l.plan_move(2, "x", None);
+    assert_eq!(say(&p.now), ["* mine 2 [main]", "* mine 1", "* second other origin/main", "* first"]);
+    assert_eq!(say(&p.after), ["  * mine 2 [x]", "  * mine 1", "* second main other", "* first"]);
+    assert_eq!(p.commands[0], "git switch -c x");
+    let p = l.plan_take_back(1);
+    assert_eq!(say(&p.after), ["* mine 1 [main]", "* second other origin/main"]);
+    let p = l.plan_amend(&[], "Other words");
+    assert_eq!(say(&p.after)[..2], ["new Other words [main]", "* mine 1"]);
+    // Nothing is claimed about what nobody can know.
+    assert_eq!(l.plan_combine(), Default::default());
+    assert_eq!(l.plan_move(9, "x", None), Default::default());
 }

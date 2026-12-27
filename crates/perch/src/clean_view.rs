@@ -419,7 +419,7 @@ impl App {
     /// This commit and those above it go to another branch.
     pub async fn move_to_branch(self: Rc<Self>) {
         let Some((_, at)) = self.own_place().await else { return };
-        self.oh_no(Some(at + 1)).await;
+        self.open_recover(Some((perch_core::trouble::Trouble::WrongBranch, at + 1)));
     }
 
     /// The user ticks what goes into the first of the two new commits.

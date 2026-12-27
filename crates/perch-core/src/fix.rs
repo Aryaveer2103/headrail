@@ -1,4 +1,4 @@
-//! The fixes of "Oh no", and the way back from each of them.
+//! The fixes of Recover, and the way back from each of them.
 //!
 //! Every fix saves a recovery point before it changes anything, moves branches
 //! only from the commit it expects, and does nothing if it is not sure.
@@ -133,7 +133,7 @@ impl Repo {
     /// does not exist, before or after.
     fn set_ref(&self, name: &str, to: Option<&str>, from: Option<&str>) -> Result<()> {
         let null = self.null_oid();
-        let why = "perch: oh no";
+        let why = "perch: recover";
         let r = match to {
             Some(to) => self.git().user(["update-ref", "-m", why, "--", name, to, from.unwrap_or(&null)]),
             None => self.git().user(["update-ref", "-m", why, "-d", "--", name, from.unwrap_or(&null)]),
@@ -741,7 +741,7 @@ impl Repo {
                 self.git().user(["reset", "--keep", expected]).checked()?;
             }
             return Err(Error::unsupported(format!(
-                "Perch could not get the {} back to where it was, so it left everything as it is now. What you had settled is saved under \u{201c}Checkpoints and recovery\u{201d}.",
+                "Perch could not get the {} back to where it was, so it left everything as it is now. What you had settled is saved under \u{201c}Checkpoints and recovery points\u{201d}.",
                 name_of(s.operation)
             ))
             .with_details(r.stderr));

@@ -168,6 +168,24 @@ def history(d, root):
     time.sleep(0.8)
 
 
+def recover(d, root):
+    sample.edits(root)
+    begin(d, root, "4 changed files")
+    d.do("show-recover")
+    d.see("Committed to the wrong branch")
+    if d.size[0] < 860 * d.scale:
+        time.sleep(0.6)
+        d.shot(out / f"recover-list-{a.size}.png")
+        d.click("Committed to the wrong branch", exact=True)
+    d.see("New branch")
+    x, y, w, h = d.spot("New branch", exact=True)
+    d.x.click((x + 60) * d.scale, (y + h + 20) * d.scale)
+    d.type("gift-vouchers")
+    # The cursor would blink in the picture.
+    left(d, "Now", 0)
+    time.sleep(0.8)
+
+
 def desk(name):
     scheme = "light" if a.light else "dark"
     d = Desk(size=size, scheme=scheme, scale=a.scale)

@@ -23,6 +23,7 @@ pub mod object;
 pub mod parallel;
 pub mod path;
 pub mod pictures;
+pub mod plan;
 pub mod repo;
 pub mod review;
 pub mod rewrite;

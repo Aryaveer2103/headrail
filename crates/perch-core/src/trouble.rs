@@ -1,10 +1,11 @@
-//! "Oh no": looks at the repo and tells which common mishaps fit.
+//! Recover: looks at the repo and tells which common mishaps fit.
 //!
 //! Nothing in this file changes anything. The fixes are in `fix.rs`.
 
 use crate::branch::DeletedBranch;
 use crate::error::{Error, Kind, Result};
 use crate::git::Cancel;
+use crate::graph::Name;
 use crate::history::Commit;
 use crate::path::RepoPath;
 use crate::repo::{Operation, Repo};
@@ -21,41 +22,65 @@ pub enum Trouble {
     NotForGit,
     SentSecret,
     WrongBranch,
-    LastCommit,
+    ForgotFile,
+    WrongMessage,
     BackToChanges,
     LostWork,
     DeletedBranch,
     SentMistake,
+    EarlierState,
 }
 
 impl Trouble {
-    pub const ALL: [Self; 11] = [
+    /// The most urgent first.
+    pub const ALL: [Self; 13] = [
         Self::Stuck,
         Self::Detached,
         Self::PushRejected,
         Self::NotForGit,
         Self::SentSecret,
         Self::WrongBranch,
-        Self::LastCommit,
+        Self::ForgotFile,
+        Self::LostWork,
+        Self::DeletedBranch,
+        Self::WrongMessage,
+        Self::BackToChanges,
+        Self::SentMistake,
+        Self::EarlierState,
+    ];
+
+    /// The order for looking something up: the most common first.
+    const USUAL: [Self; 13] = [
+        Self::WrongBranch,
+        Self::ForgotFile,
+        Self::WrongMessage,
         Self::BackToChanges,
         Self::LostWork,
         Self::DeletedBranch,
+        Self::PushRejected,
+        Self::Stuck,
+        Self::Detached,
         Self::SentMistake,
+        Self::NotForGit,
+        Self::SentSecret,
+        Self::EarlierState,
     ];
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Stuck => "I am stuck in a merge or rebase",
-            Self::Detached => "I am not on any branch",
-            Self::PushRejected => "My push was rejected",
-            Self::NotForGit => "I committed a password or a file that is too big",
-            Self::SentSecret => "I pushed a password",
-            Self::WrongBranch => "I committed to the wrong branch",
-            Self::LastCommit => "I forgot a file, or wrote the wrong message",
-            Self::BackToChanges => "I want my last commits back as changes",
-            Self::LostWork => "I deleted or discarded work",
-            Self::DeletedBranch => "I deleted a branch",
-            Self::SentMistake => "I pushed a bad commit",
+            Self::Stuck => "Stuck in a merge or rebase",
+            Self::Detached => "Not on any branch",
+            Self::PushRejected => "Push was rejected",
+            Self::NotForGit => "Password or big file in a commit",
+            Self::SentSecret => "Pushed a password or key",
+            Self::WrongBranch => "Committed to the wrong branch",
+            Self::ForgotFile => "Forgot a file in the last commit",
+            Self::WrongMessage => "Wrong message in the last commit",
+            Self::BackToChanges => "Committed too early",
+            Self::LostWork => "Lost changes",
+            Self::DeletedBranch => "Deleted a branch",
+            Self::SentMistake => "Pushed something by mistake",
+            Self::EarlierState => "Go back to an earlier state",
         }
     }
 }
@@ -74,6 +99,8 @@ pub enum Fit {
 pub struct Finding {
     pub trouble: Trouble,
     pub fit: Fit,
+    /// The same as `what` in a few words. Empty if it does not fit well.
+    pub short: String,
     /// What Perch sees, or why it will do nothing.
     pub what: String,
 }
@@ -102,9 +129,11 @@ pub struct Gone {
     /// Kept by Perch. The others were deleted by something else, and this is
     /// where they were when they were last left.
     pub kept: Option<DeletedBranch>,
+    /// Deleted lately, and no other branch or tag has its newest commit.
+    pub alone: bool,
 }
 
-/// Everything that the dialog needs, read at one moment.
+/// Everything that the screen needs, read at one moment.
 #[derive(Debug)]
 pub struct Look {
     pub status: Status,
@@ -116,6 +145,14 @@ pub struct Look {
     pub last: Option<Commit>,
     /// Newest commits that are on a server.
     pub sent: Vec<Commit>,
+    /// The newest commits of all, and what is called by which name.
+    pub recent: Vec<Commit>,
+    pub names: HashMap<String, Vec<Name>>,
+    /// Commits of the server that this branch does not have, as of the last
+    /// look there.
+    pub theirs: Vec<Commit>,
+    /// Pull puts our commits on top of those of the server.
+    pub pull_rebases: bool,
     /// Files that are missing in the folder but are in the last commit.
     pub deleted: Vec<FileChange>,
     /// States saved by Perch before something risky.
@@ -150,6 +187,65 @@ struct Step {
     new: String,
 }
 
+impl Look {
+    /// The changed files that can go into the last commit as they are.
+    pub fn can_add(&self) -> impl Iterator<Item = &FileChange> {
+        let fits =
+            |f: &&FileChange| f.unsupported.is_none() && !matches!(f.change, Change::Conflicted(_) | Change::Submodule);
+        self.status.files.iter().filter(fits)
+    }
+
+    /// One line below the title, for what fits.
+    fn in_short(&self, t: Trouble) -> String {
+        let n = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+        let first = |list: &[Unwanted]| match list {
+            [] => String::new(),
+            [one] => one.path.to_string(),
+            [one, rest @ ..] => format!("{} and {} more", one.path, rest.len()),
+        };
+        match t {
+            Trouble::Stuck => {
+                let name = self.status.operation.map_or("merge", name_of);
+                match self.status.conflicts() {
+                    0 => format!("The {name} is not finished"),
+                    c => format!("The {name} has {}", n(c, "file with conflicts", "files with conflicts")),
+                }
+            }
+            Trouble::Detached if self.loose > 0 => {
+                format!("{} on no branch", n(self.loose, "commit is", "commits are"))
+            }
+            Trouble::Detached => "HEAD is at a commit and not at a branch".into(),
+            Trouble::PushRejected => match self.status.upstream.as_ref().map_or(0, |u| u.behind as usize) {
+                0 => "The server refused the last push".into(),
+                b => format!("The server has {} that you don\u{2019}t have", n(b, "commit", "commits")),
+            },
+            Trouble::NotForGit => format!("{}, not pushed yet", first(&self.unsent_unwanted)),
+            Trouble::SentSecret => format!("{} is on the server", first(&self.sent_unwanted)),
+            Trouble::WrongBranch => {
+                let c = self.own.len();
+                let are = if c == 1 { "isn\u{2019}t" } else { "aren\u{2019}t" };
+                format!("{} has {} that {are} pushed", self.status.branch().unwrap_or(""), n(c, "commit", "commits"))
+            }
+            Trouble::ForgotFile => format!("{} changed and not committed", n(self.can_add().count(), "file", "files")),
+            Trouble::LostWork if !self.deleted.is_empty() => {
+                format!("{} missing in the folder", n(self.deleted.len(), "file is", "files are"))
+            }
+            Trouble::LostWork => match (self.points.first(), self.lost.first()) {
+                (Some(p), l) if l.is_none_or(|c| c.when <= (p.meta.created / 1000) as i64) => {
+                    "Perch saved what you discarded".into()
+                }
+                _ => "Commits were dropped (git reset)".into(),
+            },
+            Trouble::DeletedBranch => self.gone.first().map_or_else(String::new, |g| format!("{} was deleted", g.name)),
+            _ => String::new(),
+        }
+    }
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
 impl Repo {
     /// `rejected` says that the server just refused a push.
     pub fn look_for_trouble(&self, rejected: bool, cancel: &Cancel) -> Result<Look> {
@@ -171,7 +267,17 @@ impl Repo {
             Default::default()
         };
         let detached = matches!(status.head, Head::Detached);
+        let theirs = match (&status.upstream, &status.commit) {
+            (Some(u), Some(_)) if !u.gone && u.behind > 0 => {
+                self.log(&format!("HEAD..refs/remotes/{}", u.name), 0, 4, cancel)?
+            }
+            _ => Vec::new(),
+        };
         let mut look = Look {
+            theirs,
+            pull_rebases: status.branch().is_some_and(|b| self.pull_rebases(b)),
+            names: self.tips()?.names,
+            recent: recent.iter().take(20).cloned().collect(),
             can_amend,
             last: recent.first().cloned(),
             sent,
@@ -199,17 +305,21 @@ impl Repo {
         let mut list = Vec::new();
         for t in Trouble::ALL {
             let (fit, what) = self.judge(t, &look, rejected, cancel)?;
-            list.push(Finding { trouble: t, fit, what });
+            let short = if fit == Fit::Likely { look.in_short(t) } else { String::new() };
+            list.push(Finding { trouble: t, fit, short, what });
         }
-        // Keeps the order of `ALL` among equals.
-        list.sort_by_key(|f| f.fit);
+        // What fits keeps the order of `ALL`.
+        list.sort_by_key(|f| match f.fit {
+            Fit::Likely => 0,
+            _ => 1 + Trouble::USUAL.iter().position(|t| *t == f.trouble).unwrap_or(0),
+        });
         look.findings = list;
         Ok(look)
     }
 
     fn judge(&self, t: Trouble, l: &Look, rejected: bool, cancel: &Cancel) -> Result<(Fit, String)> {
         use Fit::{Likely, No, Possible};
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        let now = now();
         let s = &l.status;
         let commits = |n: usize| if n == 1 { "1 commit".to_owned() } else { format!("{n} commits") };
         if let (Some(op), true) = (s.operation, t != Trouble::Stuck) {
@@ -298,19 +408,23 @@ impl Repo {
                 if matches!(branch, "main" | "master") && !l.sent.is_empty() { Likely } else { Possible },
                 format!("\u{201c}{branch}\u{201d} has {} that you have not pushed.", commits(l.own.len())),
             ),
-            Trouble::LastCommit => match &l.last {
+            Trouble::ForgotFile | Trouble::WrongMessage => match &l.last {
                 None => (No, "There are no commits yet.".into()),
                 Some(_) if s.branch().is_none() => (No, "You are not on a branch.".into()),
                 Some(c) if !l.can_amend => (
                     No,
-                    if c.is_merge() {
-                        "Your last commit is a merge. Perch does not change those.".into()
-                    } else {
-                        "Your last commit is on the server already, so it stays as it is. If you forgot a file, just make another commit. A wrong message there is harmless.".into()
-                    },
+                    match (c.is_merge(), t) {
+                        (true, _) => "Your last commit is a merge. Perch does not change those.",
+                        (_, Trouble::ForgotFile) => "Your last commit is on the server already, so it stays as it is. Just make another commit with the file.",
+                        _ => "Your last commit is on the server already, so it stays as it is. A wrong message there is harmless.",
+                    }
+                    .into(),
                 ),
+                Some(_) if t == Trouble::ForgotFile && l.can_add().next().is_none() => {
+                    (No, "There is no changed file that could be added.".into())
+                }
                 Some(c) => (
-                    if now - c.when < DAY / 12 { Likely } else { Possible },
+                    if t == Trouble::ForgotFile && now - c.when < DAY / 12 { Likely } else { Possible },
                     format!("Your last commit is \u{201c}{}\u{201d}. It is not pushed yet, so it can still change.", c.subject),
                 ),
             },
@@ -344,18 +458,26 @@ impl Repo {
             Trouble::DeletedBranch => match l.gone.first() {
                 None => (No, "Perch and git know of no deleted branch here.".into()),
                 Some(g) => (
-                    if now - g.when < DAY { Likely } else { Possible },
+                    if g.alone { Likely } else { Possible },
                     format!("\u{201c}{}\u{201d} was deleted, and its commits are still here.", g.name),
                 ),
             },
             Trouble::SentMistake => match l.sent.first() {
                 None => (No, "None of your commits here is on a server.".into()),
                 Some(_) if s.branch().is_none() => (No, "You are not on a branch.".into()),
-                Some(c) => (
-                    if l.own.is_empty() && now - c.when < DAY { Likely } else { Possible },
+                Some(_) => (
+                    Possible,
                     "Others may have it already, so it stays. A new commit can take its changes back.".into(),
                 ),
             },
+            Trouble::EarlierState if self.points()?.is_empty() => (
+                No,
+                "Nothing is saved here yet. Perch saves a state before it changes your files, and when you make a checkpoint.".into(),
+            ),
+            Trouble::EarlierState => (
+                Possible,
+                "All files can go back to how they were when Perch saved them. Commits and branches stay as they are.".into(),
+            ),
         })
     }
 
@@ -388,7 +510,7 @@ impl Repo {
         let same = list(&["rev-list", "--cherry-mark", "--max-count=1000", &format!("HEAD...{up}"), "--"])?;
         if theirs.iter().any(|c| ours.contains(c)) || same.iter().any(|l| l.starts_with('=')) {
             return Ok(Some(
-                "The server has commits that were yours before, and you changed or removed them here. Perch cannot know which version you want, so it does nothing. To keep the server\u{2019}s version, pull. To replace it with yours, use \u{201c}Replace the server\u{2019}s version\u{201d} in the menu of the send button, but only if nobody else works on this branch.".into(),
+                "The server has commits that were yours before, and you changed or removed them here. Perch cannot know which version you want, so it does nothing. To keep the server\u{2019}s version, pull. To replace it with yours, use \u{201c}Replace the server\u{2019}s version\u{201d} in the menu, but only if nobody else works on this branch.".into(),
             ));
         }
         Ok(None)
@@ -473,7 +595,7 @@ impl Repo {
                 continue;
             }
             let (when, commit) = ((d.when / 1000) as i64, d.commit.clone());
-            list.push(Gone { name: d.name.clone(), commit, subject: String::new(), when, kept: Some(d) });
+            list.push(Gone { name: d.name.clone(), commit, subject: String::new(), when, kept: Some(d), alone: false });
         }
         // Branches deleted elsewhere: where was HEAD just before it left them?
         let moves = self.moves()?;
@@ -492,7 +614,7 @@ impl Repo {
             // Only names that git would accept again.
             if self.check_branch_name(name).is_ok() {
                 let (name, commit) = (name.to_owned(), before.0.clone());
-                list.push(Gone { name, commit, subject: String::new(), when: *when, kept: None });
+                list.push(Gone { name, commit, subject: String::new(), when: *when, kept: None, alone: false });
             }
         }
         for g in &mut list {
@@ -506,6 +628,16 @@ impl Repo {
         }
         list.retain(|g| !g.subject.is_empty());
         list.sort_by_key(|g| std::cmp::Reverse(g.when));
+        // Deleting a branch after a merge is normal and no trouble.
+        let now = now();
+        for g in list.iter_mut().take(20).filter(|g| now - g.when < DAY) {
+            cancel.check()?;
+            let args =
+                ["for-each-ref", "--count=1", "--contains", &g.commit, "refs/heads", "refs/remotes", "refs/tags"];
+            let o = self.git().quiet(args).cancel(cancel).output()?;
+            g.alone = o.ok() && o.stdout.is_empty();
+        }
+        list.sort_by_key(|g| !g.alone);
         Ok(list)
     }
 
@@ -748,6 +880,6 @@ fn capital(s: &str) -> String {
 pub(crate) fn not_any_more() -> Error {
     Error::new(
         Kind::ChangedMeanwhile,
-        "The repo changed since Perch looked, so Perch did nothing. Open \u{201c}Oh no\u{201d} again to look anew.",
+        "The repo changed since Perch looked, so Perch did nothing. Look at the page again.",
     )
 }

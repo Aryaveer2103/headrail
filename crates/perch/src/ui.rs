@@ -189,6 +189,75 @@ pub fn up_to(text: &gtk::Label, most: i32) -> gtk::Box {
     b
 }
 
+mod left {
+    use adw::prelude::*;
+    use adw::subclass::prelude::*;
+    use gtk::glib;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    type Told = Rc<dyn Fn(bool)>;
+
+    /// Gives its child the whole width up to a limit, from the left.
+    #[derive(Default)]
+    pub struct LeftLayout {
+        pub most: Cell<i32>,
+        pub tight: Cell<bool>,
+        /// Hears when it gets too tight for things next to each other.
+        pub told: RefCell<Option<Told>>,
+    }
+
+    /// Two columns with commits need this much.
+    const TIGHT: i32 = 640;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for LeftLayout {
+        const NAME: &'static str = "PerchLeftLayout";
+        type Type = super::LeftLayout;
+        type ParentType = gtk::LayoutManager;
+    }
+    impl ObjectImpl for LeftLayout {}
+    impl LayoutManagerImpl for LeftLayout {
+        fn request_mode(&self, _: &gtk::Widget) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+        fn measure(&self, w: &gtk::Widget, o: gtk::Orientation, wide: i32) -> (i32, i32, i32, i32) {
+            let wide = if wide < 0 { wide } else { wide.min(self.most.get()) };
+            let (least, all, ..) = w.first_child().map_or((0, 0, -1, -1), |c| c.measure(o, wide));
+            (least, all, -1, -1)
+        }
+        fn allocate(&self, w: &gtk::Widget, wide: i32, high: i32, _: i32) {
+            if let Some(c) = w.first_child() {
+                c.allocate(wide.min(self.most.get()), high, -1, None);
+            }
+            let tight = wide < TIGHT;
+            if self.tight.replace(tight) != tight
+                && let Some(f) = self.told.borrow().clone()
+            {
+                // Not now, as the widgets are just being laid out.
+                glib::idle_add_local_once(move || f(tight));
+            }
+        }
+    }
+}
+glib::wrapper! {
+    pub struct LeftLayout(ObjectSubclass<left::LeftLayout>) @extends gtk::LayoutManager;
+}
+
+/// Not wider than `most`, and at the left edge. `tight` says how it is now, and
+/// `told` hears of every change.
+pub fn at_left(w: &impl IsA<gtk::Widget>, most: i32, tight: bool, told: impl Fn(bool) + 'static) -> gtk::Box {
+    let layout: LeftLayout = glib::Object::new();
+    let inner = adw::subclass::prelude::ObjectSubclassIsExt::imp(&layout);
+    inner.most.set(most);
+    inner.tight.set(tight);
+    inner.told.replace(Some(std::rc::Rc::new(told)));
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    b.append(w);
+    b.set_layout_manager(Some(layout));
+    b
+}
+
 pub fn clock(seconds: i64) -> String {
     let Ok(d) = glib::DateTime::from_unix_local(seconds) else {
         return String::new();

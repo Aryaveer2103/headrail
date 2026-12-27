@@ -265,7 +265,7 @@ impl Review {
 }
 
 /// A checkpoint in a few words.
-fn title(p: &Point) -> String {
+pub fn title(p: &Point) -> String {
     let when = ui::clock((p.meta.created / 1000) as i64);
     match p.meta.kind {
         PointKind::Checkpoint if !p.is_automatic() => format!("Checkpoint {when}"),

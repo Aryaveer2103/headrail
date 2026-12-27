@@ -6,8 +6,8 @@ use crate::changes::{self, Changes};
 use crate::dialogs::{self, Tone, short};
 use crate::history_view::History;
 use crate::messages::{Messages, Then};
-use crate::ohno_view::LastFix;
 use crate::picker::{Item, Picker};
+use crate::recover_view::{LastFix, Recover};
 use crate::review_view::Review;
 use crate::settings::{OpenWindow, Settings, Theme};
 use crate::shell::{self, Nav, NavBranch, Room, Split, StatusBar, TopBar};
@@ -109,6 +109,7 @@ pub struct App {
     pub branches: BranchPicker,
     pub review: Review,
     pub history: History,
+    pub recover: Recover,
     pub agents: Agents,
 }
 
@@ -277,11 +278,18 @@ impl App {
         let changes = Changes::new();
         let review = Review::new();
         let history = History::new();
+        let recover = Recover::new();
         let agents = Agents::new();
         // Only the page that shows says how high the window must be.
         let screens = gtk::Stack::builder().vhomogeneous(false).hhomogeneous(false).hexpand(true).vexpand(true).build();
-        let splits = vec![changes.split.clone(), review.split.clone(), agents.split.clone(), history.split.clone()];
-        for (name, split) in ["changes", "review", "agents", "history"].iter().zip(&splits) {
+        let splits = vec![
+            changes.split.clone(),
+            review.split.clone(),
+            agents.split.clone(),
+            recover.split.clone(),
+            history.split.clone(),
+        ];
+        for (name, split) in ["changes", "review", "agents", "recover", "history"].iter().zip(&splits) {
             if *name == "history" {
                 screens.add_named(&split.paned, Some(name));
                 continue;
@@ -364,6 +372,7 @@ impl App {
             branches: BranchPicker::new(),
             review,
             history,
+            recover,
             agents,
         });
         #[cfg(debug_assertions)]
@@ -375,6 +384,7 @@ impl App {
         app.connect_review();
         app.history.show_all(all.settings.borrow().all_branches);
         app.connect_history();
+        app.connect_recover();
         app.connect_agents();
         app.keep_times_fresh();
         app.apply_look();
@@ -449,6 +459,7 @@ impl App {
         }
         self.refresh_review();
         self.refresh_history();
+        self.refresh_recover();
         if name == "agents" {
             self.watch_agents();
         }
@@ -730,7 +741,7 @@ impl App {
             "new-branch" => ui::spawn(app.new_branch(None)),
             "rename-branch" => ui::spawn(app.rename_branch()),
             "delete-branch" => ui::spawn(app.delete_branch()),
-            "show-recover" => ui::spawn(app.oh_no(None)),
+            "show-recover" => self.open_recover(None),
             "show-agents" => self.show_view("agents"),
             "add-agent" => ui::spawn(app.add_agents()),
             "remove-agents" => ui::spawn(app.remove_all_agents()),
@@ -1022,6 +1033,7 @@ impl App {
         self.changes.reset();
         self.review.reset();
         self.history.reset();
+        self.recover.reset();
         self.agents.reset();
     }
 
@@ -1328,6 +1340,7 @@ impl App {
         self.refresh_changes(s);
         self.refresh_review();
         self.refresh_history();
+        self.refresh_recover();
         self.look_around(s);
         self.watch_agents();
     }
