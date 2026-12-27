@@ -3,12 +3,13 @@
 
 use crate::dialogs::{self, Tone};
 use crate::diff_pane::{DiffPane, images};
-use crate::diff_view::Purpose;
+use crate::diff_view::{BlockDo, Purpose};
 use crate::file_list::{FileList, FileRow, Tick};
+use crate::glyph;
 use crate::picker::{Item, Picker};
 use crate::settings::state_dir;
+use crate::shell::{Split, StatusBar};
 use crate::ui;
-use crate::window::menu_button;
 use crate::window::{App, Session};
 use adw::prelude::*;
 use gtk::glib;
@@ -22,11 +23,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 pub struct Review {
-    pub side: gtk::Box,
+    pub split: Rc<Split>,
     pub pane: DiffPane,
-    edit: gtk::Button,
-    put_back_label: gtk::Label,
-    buttons: gtk::Box,
     pub list: FileList,
     base_button: gtk::MenuButton,
     pub problem: gtk::Label,
@@ -34,14 +32,20 @@ pub struct Review {
     base_picker: Picker,
     save: gtk::Button,
     restore_all: gtk::Button,
+    found: gtk::Box,
+    warnings: gtk::Box,
+    /// What the list of warnings was made from.
+    listed: RefCell<String>,
+    since: gtk::Label,
     progress_box: gtk::Box,
     progress_text: gtk::Label,
     progress: gtk::ProgressBar,
     finish: gtk::Button,
     stack: gtk::Stack,
-    empty: adw::StatusPage,
+    empty: gtk::Label,
     mark: gtk::ToggleButton,
-    narrow: Cell<bool>,
+    mark_word: gtk::Label,
+    mark_key: gtk::Label,
     /// What we compare with. `None` is the last commit.
     base: RefCell<Option<Point>>,
     points: RefCell<Vec<Point>>,
@@ -55,103 +59,128 @@ pub struct Review {
     huge: RefCell<Option<RepoPath>>,
     updating: Cell<bool>,
     loaded: Cell<bool>,
+    /// The line to show as soon as the diff is there.
+    go_to: Cell<Option<usize>>,
 }
 
 impl Review {
     pub fn new() -> Self {
         let list = FileList::new("Files to review", "Reviewed");
-        let base_label = ui::label("", &["heading"]);
-        base_label.set_hexpand(true);
-        let line = ui::row(8);
+        list.root.set_vexpand(false);
+        list.root.set_propagate_natural_height(true);
+        let since = ui::label("Since checkpoint", &["b"]);
+        since.set_ellipsize(gtk::pango::EllipsizeMode::None);
+        let base_label = ui::label("", &["m"]);
+        let line = ui::row(5);
         line.append(&base_label);
-        line.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
+        let g = glyph::new("down", 11);
+        g.add_css_class("faint");
+        line.append(&g);
         let base_picker = Picker::new("Find a checkpoint", "Compare with");
-        base_picker.set_empty("Nothing found", "");
+        base_picker.set_empty("Nothing found.");
+        base_picker.set_actions(&[("Automatic checkpoints for agents\u{2026}", "win.agent-checkpoints")]);
         let pop = gtk::Popover::builder().child(&base_picker.root).has_arrow(false).halign(gtk::Align::Start).build();
-        base_picker.footer.append(&menu_button(
-            "Save one whenever my agent starts\u{2026}",
-            "win.agent-checkpoints",
-            &pop,
-        ));
-        let base_button =
-            gtk::MenuButton::builder().child(&line).popover(&pop).css_classes(["flat", "base-button"]).build();
-
+        let base_button = gtk::MenuButton::builder()
+            .child(&line)
+            .popover(&pop)
+            .css_classes(["txt"])
+            .valign(gtk::Align::Center)
+            .build();
+        base_button.set_hexpand(true);
+        base_button.set_halign(gtk::Align::Start);
         let save = gtk::Button::builder()
-            .label("Save checkpoint")
+            .label("Save new")
             .action_name("win.checkpoint")
-            .css_classes(["suggested-action"])
-            .tooltip_text("Remember how all files look right now. Do this before you start an agent.")
-            .hexpand(true)
+            .tooltip_text("Save a checkpoint: how all files look right now (Ctrl+Shift+C)")
+            .valign(gtk::Align::Center)
             .build();
-        let restore_all = gtk::Button::builder()
-            .label("Restore all\u{2026}")
-            .action_name("win.restore-all")
-            .tooltip_text("Put every file back to how it was")
-            .build();
-        let buttons = ui::row(8);
-        buttons.append(&save);
-        buttons.append(&restore_all);
-        let card = ui::column(6);
-        card.add_css_class("review-card");
-        card.append(&ui::label("Changes since", &["caption", "dim-label"]));
-        card.append(&base_button);
-        card.append(&buttons);
-        let problem = ui::text("", &["caption", "error"]);
+        ui::name(&save, "Save new checkpoint");
+        let head = ui::row(4);
+        head.add_css_class("head");
+        head.append(&since);
+        head.append(&base_button);
+        head.append(&save);
+        let problem = ui::text("", &["note"]);
         problem.set_visible(false);
-        card.append(&problem);
 
-        let progress_text = ui::label("", &["caption-heading"]);
-        progress_text.set_hexpand(true);
+        let progress_text = ui::label("", &[]);
+        let progress = gtk::ProgressBar::builder().hexpand(true).valign(gtk::Align::Center).build();
         let finish = gtk::Button::builder()
             .label("Commit\u{2026}")
-            .css_classes(["flat", "caption"])
+            .css_classes(["txt", "low"])
             .action_name("win.commit-message")
+            .valign(gtk::Align::Center)
             .build();
-        let texts = ui::row(6);
-        texts.append(&progress_text);
-        texts.append(&finish);
-        let progress = gtk::ProgressBar::new();
-        let progress_box = ui::column(4);
-        progress_box.add_css_class("review-progress");
-        progress_box.append(&texts);
+        let progress_box = ui::row(8);
+        progress_box.add_css_class("progress-line");
+        progress_box.append(&progress_text);
         progress_box.append(&progress);
+        progress_box.append(&finish);
 
-        let empty = adw::StatusPage::builder().css_classes(["compact"]).build();
-        let stack = gtk::Stack::builder().vexpand(true).build();
+        let empty = ui::text("", &["empty"]);
+        empty.set_valign(gtk::Align::Start);
+        let stack = gtk::Stack::builder().vhomogeneous(false).build();
         stack.add_named(&empty, Some("empty"));
         stack.add_named(&list.root, Some("list"));
-        let note = ui::text(
-            "Warnings come from simple rules. They can miss things, so no warning does not mean safe.",
-            &["caption", "dim-label", "review-note"],
-        );
+
+        let warnings = ui::column(0);
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(&warnings)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .min_content_height(26)
+            .max_content_height(190)
+            .build();
+        let found = ui::column(0);
+        found.append(&ui::label("Warnings", &["lab"]));
+        found.append(&scroll);
+        let space = ui::column(0);
+        space.set_vexpand(true);
+        let note = ui::text("Simple rules. They can miss things.", &["dim"]);
+        note.set_tooltip_text(Some("No warning does not mean that a change is safe."));
+        note.set_hexpand(true);
+        let restore_all = gtk::Button::builder()
+            .label("Restore all")
+            .action_name("win.restore-all")
+            .tooltip_text("Put every file back to how it was")
+            .valign(gtk::Align::Center)
+            .build();
+        let foot = ui::row(8);
+        foot.add_css_class("foot");
+        foot.append(&note);
+        foot.append(&restore_all);
 
         let side = ui::column(0);
-        side.append(&card);
+        side.append(&head);
+        side.append(&problem);
         side.append(&progress_box);
         side.append(&stack);
-        side.append(&note);
+        side.append(&found);
+        side.append(&space);
+        side.append(&foot);
 
         let pane = DiffPane::new(Purpose::Review);
-        let edit = ui::icon_button("document-edit-symbolic", "Open in your editor");
-        edit.set_action_name(Some("win.file-edit"));
-        pane.tools.append(&edit);
-        let put_back = ui::icon_button("edit-undo-symbolic", "Put this file back to how it was. You can undo this.");
-        let put_back_label = ui::label("Put back", &[]);
+        pane.hide_layout();
+        pane.tools.append(
+            &gtk::Button::builder()
+                .label("Restore file")
+                .tooltip_text("Put this file back to how it was. You can undo this.")
+                .action_name("win.restore-file")
+                .valign(gtk::Align::Center)
+                .build(),
+        );
+        let mark_word = ui::label("", &[]);
+        mark_word.set_ellipsize(gtk::pango::EllipsizeMode::None);
+        let mark_key = ui::label("Space", &["m", "small"]);
         let line = ui::row(6);
-        line.append(&gtk::Image::from_icon_name("edit-undo-symbolic"));
-        line.append(&put_back_label);
-        put_back.set_child(Some(&line));
-        put_back.remove_css_class("flat");
-        put_back.set_action_name(Some("win.restore-file"));
-        pane.tools.append(&put_back);
-        let mark = gtk::ToggleButton::builder().css_classes(["review-toggle"]).valign(gtk::Align::Center).build();
+        line.append(&mark_word);
+        line.append(&mark_key);
+        let mark = gtk::ToggleButton::builder().child(&line).valign(gtk::Align::Center).build();
         pane.tools.append(&mark);
+        let split = Split::new(&side, &pane.root, &pane.back);
         Self {
-            side,
+            split,
             pane,
-            edit,
-            put_back_label,
-            buttons,
             list,
             problem,
             base_button,
@@ -159,6 +188,10 @@ impl Review {
             base_picker,
             save,
             restore_all,
+            found,
+            warnings,
+            listed: RefCell::default(),
+            since,
             progress_box,
             progress_text,
             progress,
@@ -166,7 +199,8 @@ impl Review {
             stack,
             empty,
             mark,
-            narrow: Cell::new(false),
+            mark_word,
+            mark_key,
             base: RefCell::default(),
             points: RefCell::default(),
             files: RefCell::default(),
@@ -178,28 +212,31 @@ impl Review {
             huge: RefCell::default(),
             updating: Cell::new(false),
             loaded: Cell::new(false),
+            go_to: Cell::default(),
         }
     }
 
-    pub fn make_narrow(&self, b: &adw::Breakpoint) {
-        b.add_setter(&self.put_back_label, "visible", Some(&false.to_value()));
-        // It is also in the menu of each file.
-        b.add_setter(&self.edit, "visible", Some(&false.to_value()));
-        b.add_setter(&self.buttons, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
+    /// What an empty view says.
+    fn hint(&self) -> &'static str {
+        if self.base.borrow().is_some() {
+            "Nothing has changed since the checkpoint."
+        } else {
+            "Save a checkpoint before you start an agent. Then this shows exactly what it changed."
+        }
     }
 
+    /// With one panel at a time the list has to say it.
     pub fn set_narrow(&self, narrow: bool) {
-        self.narrow.set(narrow);
+        self.empty.set_text(if narrow { self.hint() } else { "No changes." });
         self.label_mark();
     }
 
-    /// The tooltip still says all of it where only one word fits.
     fn label_mark(&self) {
-        self.mark.set_label(match (self.mark.is_active(), self.narrow.get()) {
-            (true, _) => "\u{2713} Reviewed",
-            (false, false) => "Mark as reviewed",
-            (false, true) => "Reviewed",
-        });
+        let on = self.mark.is_active();
+        self.mark_word.set_text(if on { "Reviewed" } else { "Mark reviewed" });
+        self.mark_key.set_visible(!on && !self.split.is_narrow());
+        self.mark.set_css_classes(if on { &[] } else { &["suggested-action"] });
+        ui::name(&self.mark, if on { "Reviewed" } else { "Mark reviewed" });
     }
 
     pub fn reset(&self) {
@@ -214,7 +251,8 @@ impl Review {
         self.huge.replace(None);
         self.loaded.set(false);
         self.list.set_rows(Vec::new());
-        self.pane.say("", "", "");
+        self.split.leave();
+        self.pane.say("");
     }
 
     fn progress_of(&self, p: &RepoPath, blocks: &[String]) -> Progress {
@@ -230,7 +268,7 @@ impl Review {
 fn title(p: &Point) -> String {
     let when = ui::clock((p.meta.created / 1000) as i64);
     match p.meta.kind {
-        PointKind::Checkpoint if !p.is_automatic() => format!("Checkpoint, {when}"),
+        PointKind::Checkpoint if !p.is_automatic() => format!("Checkpoint {when}"),
         _ => format!("{}, {when}", p.title),
     }
 }
@@ -247,8 +285,11 @@ impl App {
             #[weak(rename_to = app)]
             self,
             move |p| {
-                if let Some((_, s)) = app.review.summary(p) {
-                    let on = app.review.progress_of(p, &s.blocks) != Progress::All;
+                let Some((_, s)) = app.review.summary(p) else { return };
+                let on = app.review.progress_of(p, &s.blocks) != Progress::All;
+                if app.review.pane.shown().as_ref() == Some(p) {
+                    app.mark_file(on);
+                } else {
                     app.set_reviewed(p, &s.blocks, on);
                 }
             }
@@ -257,8 +298,14 @@ impl App {
             #[weak(rename_to = app)]
             self,
             move |_| {
+                app.review.split.enter();
                 app.review.pane.view.list().grab_focus();
             }
+        ));
+        v.list.connect_clicked(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            move |_| app.review.split.enter_if_narrow()
         ));
         v.list.connect_menu(glib::clone!(
             #[weak(rename_to = app)]
@@ -269,10 +316,13 @@ impl App {
                 app.review_menu(w, at);
             }
         ));
-        v.pane.view.connect_reviewed(glib::clone!(
+        v.pane.view.connect_block(glib::clone!(
             #[weak(rename_to = app)]
             self,
-            move |i| {
+            move |what, i| {
+                if what != BlockDo::Reviewed {
+                    return;
+                }
                 let (Some(p), Some(b)) = (app.review.pane.shown(), app.review.shown.borrow().get(i).cloned()) else {
                     return;
                 };
@@ -347,10 +397,23 @@ impl App {
         let key = base.as_ref().map_or("last commit", |p| p.commit.as_str());
         v.reviewed.replace(Some(Reviewed::load(&state_dir(), &s.repo, key)));
         v.cache.replace(Arc::default());
-        let text = base.as_ref().map_or_else(|| "The last commit".to_owned(), title);
-        v.base_label.set_text(&text);
+        // "Since checkpoint 11:05", "Since last commit".
+        let (since, name) = match &base {
+            None => ("Since", "last commit".to_owned()),
+            Some(p) if p.meta.kind == PointKind::Checkpoint && !p.is_automatic() => {
+                ("Since checkpoint", ui::clock((p.meta.created / 1000) as i64))
+            }
+            Some(p) => ("Since", title(p)),
+        };
+        v.since.set_text(since);
+        v.base_label.set_text(&name);
         v.base_button.set_tooltip_text(Some("Choose what to compare with"));
-        v.base_button.update_property(&[gtk::accessible::Property::Label(&format!("Changes since: {text}"))]);
+        ui::name(&v.base_button, &format!("{since} {name}"));
+        let point = base.as_ref().map(|p| match p.meta.kind {
+            PointKind::Checkpoint if !p.is_automatic() => format!("Checkpoint {name}"),
+            _ => title(p),
+        });
+        StatusBar::say(&self.stat.checkpoint, point);
         v.base.replace(base);
         self.refresh_review();
     }
@@ -374,9 +437,8 @@ impl App {
         let points = ui::blocking(move || repo.points()).await.unwrap_or_default();
         let now = self.review.base.borrow().as_ref().map(|b| b.reference.clone());
         let mut items = vec![Item {
-            title: "The last commit".into(),
+            title: "Last commit".into(),
             detail: "Everything that is not committed yet".into(),
-            icon: "emblem-ok-symbolic",
             current: now.is_none(),
             ..Default::default()
         }];
@@ -389,7 +451,7 @@ impl App {
 
     pub async fn checkpoint(self: Rc<Self>) {
         let r = self
-            .act("Saving a checkpoint", |r, cache, cancel, _| {
+            .act("Saving checkpoint", |r, cache, cancel, _| {
                 r.save_point(PointKind::Checkpoint, "Checkpoint", cache, cancel)
             })
             .await;
@@ -461,14 +523,13 @@ impl App {
             Err(e) => return dialogs::show_error(&self, &e).await,
         };
         let picker = Picker::new("Find a saved state", "Saved states");
-        picker.set_empty(
-            "Nothing is saved yet",
-            "Checkpoints show up here. Perch also saves the state by itself before it changes your files.",
-        );
+        picker.set_empty("Nothing is saved yet.");
         picker.set_items(points.iter().map(|p| point_item(p, None)).collect());
         let hint = "Your own checkpoints stay until you delete them. Perch keeps the newest 50 that it saved for an agent, and what it saved before changing your files for at least 60 days.";
-        let Some(p) =
-            self.pick_from("Checkpoints and recovery", hint, &picker).await.and_then(|i| points.into_iter().nth(i))
+        let Some(p) = self
+            .pick_from("Checkpoints and recovery points", hint, &picker)
+            .await
+            .and_then(|i| points.into_iter().nth(i))
         else {
             return;
         };
@@ -576,15 +637,8 @@ impl App {
             }
             None => {
                 v.loading.replace(Cancel::new()).cancel();
-                if v.base.borrow().is_some() {
-                    v.pane.say(
-                        "perch-symbolic",
-                        "Nothing has changed since the checkpoint",
-                        "Start your coding agent, or edit files yourself. Every change shows up here while it happens.",
-                    );
-                } else {
-                    v.pane.say("perch-symbolic", "Check what your agent did", "1. Save a checkpoint\n2. Let your coding agent work\n3. Read its changes here, and restore what you do not want");
-                }
+                v.split.leave();
+                v.pane.say(v.hint());
             }
         }
     }
@@ -612,27 +666,29 @@ impl App {
             })
             .collect();
         let n = rows.len();
+        self.list_warnings(&files);
         drop(files);
         v.list.set_rows(rows);
         v.stack.set_visible_child_name(if n == 0 { "empty" } else { "list" });
-        v.empty.set_title("No changes");
-        v.empty.set_description(Some("Watching for new ones."));
+        v.set_narrow(v.split.is_narrow());
         v.progress_box.set_visible(n > 0);
         v.progress_text.set_text(&if done == n {
             format!("All {n} reviewed")
         } else {
             format!("{done} of {n} reviewed")
         });
-        v.progress.set_fraction(if n == 0 { 0.0 } else { done as f64 / n as f64 });
+        // At exactly 0 GTK fills the whole height with the empty line.
+        v.progress.set_fraction((done as f64 / n.max(1) as f64).max(0.0001));
         v.finish.set_visible(done == n && self.session().is_some_and(|s| !s.files().is_empty()));
         v.restore_all.set_sensitive(n > 0);
-        // While there is something to read, reading it comes first.
-        if v.base.borrow().is_some() && n > 0 {
+        // Without a checkpoint and changes, saving one is the thing to do here.
+        if v.base.borrow().is_some() || n > 0 {
             v.save.remove_css_class("suggested-action");
         } else {
             v.save.add_css_class("suggested-action");
         }
-        self.set_tab("review", if n == done { "Review".to_owned() } else { format!("Review ({})", n - done) });
+        let count = if n == 0 { String::new() } else { format!("{done}/{n}") };
+        self.nav.set_count("review", &count, &if n == 0 { String::new() } else { format!("{done} of {n} reviewed") });
         self.update_marks();
     }
 
@@ -649,9 +705,9 @@ impl App {
         v.mark.set_active(all);
         v.label_mark();
         v.mark.set_tooltip_text(Some(if all {
-            "Click to look at it again later"
+            "Mark as not reviewed (Space)"
         } else {
-            "Then go to the next file (Ctrl+M)"
+            "Mark this file as reviewed and go to the next (Space)"
         }));
         v.updating.set(false);
     }
@@ -734,6 +790,9 @@ impl App {
                             }
                         }
                         app.show_warnings(&sum.warnings);
+                        if let Some(at) = v.go_to.take() {
+                            v.pane.view.scroll_to_line(at);
+                        }
                     }
                     Err(e) if e.kind == Kind::Cancelled => return,
                     Err(e) => {
@@ -757,28 +816,69 @@ impl App {
         pane.clear_notes();
         pane.notes.set_widget_name(&text);
         for w in list {
-            let line = ui::row(10);
+            let line = ui::row(9);
             line.set_css_classes(if w.rule.is_serious() { &["note"] } else { &["note", "calm"] });
-            let icon = gtk::Image::from_icon_name(if w.rule.is_serious() {
-                "dialog-warning-symbolic"
-            } else {
-                "dialog-information-symbolic"
-            });
-            icon.set_valign(gtk::Align::Start);
-            icon.set_margin_top(2);
-            let texts = ui::column(1);
-            texts.set_hexpand(true);
-            texts.append(&ui::text(&format!("{}: {}", w.rule.title(), w.what), &["heading"]));
-            texts.append(&ui::text(w.rule.why(), &["caption"]));
-            line.append(&icon);
-            line.append(&texts);
-            if let Some(at) = w.line {
-                let b = gtk::Button::builder().label("Show").css_classes(["flat"]).valign(gtk::Align::Center).build();
-                let view = pane.view.clone();
-                b.connect_clicked(move |_| view.scroll_to_line(at));
-                line.append(&b);
-            }
+            let name = ui::label(w.rule.title(), &["warn", "b"]);
+            name.set_ellipsize(gtk::pango::EllipsizeMode::None);
+            name.set_valign(gtk::Align::BaselineFill);
+            let text = ui::text(&format!("{}. {}", w.what, w.rule.why()), &[]);
+            text.set_hexpand(true);
+            text.set_valign(gtk::Align::BaselineFill);
+            line.append(&name);
+            line.append(&text);
             pane.notes.append(&line);
+        }
+    }
+
+    /// All warnings with file and line. A click goes there.
+    fn list_warnings(self: &Rc<Self>, files: &[(ReviewFile, Summary)]) {
+        let v = &self.review;
+        // Serious ones first, else in the order of the files.
+        let mut all: Vec<(&RepoPath, &Warning)> =
+            files.iter().flat_map(|(f, s)| s.warnings.iter().map(move |w| (&f.path, w))).collect();
+        all.sort_by_key(|(_, w)| !w.rule.is_serious());
+        let n = all.len();
+        StatusBar::say(&self.stat.warnings, (n > 0).then(|| ui::count(n, "warning", "warnings")));
+        v.found.set_visible(n > 0);
+        let text = format!("{all:?}");
+        // Building them again would steal the keyboard focus.
+        if *v.listed.borrow() == text {
+            return;
+        }
+        v.listed.replace(text);
+        while let Some(c) = v.warnings.first_child() {
+            v.warnings.remove(&c);
+        }
+        for (path, w) in all.into_iter().take(200) {
+            let name = ui::label(w.rule.title(), &["warn"]);
+            name.set_width_request(104);
+            let place = ui::label("", &["m"]);
+            place.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+            place.set_text(&w.number.map_or_else(|| path.to_string(), |n| format!("{path}:{n}")));
+            let line = ui::row(10);
+            line.append(&name);
+            line.append(&place);
+            let b = gtk::Button::builder().child(&line).css_classes(["found"]).build();
+            b.set_tooltip_text(Some(&format!("{}: {path}. {}", w.rule.title(), w.what)));
+            let (path, at) = (path.clone(), w.line);
+            b.connect_clicked(glib::clone!(
+                #[weak(rename_to = app)]
+                self,
+                move |_| {
+                    let v = &app.review;
+                    v.list.select(&path);
+                    v.split.enter();
+                    if v.pane.shown().as_ref() == Some(&path) {
+                        if let Some(at) = at {
+                            v.pane.view.scroll_to_line(at);
+                        }
+                    } else {
+                        v.go_to.set(at);
+                        app.show_review_file(&path);
+                    }
+                }
+            ));
+            v.warnings.append(&b);
         }
     }
 }
@@ -792,7 +892,6 @@ fn point_item(p: &Point, now: Option<&str>) -> Item {
             (Some(b), PointKind::Recovery) => format!("Saved by Perch on {b}"),
             (None, _) => "Saved without a branch".into(),
         },
-        icon: if p.meta.kind == PointKind::Checkpoint { "starred-symbolic" } else { "document-revert-symbolic" },
         note: ui::ago((p.meta.created / 1000) as i64),
         current: now == Some(p.reference.as_str()),
         ..Default::default()

@@ -6,11 +6,13 @@
 //! its scroll position while an agent is writing.
 
 use crate::highlight::{self, Class, Language, State};
+use crate::theme;
 use adw::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib, graphene, pango};
 use perch_core::diff::{LineKind, TextDiff};
 use std::cell::{Cell, OnceCell, RefCell};
+use std::hash::{Hash, Hasher};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -32,6 +34,8 @@ pub enum Purpose {
     Commit,
     /// Blocks can be marked as reviewed.
     Review,
+    /// Each conflict can be settled.
+    Conflict,
     /// Nothing can be changed.
     Read,
 }
@@ -231,49 +235,34 @@ glib::wrapper! {
 
 struct Palette {
     add: gdk::RGBA,
-    add_strong: gdk::RGBA,
     del: gdk::RGBA,
-    del_strong: gdk::RGBA,
     add_mark: gdk::RGBA,
     del_mark: gdk::RGBA,
+    chosen: gdk::RGBA,
     empty: gdk::RGBA,
+    line: gdk::RGBA,
     number: gdk::RGBA,
-    classes: [(u16, u16, u16); 6],
+    add_strong: u32,
+    del_strong: u32,
+    classes: [u32; 6],
 }
 
-fn rgb(hex: u32, alpha: f32) -> gdk::RGBA {
-    let c = |s: u32| ((hex >> s) & 0xff) as f32 / 255.0;
-    gdk::RGBA::new(c(16), c(8), c(0), alpha)
-}
-
-fn palette(dark: bool, other: bool) -> Palette {
-    let p = |h: u32| {
-        let c = |s: u32| (((h >> s) & 0xff) * 257) as u16;
-        (c(16), c(8), c(0))
-    };
-    // Comment, Text, Number, Keyword, Type, Name
-    let classes = if dark {
-        [p(0x8f98a3), p(0x9ecbff), p(0xf2b880), p(0xd8a6ff), p(0x7fdbca), p(0x82b7ff)]
-    } else {
-        [p(0x5f6873), p(0x0a4c8c), p(0x8a4b00), p(0x7a2aa8), p(0x0b6b5d), p(0x1d4fa8)]
-    };
-    let (a, d) = match (dark, other) {
-        (false, false) => (0x1a9c5b, 0xd6453d),
-        (true, false) => (0x35b877, 0xf0625a),
-        (false, true) => (0x1f6fd6, 0xd97706),
-        (true, true) => (0x4b9bff, 0xf59e3b),
-    };
-    let (weak, strong) = if dark { (0.15, 0.36) } else { (0.11, 0.30) };
+fn palette(other: bool) -> Palette {
+    let dark = adw::StyleManager::default().is_dark();
+    let (c, x) = (theme::now(), theme::changed(dark, other));
     Palette {
-        add: rgb(a, weak),
-        add_strong: rgb(a, strong),
-        del: rgb(d, weak),
-        del_strong: rgb(d, strong),
-        add_mark: rgb(a, 1.0),
-        del_mark: rgb(d, 1.0),
-        empty: if dark { rgb(0xffffff, 0.025) } else { rgb(0x000000, 0.025) },
-        number: if dark { rgb(0xffffff, 0.50) } else { rgb(0x000000, 0.55) },
-        classes,
+        add: theme::rgba(x.add_bg),
+        del: theme::rgba(x.del_bg),
+        add_mark: theme::rgba(x.add),
+        del_mark: theme::rgba(x.del),
+        chosen: theme::rgba(c.acc),
+        empty: theme::rgba(c.panel),
+        line: theme::rgba(c.line),
+        number: theme::rgba(c.faint),
+        add_strong: x.add_hi,
+        del_strong: x.del_hi,
+        // Comment, Text, Number, Keyword, Type, Name
+        classes: [c.faint, c.string, c.ink, c.keyword, c.kind, c.function],
     }
 }
 
@@ -309,14 +298,14 @@ mod row {
             if o == gtk::Orientation::Horizontal {
                 return (160, 600, -1, -1);
             }
-            let (_, line) = v.char_size();
+            let line = v.char_size().line;
             let width = if for_size > 0 { for_size } else { 600 };
             let split = self.obj().is_split(&v);
             let room = v.text_width(width, split);
             let mut h = line;
             for l in self.layouts.borrow().iter().flatten() {
                 l.set_width(room * pango::SCALE);
-                h = h.max(l.pixel_size().1 + ABOVE + BELOW);
+                h = h.max(l.pixel_size().1);
             }
             (h, h, -1, -1)
         }
@@ -332,16 +321,14 @@ glib::wrapper! {
     pub struct Row(ObjectSubclass<row::Row>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
-/// Moves `y` a little so that the letters stand on a whole pixel. Between two
-/// pixels, GTK redraws one line too few and leaves specks of old text behind.
-fn on_pixel(l: &pango::Layout, y: f32, scale: f32) -> f32 {
-    let base = l.baseline() as f32 / pango::SCALE as f32;
-    ((y + base) * scale).round() / scale - base
+/// How far down the letters stand in the first line of a row. On a whole pixel,
+/// or else GTK redraws one line too few and leaves specks of old text behind.
+fn top_of(l: &pango::Layout, base: f32, scale: f32) -> f32 {
+    (base * scale).round() / scale - l.baseline() as f32 / pango::SCALE as f32
 }
 
-/// Space above and below the text of a row.
-const ABOVE: i32 = 1;
-const BELOW: i32 = 2;
+/// The bar at the left of a line that goes into the commit.
+const BAR: f32 = 3.0;
 
 impl Row {
     #[cfg(debug_assertions)]
@@ -416,9 +403,16 @@ impl Row {
             return;
         };
         let (w, h) = (self.width() as f32, self.height() as f32);
-        let p = palette(adw::StyleManager::default().is_dark(), v.other_colors.get());
+        let p = palette(v.other_colors.get());
         let layouts = self.imp().layouts.borrow();
         let g = v.gutter();
+        // Letters can reach a little out of the box that GTK redraws for them,
+        // and what was there before would stay as specks. So there is something
+        // invisible in the whole row that is another colour for another text.
+        let mut other = std::hash::DefaultHasher::new();
+        layouts.iter().flatten().for_each(|l| l.text().hash(&mut other));
+        let [a, b, c, ..] = other.finish().to_le_bytes().map(|x| f32::from(x) / 255.0);
+        s.append_color(&gdk::RGBA::new(a, b, c, 0.0), &graphene::Rect::new(0.0, 0.0, w, h));
         let one = |s: &gtk::Snapshot, i: u32, x: f32, w: f32, layout: &Option<pango::Layout>, both: bool| {
             if i == NONE {
                 s.append_color(&p.empty, &graphene::Rect::new(x, 0.0, w, h));
@@ -428,35 +422,32 @@ impl Row {
             let on = v.is_on(i as usize);
             let (back, mark, sign) = match l.kind {
                 LineKind::Add => (Some(&p.add), Some(&p.add_mark), "+"),
-                LineKind::Delete => (Some(&p.del), Some(&p.del_mark), "\u{2212}"),
+                LineKind::Delete => (Some(&p.del), Some(&p.del_mark), "-"),
                 LineKind::Context => (None, None, ""),
             };
             if let Some(b) = back {
                 s.append_color(b, &graphene::Rect::new(x, 0.0, w, h));
             }
-            // The tick: a filled bar when the line is in the commit, else a frame.
-            if let (Some(m), Purpose::Commit) = (mark, v.purpose.get()) {
-                let r = graphene::Rect::new(x, 0.0, g.tick, h);
+            // A blue bar when the line is in the commit. Green never means that.
+            if back.is_some() && v.purpose.get() == Purpose::Commit {
+                let r = graphene::Rect::new(x, 0.0, BAR, h);
                 if on {
-                    s.append_color(m, &r);
-                    v.text(s, self, "\u{2713}", x, g.tick, 1, &rgb(0xffffff, 1.0));
-                } else {
-                    let mut faint = *m;
-                    faint.set_alpha(if self.imp().hover_gutter.get() { 0.45 } else { 0.22 });
+                    s.append_color(&p.chosen, &r);
+                } else if self.imp().hover_gutter.get() {
+                    let mut faint = p.chosen;
+                    faint.set_alpha(0.4);
                     s.append_color(&faint, &r);
                 }
-            } else if let Some(m) = mark {
-                s.append_color(m, &graphene::Rect::new(x, 0.0, 3.0, h));
             }
-            let mut at = x + g.tick;
+            let mut at = x + BAR;
             let number = |n: u32| if n == 0 { String::new() } else { n.to_string() };
-            if both {
+            if both && !v.slim.get() {
                 v.text(s, self, &number(l.old), at, g.number, 2, &p.number);
                 at += g.number;
                 v.text(s, self, &number(l.new), at, g.number, 2, &p.number);
             } else {
-                let n = if l.kind == LineKind::Add || (l.kind == LineKind::Context && x > 0.0) { l.new } else { l.old };
-                v.text(s, self, &number(n), at, g.number, 2, &p.number);
+                let new = l.kind == LineKind::Add || (l.kind == LineKind::Context && (both || x > 0.0));
+                v.text(s, self, &number(if new { l.new } else { l.old }), at, g.number, 2, &p.number);
             }
             at += g.number;
             if let Some(m) = mark {
@@ -465,7 +456,7 @@ impl Row {
             at += g.sign;
             if let Some(t) = layout {
                 s.save();
-                s.translate(&graphene::Point::new(at.round(), on_pixel(t, ABOVE as f32, self.scale())));
+                s.translate(&graphene::Point::new(at.round(), top_of(t, v.char_size().base, self.scale())));
                 s.append_layout(t, &self.color());
                 s.restore();
             }
@@ -476,7 +467,7 @@ impl Row {
                 let half = (w / 2.0).floor();
                 one(s, a, 0.0, half, &layouts[0], false);
                 one(s, b, half, w - half, &layouts[1], false);
-                s.append_color(&p.empty, &graphene::Rect::new(half, 0.0, 1.0, h));
+                s.append_color(&p.line, &graphene::Rect::new(half, 0.0, 1.0, h));
             }
             RowKind::Block(_) => {}
         }
@@ -492,8 +483,8 @@ impl Row {
             RowKind::Pair(_, b) => (b, x - half),
             RowKind::Block(_) => return None,
         };
-        let numbers = if self.is_split(v) { 1.0 } else { 2.0 };
-        let hit = x <= f64::from(g.tick + g.number * numbers);
+        let numbers = if self.is_split(v) || v.slim.get() { 1.0 } else { 2.0 };
+        let hit = x <= f64::from(BAR + g.number * numbers + g.sign);
         let shown = v.shown.borrow();
         let changed = i != NONE && shown.as_ref()?.diff.lines[i as usize].kind != LineKind::Context;
         (hit && changed).then_some(i as usize)
@@ -506,8 +497,12 @@ impl Row {
 struct Bar {
     root: gtk::Box,
     check: gtk::CheckButton,
+    place: gtk::Label,
     label: gtk::Label,
-    discard: gtk::Button,
+    /// Stash and Discard, or for a conflict "Use ours" and "Use theirs".
+    first: gtk::Button,
+    second: gtk::Button,
+    edit: gtk::Button,
     reviewed: gtk::ToggleButton,
     index: Cell<u32>,
     updating: Cell<bool>,
@@ -515,13 +510,32 @@ struct Bar {
 
 // ---------------------------------------------------------------------- view
 
+/// The size of the letters.
+#[derive(Clone, Copy, Default)]
+struct Size {
+    width: i32,
+    /// From one line to the next.
+    line: i32,
+    base: f32,
+}
+
 struct Gutter {
-    tick: f32,
     number: f32,
     sign: f32,
 }
 
-type BlockAction = Box<dyn Fn(usize)>;
+type BlockAction = Box<dyn Fn(BlockDo, usize)>;
+
+/// What a button in the bar above a block asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockDo {
+    Stash,
+    Discard,
+    Ours,
+    Theirs,
+    Edit,
+    Reviewed,
+}
 
 pub struct Inner {
     pub root: gtk::ScrolledWindow,
@@ -540,10 +554,11 @@ pub struct Inner {
     reviewed: RefCell<Vec<bool>>,
     rows: RefCell<Vec<glib::WeakRef<Row>>>,
     bars: RefCell<Vec<Weak<Bar>>>,
-    size: Cell<(i32, i32)>,
+    size: Cell<Size>,
+    /// Only one column of numbers, for two diffs next to each other.
+    slim: Cell<bool>,
     changed: RefCell<Option<Box<dyn Fn()>>>,
-    on_discard: RefCell<Option<BlockAction>>,
-    on_reviewed: RefCell<Option<BlockAction>>,
+    on_block: RefCell<Option<BlockAction>>,
 }
 
 #[derive(Clone)]
@@ -561,14 +576,18 @@ impl Inner {
         self.on.borrow().get(line).copied().unwrap_or(true)
     }
 
-    fn char_size(&self) -> (i32, i32) {
+    fn char_size(&self) -> Size {
         let known = self.size.get();
-        if known.1 > 0 {
+        if known.line > 0 {
             return known;
         }
+        let font = self.list.pango_context().font_description().map_or(0, |f| f.size());
+        // 20 pixels for letters of 12.5, and more when the desktop has large text.
+        let line = if font > 0 { (font as f32 / pango::SCALE as f32 * 1.6).round() as i32 } else { 20 };
         let l = self.list.create_pango_layout(Some("0000000000"));
-        let (w, h) = l.pixel_size();
-        let size = ((w + 9) / 10, h.max(1) + ABOVE + BELOW);
+        l.set_attributes(Some(&plain(line)));
+        let width = (l.pixel_size().0 + 9) / 10;
+        let size = Size { width, line, base: l.baseline() as f32 / pango::SCALE as f32 };
         if self.list.is_mapped() {
             self.size.set(size);
         }
@@ -576,16 +595,17 @@ impl Inner {
     }
 
     fn gutter(&self) -> Gutter {
-        let c = self.char_size().0 as f32;
+        let c = self.char_size().width as f32;
         let digits = self.shown.borrow().as_ref().map_or(3, |s| s.digits) as f32;
-        let tick = if self.purpose.get() == Purpose::Commit { 20.0 } else { 6.0 };
-        Gutter { tick, number: c * digits + 10.0, sign: c + 10.0 }
+        let (number, sign) = if self.slim.get() { (36.0, 20.0) } else { (40.0, 22.0) };
+        Gutter { number: (c * digits + 6.0).max(number), sign }
     }
 
     fn text_width(&self, width: i32, split: bool) -> i32 {
         let g = self.gutter();
-        let (w, numbers) = if split { (width / 2, 1.0) } else { (width, 2.0) };
-        (w - (g.tick + g.number * numbers + g.sign) as i32 - 8).max(40)
+        let numbers = if split || self.slim.get() { 1.0 } else { 2.0 };
+        let w = if split { width / 2 } else { width };
+        (w - (BAR + g.number * numbers + g.sign) as i32 - 8).max(40)
     }
 
     /// Draws a short text. `align` is 1 for the middle and 2 for the right.
@@ -595,13 +615,15 @@ impl Inner {
             return;
         }
         let l = row.create_pango_layout(Some(text));
+        let attrs = plain(self.char_size().line);
+        if align == 2 {
+            attrs.insert(pango::AttrFloat::new_scale(0.92));
+        }
+        l.set_attributes(Some(&attrs));
         let tw = l.pixel_size().0 as f32;
-        let x = match align {
-            1 => x + (w - tw) / 2.0,
-            _ => x + w - tw - 4.0,
-        };
+        let x = if align == 1 { x + (w - tw) / 2.0 } else { x + w - tw };
         s.save();
-        s.translate(&graphene::Point::new(x.round(), on_pixel(&l, ABOVE as f32, row.scale())));
+        s.translate(&graphene::Point::new(x.round(), top_of(&l, self.char_size().base, row.scale())));
         s.append_layout(&l, color);
         s.restore();
     }
@@ -610,20 +632,22 @@ impl Inner {
         let shown = self.shown.borrow();
         let s = shown.as_ref().expect("rows exist only while a diff is shown");
         let text = s.text(i);
-        let p = palette(adw::StyleManager::default().is_dark(), self.other_colors.get());
-        let attrs = plain();
+        let p = palette(self.other_colors.get());
+        let attrs = plain(self.char_size().line);
         if let Some(lang) = s.lang {
             let mut spans = Vec::new();
             highlight::line(lang, &text, s.state(i), &mut spans);
             for (r, class) in spans {
-                let (red, green, blue) = p.classes[match class {
-                    Class::Comment => 0,
-                    Class::Text => 1,
-                    Class::Number => 2,
-                    Class::Keyword => 3,
-                    Class::Type => 4,
-                    Class::Name => 5,
-                }];
+                let (red, green, blue) = theme::wide(
+                    p.classes[match class {
+                        Class::Comment => 0,
+                        Class::Text => 1,
+                        Class::Number => 2,
+                        Class::Keyword => 3,
+                        Class::Type => 4,
+                        Class::Name => 5,
+                    }],
+                );
                 let mut a = pango::AttrColor::new_foreground(red, green, blue);
                 a.set_start_index(r.start as u32);
                 a.set_end_index(r.end as u32);
@@ -635,12 +659,8 @@ impl Inner {
             && let Some(r) = different(&text, &s.text(s.partner[i] as usize))
         {
             let c = if s.diff.lines[i].kind == LineKind::Add { p.add_strong } else { p.del_strong };
-            let part = |v: f32| (v * 65535.0) as u16;
-            let mut a = pango::AttrColor::new_background(part(c.red()), part(c.green()), part(c.blue()));
-            a.set_start_index(r.start as u32);
-            a.set_end_index(r.end as u32);
-            attrs.insert(a);
-            let mut a = pango::AttrInt::new_background_alpha(part(c.alpha()));
+            let (red, green, blue) = theme::wide(c);
+            let mut a = pango::AttrColor::new_background(red, green, blue);
             a.set_start_index(r.start as u32);
             a.set_end_index(r.end as u32);
             attrs.insert(a);
@@ -649,7 +669,7 @@ impl Inner {
         l.set_attributes(Some(&attrs));
         l.set_wrap(pango::WrapMode::WordChar);
         let mut tabs = pango::TabArray::new(1, true);
-        tabs.set_tab(0, pango::TabAlign::Left, self.char_size().0 * 4);
+        tabs.set_tab(0, pango::TabAlign::Left, self.char_size().width * 4);
         l.set_tabs(Some(&tabs));
         if s.diff.lines[i].no_eol && s.diff.lines[i].kind != LineKind::Context {
             row.set_tooltip_text(Some("There is no line break at the end of this file"));
@@ -677,21 +697,41 @@ impl Inner {
         let i = b.index.get() as usize;
         let Some(h) = s.diff.hunks.get(i) else { return };
         b.updating.set(true);
-        let (from, count) = if h.new_count > 0 { (h.new_start, h.new_count) } else { (h.old_start, h.old_count) };
-        let mut text = if count == 1 {
-            format!("Line {from}")
-        } else {
-            format!("Lines {from}\u{2013}{}", from + count.saturating_sub(1))
-        };
+        b.place.set_text(&format!("@@ -{},{} +{},{} @@", h.old_start, h.old_count, h.new_start, h.new_count));
+        let last = (h.new_start + h.new_count.saturating_sub(1)).max(h.new_start);
+        b.place.set_tooltip_text(Some(&format!("Lines {} to {last}", h.new_start)));
         let heading = clipped(s.diff.heading(i), LONGEST);
-        if !heading.trim().is_empty() {
-            text = format!("{text}   {}", heading.trim());
+        b.label.set_text(&place_name(&heading));
+        if i == 0 {
+            b.root.add_css_class("first");
+        } else {
+            b.root.remove_css_class("first");
         }
-        b.label.set_text(&text);
-        let commit = self.purpose.get() == Purpose::Commit;
+        let purpose = self.purpose.get();
+        let commit = purpose == Purpose::Commit;
+        let asks = purpose == Purpose::Conflict
+            && h.lines.clone().any(|i| {
+                let l = s.diff.bytes(i);
+                s.diff.lines[i].kind == LineKind::Add
+                    && (l.starts_with(b"<<<<<<<") || l.starts_with(b"=======") || l.starts_with(b">>>>>>>"))
+            });
         b.check.set_visible(commit);
-        b.discard.set_visible(commit && self.on_discard.borrow().is_some());
-        b.reviewed.set_visible(self.purpose.get() == Purpose::Review);
+        let able = self.on_block.borrow().is_some() && !self.splitting.get();
+        for x in [&b.first, &b.second] {
+            x.set_visible(able && (commit || asks));
+        }
+        b.edit.set_visible(able && asks);
+        let (one, two) = if asks { ("Use ours", "Use theirs") } else { ("Stash", "Discard") };
+        b.first.set_label(one);
+        b.second.set_label(two);
+        let (one, two) = if asks {
+            ("Keep only the version of the current side here", "Keep only the version that comes in here")
+        } else {
+            ("Put these lines aside", "Put these lines back to the last commit")
+        };
+        b.first.set_tooltip_text(Some(one));
+        b.second.set_tooltip_text(Some(two));
+        b.reviewed.set_visible(purpose == Purpose::Review);
         if commit {
             let mut changed =
                 h.lines.clone().filter(|i| s.diff.lines[*i].kind != LineKind::Context).map(|i| self.is_on(i));
@@ -702,7 +742,7 @@ impl Inner {
         }
         let done = self.reviewed.borrow().get(i).copied().unwrap_or(false);
         b.reviewed.set_active(done);
-        b.reviewed.set_label(if done { "\u{2713} Reviewed" } else { "Mark as reviewed" });
+        b.reviewed.set_label(if done { "Reviewed" } else { "Mark reviewed" });
         b.updating.set(false);
     }
 
@@ -802,11 +842,37 @@ fn from_word_start(a: &str, r: std::ops::Range<usize>) -> std::ops::Range<usize>
     }
 }
 
+/// The line that git found above a hunk, if it names a place. Without a rule
+/// for the language git takes the first line that starts with a letter.
+fn place_name(heading: &str) -> String {
+    let h = heading.trim();
+    let noise = ["import ", "from ", "use ", "using ", "package ", "#include", "require", "@import"];
+    if noise.iter().any(|n| h.starts_with(n)) {
+        return String::new();
+    }
+    let h = h.trim_end_matches('{').trim_end();
+    // describe("Cart", () => {
+    h.strip_suffix(", () =>").map_or_else(|| h.to_owned(), |h| format!("{h})"))
+}
+
+/// Looks at a view without keeping it.
+pub struct WeakView(Weak<Inner>);
+
+impl WeakView {
+    pub fn is_split(&self) -> Option<bool> {
+        self.0.upgrade().map(|v| v.split.get())
+    }
+}
+
 impl DiffView {
+    pub fn downgrade(&self) -> WeakView {
+        WeakView(Rc::downgrade(&self.0))
+    }
+
     pub fn new() -> Self {
         let lines: Lines = glib::Object::new();
         let selection = gtk::MultiSelection::new(Some(lines.clone()));
-        let list = gtk::ListView::builder().model(&selection).css_classes(["diff", "monospace"]).build();
+        let list = gtk::ListView::builder().model(&selection).css_classes(["diff"]).build();
         list.update_property(&[gtk::accessible::Property::Label("Changes in this file")]);
         let root = gtk::ScrolledWindow::builder()
             .child(&list)
@@ -829,10 +895,10 @@ impl DiffView {
             reviewed: RefCell::default(),
             rows: RefCell::default(),
             bars: RefCell::default(),
-            size: Cell::new((0, 0)),
+            size: Cell::default(),
+            slim: Cell::new(false),
             changed: RefCell::default(),
-            on_discard: RefCell::default(),
-            on_reviewed: RefCell::default(),
+            on_block: RefCell::default(),
         }));
         v.list.set_factory(Some(&v.factory()));
 
@@ -860,7 +926,7 @@ impl DiffView {
         let w = Rc::downgrade(&v.0);
         let restyle = move || {
             if let Some(v) = w.upgrade() {
-                v.size.set((0, 0));
+                v.size.take();
                 v.each_row(|r| r.load(&v));
             }
         };
@@ -900,6 +966,9 @@ impl DiffView {
     pub fn set_purpose(&self, p: Purpose) {
         self.purpose.set(p);
     }
+    pub fn purpose(&self) -> Purpose {
+        self.purpose.get()
+    }
     pub fn set_splitting(&self) {
         self.splitting.set(true);
     }
@@ -910,11 +979,13 @@ impl DiffView {
     pub fn connect_changed(&self, f: impl Fn() + 'static) {
         *self.changed.borrow_mut() = Some(Box::new(f));
     }
-    pub fn connect_discard(&self, f: impl Fn(usize) + 'static) {
-        *self.on_discard.borrow_mut() = Some(Box::new(f));
+    /// A button above a block was clicked.
+    pub fn connect_block(&self, f: impl Fn(BlockDo, usize) + 'static) {
+        *self.on_block.borrow_mut() = Some(Box::new(f));
     }
-    pub fn connect_reviewed(&self, f: impl Fn(usize) + 'static) {
-        *self.on_reviewed.borrow_mut() = Some(Box::new(f));
+    #[expect(dead_code, reason = "for the Agents view, which comes next")]
+    pub fn set_slim(&self) {
+        self.slim.set(true);
     }
 
     pub fn set_split(&self, split: bool) {
@@ -1117,22 +1188,37 @@ fn new_row(v: &Rc<Inner>) -> Row {
 
 fn new_bar(v: &Rc<Inner>) -> Rc<Bar> {
     let root = crate::ui::cell(gtk::Orientation::Horizontal, 8);
-    root.add_css_class("block-bar");
-    let check = gtk::CheckButton::builder().tooltip_text("Put this block into the commit").build();
-    check.update_property(&[gtk::accessible::Property::Label("Put this block into the commit")]);
-    let label = gtk::Label::builder()
-        .xalign(0.0)
-        .hexpand(true)
-        .ellipsize(pango::EllipsizeMode::End)
-        .css_classes(["caption", "dim-label"])
-        .build();
-    let discard = gtk::Button::builder().label("Discard block\u{2026}").css_classes(["flat", "caption"]).build();
-    let reviewed = gtk::ToggleButton::builder().css_classes(["flat", "caption", "review-toggle"]).build();
+    root.add_css_class("hunk");
+    let check = gtk::CheckButton::builder().tooltip_text("Commit this hunk").valign(gtk::Align::Center).build();
+    check.update_property(&[gtk::accessible::Property::Label("Commit this hunk")]);
+    let place = crate::ui::label("", &["m", "faint"]);
+    let label = crate::ui::label("", &["m", "dim"]);
+    label.set_hexpand(true);
+    let button = || gtk::Button::builder().css_classes(["txt", "low"]).valign(gtk::Align::Center).build();
+    let (first, second, edit) = (button(), button(), button());
+    edit.set_label("Open in editor");
+    let reviewed = gtk::ToggleButton::builder().css_classes(["txt", "low"]).valign(gtk::Align::Center).build();
+    let buttons = crate::ui::cell(gtk::Orientation::Horizontal, 0);
+    for x in [&first, &second, &edit] {
+        buttons.append(x);
+    }
+    buttons.append(&reviewed);
     root.append(&check);
+    root.append(&place);
     root.append(&label);
-    root.append(&discard);
-    root.append(&reviewed);
-    let b = Rc::new(Bar { root, check, label, discard, reviewed, index: Cell::new(0), updating: Cell::new(false) });
+    root.append(&buttons);
+    let b = Rc::new(Bar {
+        root,
+        check,
+        place,
+        label,
+        first,
+        second,
+        edit,
+        reviewed,
+        index: Cell::new(0),
+        updating: Cell::new(false),
+    });
 
     let (w, bar) = (Rc::downgrade(v), Rc::downgrade(&b));
     b.check.connect_toggled(move |c| {
@@ -1144,29 +1230,39 @@ fn new_bar(v: &Rc<Inner>) -> Rc<Bar> {
             v.set_lines(lines, c.is_active());
         }
     });
-    let (w, bar) = (Rc::downgrade(v), Rc::downgrade(&b));
-    b.discard.connect_clicked(move |_| {
-        if let (Some(v), Some(b)) = (w.upgrade(), bar.upgrade())
-            && let Some(f) = v.on_discard.borrow().as_ref()
-        {
-            f(b.index.get() as usize);
-        }
-    });
+    for (button, commit, conflict) in [
+        (&b.first, BlockDo::Stash, BlockDo::Ours),
+        (&b.second, BlockDo::Discard, BlockDo::Theirs),
+        (&b.edit, BlockDo::Edit, BlockDo::Edit),
+    ] {
+        let (w, bar) = (Rc::downgrade(v), Rc::downgrade(&b));
+        button.connect_clicked(move |_| {
+            if let (Some(v), Some(b)) = (w.upgrade(), bar.upgrade())
+                && let Some(f) = v.on_block.borrow().as_ref()
+            {
+                let what = if v.purpose.get() == Purpose::Conflict { conflict } else { commit };
+                f(what, b.index.get() as usize);
+            }
+        });
+    }
     let (w, bar) = (Rc::downgrade(v), Rc::downgrade(&b));
     b.reviewed.connect_toggled(move |_| {
         if let (Some(v), Some(b)) = (w.upgrade(), bar.upgrade())
             && !b.updating.get()
-            && let Some(f) = v.on_reviewed.borrow().as_ref()
+            && let Some(f) = v.on_block.borrow().as_ref()
         {
-            f(b.index.get() as usize);
+            f(BlockDo::Reviewed, b.index.get() as usize);
         }
     });
     b
 }
 
 /// Long lines break without a hyphen, because it would look like a part of the code.
-fn plain() -> pango::AttrList {
+/// Signs such as `=>` stay two letters, as they are in the file.
+fn plain(line: i32) -> pango::AttrList {
     let attrs = pango::AttrList::new();
+    attrs.insert(pango::AttrInt::new_line_height_absolute(line * pango::SCALE));
+    attrs.insert(pango::AttrFontFeatures::new("liga 0, calt 0, tnum 1"));
     attrs.insert(pango::AttrInt::new_insert_hyphens(false));
     attrs
 }
@@ -1184,8 +1280,16 @@ mod tests {
     }
 
     #[test]
+    fn a_hunk_names_its_place() {
+        assert_eq!(place_name("export class Cart {"), "export class Cart");
+        assert_eq!(place_name("describe(\"Cart\", () => {"), "describe(\"Cart\")");
+        assert_eq!(place_name("import { Money } from \"./money\";"), "");
+        assert_eq!(place_name("fn used(a: u8) -> u8 {"), "fn used(a: u8) -> u8");
+    }
+
+    #[test]
     fn long_lines_get_no_hyphens() {
-        assert!(plain().to_str().contains("insert-hyphens false"), "{}", plain().to_str());
+        assert!(plain(20).to_str().contains("insert-hyphens false"), "{}", plain(20).to_str());
     }
 
     #[test]

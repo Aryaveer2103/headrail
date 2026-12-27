@@ -28,14 +28,16 @@ pub struct Warning {
     pub what: String,
     /// The line in the diff to show, if there is one.
     pub line: Option<usize>,
+    /// The number of that line in the file, or in the old file if it is gone.
+    pub number: Option<u32>,
 }
 
 impl Rule {
     pub fn title(self) -> &'static str {
         match self {
             Self::PossibleSecret => "Possible secret",
-            Self::TestsDeleted => "Tests deleted",
-            Self::TestsSkipped => "Tests skipped",
+            Self::TestsDeleted => "Test deleted",
+            Self::TestsSkipped => "Test skipped",
             Self::ChecksRemoved => "Test checks removed",
             Self::LargeDeletion => "Large deletion",
             Self::AutomationChanged => "Automation changed",
@@ -51,9 +53,7 @@ impl Rule {
             Self::PossibleSecret => {
                 "This looks like a password or key. Once it is committed and pushed, other people can read it, even if you delete it later."
             }
-            Self::TestsDeleted => {
-                "Deleting a test can make a problem disappear without fixing it. Check that the test was really not needed any more."
-            }
+            Self::TestsDeleted => "A missing test can hide a problem instead of fixing it.",
             Self::TestsSkipped => "A skipped test no longer checks anything, but the test run still passes.",
             Self::ChecksRemoved => {
                 "A test with fewer checks passes more easily. Make sure it still tests what it should."
@@ -89,6 +89,15 @@ impl Rule {
     }
 }
 
+/// The name between quotes, as in `it("adds two numbers", ...`.
+fn name_of_test(line: &str) -> Option<String> {
+    let at = line.find(['"', '\'', '`'])?;
+    let quote = line[at..].chars().next()?;
+    let rest = &line[at + 1..];
+    let name = rest[..rest.find(quote)?].trim();
+    (!name.is_empty()).then(|| name.chars().take(80).collect())
+}
+
 const LARGE_DELETION: usize = 100;
 
 /// Checks one changed file. `diff` is `None` when it is too large to read.
@@ -97,9 +106,15 @@ pub fn check(path: &RepoPath, change: Change, diff: Option<&Diff>) -> Vec<Warnin
     let lower = full.to_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
     let mut out: Vec<Warning> = Vec::new();
-    let mut add = |rule, what: String, line| out.push(Warning { rule, what, line });
     let test_file = is_test_file(&full);
     let text = diff.and_then(Diff::text);
+    let mut add = |rule, what: String, line: Option<usize>| {
+        let number = line.and_then(|i| {
+            let l = text?.lines.get(i)?;
+            Some(if l.new > 0 { l.new } else { l.old })
+        });
+        out.push(Warning { rule, what, line, number });
+    };
 
     if change != Change::Deleted {
         if is_secret_file(name) {
@@ -124,7 +139,11 @@ pub fn check(path: &RepoPath, change: Change, diff: Option<&Diff>) -> Vec<Warnin
             let n = gone - new;
             add(
                 Rule::TestsDeleted,
-                if n == 1 { "1 test was removed".into() } else { format!("{n} tests were removed") },
+                match first(LineKind::Delete, &is_test).and_then(|i| name_of_test(&line(t, i))) {
+                    Some(name) if gone == 1 => format!("\u{201c}{name}\u{201d} is gone"),
+                    _ if n == 1 => "1 test is gone".into(),
+                    _ => format!("{n} tests are gone"),
+                },
                 first(LineKind::Delete, &is_test),
             );
         }

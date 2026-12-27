@@ -82,7 +82,7 @@ pub fn message_fields(
     let text =
         gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).accepts_tab(false).css_classes(["message"]).build();
     text.buffer().set_text(more.trim());
-    text.update_property(&[gtk::accessible::Property::Label("More details, optional")]);
+    ui::name(&text, "More details, optional");
     let scroll = gtk::ScrolledWindow::builder()
         .child(&text)
         .min_content_height(80)
@@ -518,7 +518,6 @@ impl SplitForm {
         ));
         small.add_setter(&paned, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
         small.add_setter(&paned, "position", Some(&140.to_value()));
-        me.pane.make_narrow(&small);
         d.add_breakpoint(small);
 
         let (tx, rx) = async_channel::bounded(1);

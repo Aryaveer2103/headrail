@@ -290,7 +290,7 @@ impl Board {
             let b = gtk::Button::builder().label(label).tooltip_text(tip).build();
             // GTK would read only the text on the button, the same on each card.
             b.reset_relation(gtk::AccessibleRelation::LabelledBy);
-            b.update_property(&[gtk::accessible::Property::Label(&format!("{label}: {name}"))]);
+            ui::name(&b, &format!("{label}: {name}"));
             b
         };
         let title = ui::label(&name, &["heading"]);
@@ -591,7 +591,7 @@ impl Board {
         let pick = |title: &str, at: u32| {
             let d = gtk::DropDown::from_strings(&names);
             d.set_selected(at);
-            d.update_property(&[gtk::accessible::Property::Label(title)]);
+            ui::name(&d, title);
             d
         };
         let (first, second) = (pick("First workspace", 0), pick("Second workspace", 1));
@@ -683,8 +683,8 @@ impl Comparison {
                 list.select(&p);
                 self.show(&p);
             }
-            None if a == b => pane.say("view-dual-symbolic", "Choose two different ones", ""),
-            None => pane.say("object-select-symbolic", "Neither changed anything", ""),
+            None if a == b => pane.say("Choose two different ones."),
+            None => pane.say("Neither changed anything."),
         }
     }
 
@@ -711,7 +711,7 @@ impl Comparison {
             let r = ui::blocking(move || repo.compare_file((&a, &b), &c, LARGE, &stop)).await;
             match r {
                 _ if cancel.is_cancelled() => {}
-                Ok(_) if same => pane.say("object-select-symbolic", "The same in both", ""),
+                Ok(_) if same => pane.say("The same in both."),
                 Ok(d) => pane.show(&p, d),
                 Err(e) if e.kind == Kind::Cancelled => {}
                 Err(e) => pane.show_error(&p, &e),
@@ -735,7 +735,7 @@ fn copy_rows(body: &gtk::Box, ignored: &[Ignored]) -> Vec<gtk::CheckButton> {
         .map(|i| {
             let c = gtk::CheckButton::builder().valign(gtk::Align::Center).build();
             let name = i.path.to_string();
-            c.update_property(&[gtk::accessible::Property::Label(&name)]);
+            ui::name(&c, &name);
             let row = adw::ActionRow::builder().use_markup(false).title(&name).activatable_widget(&c).build();
             if i.secret {
                 row.set_subtitle("May hold passwords or keys");

@@ -31,8 +31,8 @@ pub fn count(app: &std::rc::Rc<crate::window::App>) {
     note("changes list", &app.changes.pane.view.list);
     note("review list", &app.review.pane.view.list);
     note("history", &app.history.side);
-    note("sync", &app.sync.root);
-    note("branch button", &app.branch_button.button);
+    note("top bar", &app.bar.root);
+    note("branch button", &app.bar.branch.button);
 }
 
 pub fn write_places(window: &adw::ApplicationWindow) {

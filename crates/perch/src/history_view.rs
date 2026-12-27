@@ -5,6 +5,7 @@ use crate::diff_pane::{DiffPane, images};
 use crate::diff_view::Purpose;
 use crate::file_list::{FileList, FileRow};
 use crate::graph_view::GraphCell;
+use crate::shell::Split;
 use crate::ui;
 use crate::window::App;
 use adw::prelude::*;
@@ -77,8 +78,8 @@ fn kind_of(n: &Name) -> (&'static str, &'static str) {
 }
 
 pub struct History {
+    pub split: Rc<Split>,
     pub side: gtk::Box,
-    pub main: gtk::Box,
     pub pane: DiffPane,
     pub search: gtk::SearchEntry,
     line: gtk::Box,
@@ -279,7 +280,7 @@ impl History {
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let selection = gtk::SingleSelection::builder().model(&store).autoselect(false).can_unselect(true).build();
         let list = gtk::ListView::builder().model(&selection).css_classes(["commits"]).build();
-        list.update_property(&[gtk::accessible::Property::Label("Commits")]);
+        ui::name(&list, "Commits");
         let scroll =
             gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
         let empty = adw::StatusPage::builder().css_classes(["compact"]).build();
@@ -379,9 +380,10 @@ impl History {
         let main = ui::column(0);
         detail.set_vexpand(true);
         main.append(&detail);
+        let split = Split::new(&side, &main, &pane.back);
         Self {
+            split,
             side,
-            main,
             pane,
             search,
             paned,
@@ -422,13 +424,11 @@ impl History {
     }
 
     /// Puts the files above the diff instead of next to it.
-    pub fn make_narrow(&self, b: &adw::Breakpoint) {
-        b.add_setter(&self.paned, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
-        b.add_setter(&self.paned, "position", Some(&150.to_value()));
-        b.add_setter(&self.line, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
-        b.add_setter(&self.line, "spacing", Some(&6.to_value()));
-        b.add_setter(&self.menu, "halign", Some(&gtk::Align::Start.to_value()));
-        b.add_setter(&self.body_scroll, "max-content-height", Some(&70.to_value()));
+    pub fn set_narrow(&self, narrow: bool) {
+        let way = if narrow { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal };
+        self.paned.set_orientation(way);
+        self.paned.set_position(if narrow { 150 } else { 230 });
+        self.line.set_orientation(way);
     }
 
     pub fn reset(&self) {
@@ -447,7 +447,7 @@ impl History {
         self.huge.replace(None);
         self.store.remove_all();
         self.files.set_rows(Vec::new());
-        self.pane.say("", "", "");
+        self.pane.say("");
         self.detail.set_visible_child_name("none");
         self.loading.set(false);
     }
@@ -804,7 +804,7 @@ impl App {
                 let mut list = match r {
                     Ok(l) => l,
                     Err(e) => {
-                        return h.pane.say("dialog-information-symbolic", "This commit could not be read", &e.message);
+                        return h.pane.say(&e.message);
                     }
                 };
                 list.sort_by(|a, b| a.path.cmp(&b.path));
@@ -816,7 +816,7 @@ impl App {
                         h.files.select(&p);
                         app.show_commit_file(&p);
                     }
-                    None => h.pane.say("object-select-symbolic", "This commit changed no files", ""),
+                    None => h.pane.say("This commit changed no files."),
                 }
             }
         ));

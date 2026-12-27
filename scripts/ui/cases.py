@@ -3,7 +3,12 @@
 import shutil, pathlib, subprocess, time
 
 import demo
+import sample
 from drive import Desk
+
+
+# The width of the views at the side.
+SIDE = 170
 
 
 def row(d, name):
@@ -11,8 +16,9 @@ def row(d, name):
 
 
 def tick(d, name):
-    x, y, w, h = d.spot(name, "Label", exact=True)
-    d.x.click(34 * d.scale, (y + h) * d.scale)
+    path = lambda p: p[0] == "GtkLabel" and p[6].endswith(name) and p[1] > SIDE
+    x, y, w, h = d.wait(lambda: next((p[1:5] for p in d.places() if path(p)), None), name)
+    d.x.click((x - 19) * d.scale, (y + h // 2) * d.scale)
     time.sleep(0.25)
 
 
@@ -25,8 +31,8 @@ def commit(d, text):
 def test_open_first_repo_and_see_a_diff():
     with Desk() as d:
         d.start()
-        d.see("Open a folder")
-        d.see("Clone from a link")
+        d.see("Open\u2026")
+        d.see("Clone\u2026")
         d.app.terminate()
         d.app.wait()
         r = demo.shop(d)
@@ -52,17 +58,18 @@ def test_commit_some_files_and_lines():
         d.see("Commit 1 file to main")
         # Leave the two padding lines out by clicking their ticks.
         for text in ("  padding: 12px;", "  padding: 16px;"):
-            d.click(text, "Row", dx=8)
+            d.click(text, "Row", dx=60)
         d.see("Added line 7, not in the commit")
         commit(d, "Round the corners")
-        d.see("Committed just now: Round the corners")
+        d.see("Committed", exact=True)
+        assert d.git("log", "-1", "--format=%s", cwd=r) == "Round the corners\n"
         assert d.git("show", "HEAD:public/style.css", cwd=r) == "body {\n  font-family: system-ui;\n  color: #1c2330;\n}\n\n.cart {\n  padding: 12px;\n  border-radius: 8px;\n}\n"
         assert d.git("show", "--name-only", "--format=", "HEAD", cwd=r).split() == ["public/style.css"]
         assert before == {p: (r / p).read_bytes() for p in before}, "working files must not change"
         # Undo brings the message and the changes back.
-        d.press("Undo commit")
-        d.see("The commit was taken back")
-        assert d.text_of("Summary of the commit") == "Round the corners"
+        d.press("Undo", exact=True)
+        d.see("Undid the commit")
+        assert d.text_of("Commit message, summary") == "Round the corners"
         assert "border-radius" not in d.git("show", "HEAD:public/style.css", cwd=r)
         assert before == {p: (r / p).read_bytes() for p in before}
 
@@ -73,15 +80,15 @@ def test_amend():
         d.start(r, wait="No changes")
         demo.write(r, "a.txt", "1\n")
         d.see("a.txt")
-        d.click("Change the last commit (amend)", dx=10)
-        d.see("Change the last commit", role="label", exact=True)
-        assert d.text_of("Summary of the commit") == "Explain how to run it"
+        d.click("Amend last commit", dx=6)
+        d.see("Amend last commit", role="button", exact=True)
+        assert d.text_of("Commit message, summary") == "Explain how to run it"
         d.do("commit-message")
         d.key("end")
         d.type(" and stop it")
         n = d.git("rev-list", "--count", "HEAD", cwd=r)
         d.key("ctrl+enter")
-        d.see("The last commit was changed")
+        d.see("Amended the last commit")
         assert d.git("log", "-1", "--format=%s", cwd=r).strip() == "Explain how to run it and stop it"
         assert d.git("rev-list", "--count", "HEAD", cwd=r) == n
 
@@ -92,8 +99,9 @@ def test_discard_and_undo():
         demo.edit(r)
         d.start(r, wait="style.css")
         css, new = (r / "public/style.css").read_bytes(), (r / "src/coupon.ts").read_bytes()
-        d.press("Discard block")
         d.press("Discard", exact=True)
+        d.see("Discard this hunk?")
+        d.answer("Discard")
         d.see("Changes discarded")
         d.gone("style.css", role="list item")
         assert b"#223" in (r / "public/style.css").read_bytes()
@@ -103,7 +111,7 @@ def test_discard_and_undo():
         d.do("discard-all")
         d.see("New files are deleted.")
         d.shot("discard-dialog")
-        d.press("Discard", exact=True)
+        d.answer("Discard")
         d.wait(lambda: not (r / "src/coupon.ts").exists(), "the new file to go")
         d.see("Everything is committed")
         d.press("Undo")
@@ -126,7 +134,7 @@ def test_new_edits_show_up_without_a_jump():
         d.see("line 0 changed")
         d.x.scroll(800, 500, 60)
         time.sleep(0.8)
-        rows = lambda: [p for p in d.places() if "DiffRow" in p[0] and p[2] > 130]
+        rows = lambda: [p for p in d.places() if "DiffRow" in p[0] and p[2] > 110]
         _, _, y, *_, name = rows()[0]
         assert "line 0 " not in name, "the list did not scroll"
         # An agent adds lines above, and a new file.
@@ -146,7 +154,7 @@ def test_create_and_clone():
     with Desk() as d:
         shop = demo.shop(d)
         d.start()
-        d.click("Create a new repo")
+        d.click("Create\u2026", exact=True)
         d.see("Name")
         d.type("notes")
         d.press("Create", exact=True)
@@ -226,34 +234,37 @@ def test_send_and_get():
     with Desk() as d:
         r = demo.shop(d)
         server = d.dir / "server/tea-shop.git"
-        d.start(r, wait="Check for news (fetch)")
+        d.start(r, wait="Fetch")
         d.shot("sync-fetch")
         demo.write(r, "a.txt", "mine\n")
         d.see("a.txt")
         commit(d, "Mine")
-        d.see("Send 1 commit (push)")
+        d.see("Push 1 commit to origin")
+        time.sleep(0.4)
         d.shot("sync-push")
-        d.click("Send 1 commit (push)")
-        d.see("Everything is on the server now")
+        d.click("Push", exact=True)
+        d.see("Pushed")
         assert head(d, r) == head(d, server, "main")
         friend(d, lambda f: demo.write(f, "b.txt", "theirs\n"), "Theirs")
-        d.click("Check for news (fetch)")
-        d.see("1 new commit to get")
-        d.click("Get 1 commit (pull)")
-        d.see("Got the new commits")
+        d.click("Fetch", exact=True)
+        d.see("1 new commit to pull")
+        d.click("Pull", exact=True)
+        d.see("Pulled the new commits")
         assert (r / "b.txt").read_text() == "theirs\n"
         # Both sides move on. A push explains itself and offers to pull.
         friend(d, lambda f: demo.write(f, "c.txt", "theirs\n"), "More")
         demo.write(r, "d.txt", "mine\n")
         d.see("d.txt")
         commit(d, "Also mine")
-        d.click("Send 1 commit (push)")
+        d.see("Push 1 commit to origin")
+        time.sleep(0.4)
+        d.click("Push", exact=True)
         d.see("The server has commits that you do not have")
         d.shot("push-diverged")
-        d.press("Get them (pull)")
-        d.see("Got the new commits")
+        d.press("Pull", exact=True)
+        d.see("Pulled the new commits")
         d.do("push")
-        d.see("Everything is on the server now")
+        d.see("Pushed")
         assert head(d, r) == head(d, server, "main")
 
 
@@ -262,22 +273,22 @@ def test_publish_and_force_push():
         r = demo.shop(d, server=False)
         server = d.dir / "new.git"
         d.git("init", "-q", "--bare", str(server), cwd=d.dir)
-        d.start(r, wait="Put it on a server (publish)")
-        d.click("Put it on a server (publish)")
+        d.start(r, wait="Only on this computer")
+        d.click("Publish", exact=True)
         # With gh on the computer, GitHub is offered first.
         if shutil.which("gh"):
             d.press("Use another server")
         d.see("Address")
         d.type(str(server))
-        d.press("Send it there")
-        d.see("Everything is on the server now")
+        d.answer("Publish")
+        d.see("Pushed")
         assert head(d, r) == head(d, server, "main")
         d.git("commit", "--amend", "-qm", "Rewritten", cwd=r)
-        d.see("Get 1 commit (pull)")
+        d.see("Pull 1 commit from origin")
         d.do("force-push")
-        d.see("Replace the server's version?")
+        d.see("Force push?")
         d.shot("force-push")
-        d.press("Replace it")
+        d.answer("Force push")
         d.see("The server has your version now")
         assert head(d, r) == head(d, server, "main")
 
@@ -302,7 +313,7 @@ def test_branches():
         demo.write(r, "work.txt", "work\n")
         d.see("work.txt")
         commit(d, "Work")
-        d.see("Committed just now")
+        d.see("Committed", exact=True)
         d.do("switch-branch")
         d.see("fix-rounding")
         d.type("main")
@@ -336,8 +347,7 @@ def test_switch_with_changes():
         d.start(r, wait="style.css")
         d.do("filter")
         d.type("zzz")
-        d.see("No file matches")
-        d.see("3 changed files are hidden")
+        d.see("No match. 3 changed files are hidden.")
         d.key("ctrl+a")
         d.key("backspace")
         d.see("style.css")
@@ -355,9 +365,9 @@ def test_switch_with_changes():
         switch("gift-cards", "Bring them along")
         assert (r / "public/style.css").read_bytes() == css and (r / "src/coupon.ts").exists()
         switch("main", "Leave them here")
-        d.see("Put aside: 1 set of changes")
+        d.see("Stashes, 1 stash")
         assert (r / "public/style.css").read_bytes() != css and not (r / "src/coupon.ts").exists()
-        d.do("stashes")
+        d.do("show-stashes")
         d.see("Changes on gift-cards")
         d.press("Bring back", exact=True)
         d.see("Your changes are back")
@@ -379,15 +389,15 @@ def test_put_aside_and_bring_back():
         d.see("Only what is ticked")
         d.shot("put-aside")
         d.type("Nicer cart")
-        d.press("Put aside", exact=True)
-        d.see("Put aside: 1 set of changes")
+        d.answer("Stash")
+        d.see("Stashes, 1 stash")
         assert read()["src/coupon.ts"] == before["src/coupon.ts"] and read()["src/cart.ts"] != before["src/cart.ts"]
         d.git("add", "-A", cwd=r)
         d.git("commit", "-qm", "Add coupons", cwd=r)
         d.git("switch", "-qc", "other", cwd=r)
         d.see("Everything is committed")
         # Look first. Nothing changes.
-        d.do("stashes")
+        d.do("show-stashes")
         d.see("Nicer cart")
         d.see("Put aside on main")
         d.click("cart.ts")
@@ -395,20 +405,20 @@ def test_put_aside_and_bring_back():
         d.press("Bring back, keep a copy")
         d.see("Your changes are back")
         assert read() == before
-        d.see("Put aside: 1 set of changes")
+        d.see("Stashes, 1 stash")
         d.press("Undo", exact=True)
         d.see("Everything is as it was before")
         d.see("Everything is committed")
-        d.do("stashes")
+        d.do("show-stashes")
         d.see("Nicer cart")
         d.press("Bring back", exact=True)
         d.see("Your changes are back")
-        d.gone("Put aside: 1 set of changes")
+        d.gone("Stashes, 1 stash")
         assert read() == before
         # One file from its menu, and at once back again.
         d.click("cart.ts", button=3)
-        d.click("Put this file aside")
-        d.see("Put aside: 1 set of changes")
+        d.click("Stash file")
+        d.see("Stashes, 1 stash")
         assert read()["src/cart.ts"] != before["src/cart.ts"]
         d.press("Undo", exact=True)
         d.see("Your changes are back")
@@ -423,10 +433,10 @@ def test_look_inside_one_file():
         demo.write(r, "README.md", "# Coffee shop\n")
         d.start(r, wait="README.md")
         d.do("stash")
-        d.see("Put changes aside")
-        d.press("Put aside", exact=True)
-        d.see("Put aside: 1 set of changes")
-        d.do("stashes")
+        d.see("Stash changes")
+        d.answer("Stash")
+        d.see("Stashes, 1 stash")
+        d.do("show-stashes")
         d.see("Bring back, keep a copy")
         d.see("Added line 1: # Coffee shop")
 
@@ -462,11 +472,11 @@ def test_several_windows():
         d.do("discard-all", window=2)
         d.see("Discard the changes in 1 file?")
         d.do("stash", window=1)
-        d.see("Put changes aside")
-        d.press("Discard", exact=True)
+        d.see("Stash changes")
+        d.answer("Discard")
         d.wait(lambda: not (b / "b.txt").exists(), "the change in two to go")
         assert (a / "a.txt").read_text() == "from one\n"
-        d.press("Put aside", exact=True)
+        d.answer("Stash")
         d.wait(lambda: not (a / "a.txt").exists(), "the change in one to go")
         assert d.git("stash", "list", cwd=a) and not d.git("stash", "list", cwd=b)
         # The list of repos for a new window.
@@ -510,8 +520,8 @@ def test_quit_with_something_open():
         d.start(a, wait="Current repo: one")
         d.again(b)
         windows(d, "one", "two")
-        d.do("oh-no", window=1)
-        d.see("Oh no")
+        d.do("show-recover", window=1)
+        d.see("What went wrong?")
         d.do("settings", window=2)
         d.see("Settings")
         time.sleep(0.5)
@@ -556,7 +566,7 @@ def test_a_question_and_undo_stay_with_their_repo():
         d.start(a, wait="Current repo: one")
         before = (b / "public/style.css").read_bytes()
         d.do("discard-all")
-        d.press("Discard", exact=True)
+        d.answer("Discard")
         d.see("Changes discarded")
         # The same window shows the other repo now. The Undo of the first one is gone.
         d.do("switch-repo")
@@ -635,7 +645,7 @@ def test_checkpoints_when_an_agent_starts():
         assert b"SECRET" not in subprocess.run(["git", "cat-file", "--batch-all-objects", "--batch"], cwd=a, env=d.env, capture_output=True, check=True).stdout
         # The app shows them by agent and time.
         d.do("show-review")
-        d.click("The last commit")
+        d.click("last commit", exact=True)
         d.see("Before Claude Code")
         d.shot("agent-points")
         d.key("esc")
@@ -680,29 +690,29 @@ def test_review_an_agent():
         demo.write(r, "notes.txt", "my own notes, never committed\n")
         d.start(r, wait="notes.txt")
         d.do("show-review")
-        d.see("The last commit")
+        d.see("Since last commit")
         d.shot("review-start")
         status = d.git("status", "--porcelain", "-uall", cwd=r)
-        d.press("Save checkpoint")
+        d.press("Save new checkpoint")
         d.see("Checkpoint saved")
         d.see("Nothing has changed since the checkpoint")
         d.shot("review-waiting")
         assert d.git("status", "--porcelain", "-uall", cwd=r) == status
         demo.agent(r)
         d.see("0 of 4 reviewed")
-        d.see("New dependency: Adds zod")
+        d.see("Adds zod")
         d.shot("review-dependency")
         d.click("cart.test.ts")
-        d.see("Tests deleted: 1 test was removed")
-        d.see("Deleting a test can make a problem disappear without fixing it")
+        d.see("Test deleted")
+        d.see("\u201cnever charges a negative total\u201d is gone. A missing test can hide a problem instead of fixing it.")
         d.shot("review-deleted-test")
         d.click("discount.ts")
-        d.see("Possible secret: A secret API key")
+        d.see("A secret API key")
         d.shot("review-secret")
         # Mark a file, and see it come back when the agent touches it again.
         d.click("package.json")
-        d.see("New dependency: Adds zod")
-        d.click("Mark as reviewed")
+        d.see("Adds zod")
+        d.click("Mark reviewed", exact=True)
         d.see("1 of 4 reviewed")
 
 
@@ -717,15 +727,26 @@ def test_very_narrow_window():
             d.do(view, pause=0.6)
             least = next(p[3:5] for p in d.places() if p[0] == "Smallest")
             assert least[0] <= 480 and least[1] <= 480, f"{view} needs {least}"
-        # A message stays on the right side and does not cover the commit button.
+        # One panel at a time: a click shows the file that was clicked, and Escape goes back.
+        for view, name, text in (("show-changes", "src/cart.ts", "discount"), ("show-review", "tests/cart.test.ts", "never charges")):
+            d.do(view, pause=0.5)
+            d.click(name)
+            d.see(text)
+            d.gone("Filter files")
+            least = next(p[3:5] for p in d.places() if p[0] == "Smallest")
+            assert least[0] <= 480, f"the diff in {view} needs {least}"
+            d.key("esc")
+            d.see(name + ",", role="list item")
+        d.do("show-changes")
+        # A message is all there, below the commit button.
         d.do("discard-all")
-        d.press("Discard", exact=True)
+        d.answer("Discard")
         d.see("Changes discarded")
         time.sleep(0.6)
-        x, _, w, _ = d.spot("Commit to main", exact=True)
+        _, y, _, _ = d.spot("Commit to main", exact=True)
         for text in ("Changes discarded", "Undo"):
-            tx, _, tw, _ = d.spot(text, "Label", exact=True)
-            assert tx > x + w and tx + tw <= 480, (text, tx, tw, x, w)
+            tx, ty, tw, th = d.spot(text, "Label", exact=True)
+            assert ty > y + 26 and tx >= 0 and tx + tw <= 480, (text, tx, ty, tw, th, y)
         d.click("Undo", "Label", exact=True)
         d.see("Restored")
 
@@ -737,16 +758,16 @@ def test_very_low_window():
         least = lambda: next(p[4] for p in d.places() if p[0] == "Smallest")
         r = demo.shop(d)
         d.start()
-        d.see("See every change")
+        d.see("A folder on this computer")
         assert least() <= 510, f"the first page needs {least()}"
         for _ in range(8):
             d.key("tab")
-            if next(p[6] for p in d.places() if p[0] == "Focus") == "AdwActionRow":
+            if next(p[6] for p in d.places() if p[0] == "Focus") == "GtkButton":
                 break
         d.key("down")
         d.key("down")
         time.sleep(0.5)
-        x, y, w, h = d.spot("Create a new repo")
+        x, y, w, h = d.spot("Create\u2026", exact=True)
         assert y + h < 500, (y, h)
         d.shot("first-page-low")
         d.key("enter")
@@ -756,21 +777,21 @@ def test_very_low_window():
         d.see("No changes")
         # Everything that can be below the list at once.
         demo.edit(r)
-        d.see("Changes (")
+        d.see("3 changed files")
         d.do("stash")
-        d.see("Put changes aside")
-        d.press("Put aside", exact=True)
-        d.see("Put aside: 1 set of changes")
+        d.see("Stash changes")
+        d.answer("Stash")
+        d.see("Stashes, 1 stash")
         demo.edit(r)
-        d.see("Changes (")
+        d.see("3 changed files")
         commit(d, "All of it")
-        d.see("Committed just now")
+        d.see("Committed", exact=True)
         time.sleep(0.5)
         assert least() <= 510, f"no changes, with all lines, needs {least()}"
         demo.write(r, "more.txt", "more\n")
         d.see("more.txt")
         assert least() <= 510, f"changes, with all lines, need {least()}"
-        x, y, w, h = d.spot("Undo commit")
+        x, y, w, h = d.spot("Commit 1 to main")
         assert y + h <= 510, (y, h)
 
 
@@ -784,7 +805,7 @@ def test_scrolled_text_is_not_covered():
         d.see("Added line 1")
         d.x.scroll(800, 500, 10)
         time.sleep(0.8)
-        x, y, w, h = next(p[1:5] for p in d.places() if p[0] == "GtkListView" and p[1] > 300)
+        x, y, w, h = next(p[1:5] for p in d.places() if p[0] == "GtkListView" and p[1] > 400)
         f = d.shot("scrolled")
         # Every row has a number, so there are letters right below the header.
         n = subprocess.run(["magick", str(f), "-crop", f"200x40+{x + 20}+{y}", "-format", "%k", "info:"], capture_output=True, text=True, check=True).stdout
@@ -797,10 +818,10 @@ def test_undo_keeps_what_was_typed():
         d.start(r, wait="No changes")
         d.do("commit-message")
         d.type("my new idea")
-        d.press("Undo commit")
-        d.see("The commit was taken back")
-        assert d.text_of("Summary of the commit") == "my new idea"
-        assert "Explain how to run it" in d.text_of("More details, optional")
+        d.do("undo-commit")
+        d.see("Undid the commit")
+        assert d.text_of("Commit message, summary") == "my new idea"
+        assert "Explain how to run it" in d.text_of("Commit message, description")
 
 
 def test_fast_typing_picks_the_right_branch():
@@ -823,7 +844,7 @@ def test_history_by_key_selects_no_text():
     with Desk() as d:
         d.start(demo.shop(d, server=False), wait="No changes")
         d.do("commit-message")
-        d.key("ctrl+2")
+        d.key("ctrl+4")
         d.see("Explain how to run it")
         time.sleep(0.5)
         assert next(p[6] for p in d.places() if p[0] == "Focus") == "GtkToggleButton"
@@ -862,12 +883,38 @@ def test_no_specks_of_old_text():
         d.x.move(1400, 1200)
         time.sleep(0.5)
         d.click("cart.test.ts")
-        d.see("1 test was removed")
+        d.see("is gone. A missing test")
         d.x.move(1400, 1200)
         time.sleep(0.5)
         f = d.shot("specks")
         # The space below the last line of the shorter file.
-        n = subprocess.run(["magick", str(f), "-crop", "1600x240+680+850", "-format", "%k", "info:"], capture_output=True, text=True, check=True).stdout
+        n = subprocess.run(["magick", str(f), "-crop", "1500x400+1010+760", "-format", "%k", "info:"], capture_output=True, text=True, check=True).stdout
+        assert n == "1", f"{n} colours where nothing should be"
+
+
+def test_no_specks_in_a_narrow_window():
+    """The same with letters that stand between two pixels, and lines that break."""
+    with Desk(size=(480, 700)) as d:
+        f = d.dir / "home/.config/gtk-4.0/settings.ini"
+        f.parent.mkdir(parents=True)
+        f.write_text("[Settings]\ngtk-font-rendering=manual\ngtk-hint-font-metrics=false\n")
+        r = sample.shop(d)
+        d.start(r, wait="No changes")
+        d.do("checkpoint")
+        d.see("Nothing has changed since the checkpoint")
+        sample.agent(r)
+        d.see("0 of 4 reviewed")
+        d.click("package.json", exact=True)
+        d.see("Adds zod")
+        d.click("Mark reviewed", exact=True)
+        time.sleep(0.4)
+        d.press("Back to the list (Esc)")
+        d.see("1 of 4 reviewed")
+        d.click("tests/cart.test.ts")
+        d.see("is gone. A missing test")
+        d.x.move(5, 5)
+        f = d.shot("specks-narrow")
+        n = subprocess.run(["magick", str(f), "-crop", "420x180+50+420", "-format", "%k", "info:"], capture_output=True, text=True, check=True).stdout
         assert n == "1", f"{n} colours where nothing should be"
 
 
@@ -899,17 +946,17 @@ def test_review_marks_and_restore():
         d.git("commit", "-qm", "agent", cwd=r)
         d.see("3 of 4 reviewed")
         d.click("cart.test.ts")
-        d.see("Tests deleted")
+        d.see("is gone. A missing test")
         # One click puts it back, one more brings the agent's version again.
         agents = (r / "tests/cart.test.ts").read_bytes()
-        d.click("Put back")
+        d.click("Restore file")
         d.see("Restored 1 file")
         assert (r / "tests/cart.test.ts").read_bytes() == before["tests/cart.test.ts"]
         d.press("Undo", exact=True)
         d.see("cart.test.ts")
         assert (r / "tests/cart.test.ts").read_bytes() == agents
         d.click("cart.test.ts")
-        d.see("Tests deleted")
+        d.see("is gone. A missing test")
         d.do("restore-file")
         d.see("Restored 1 file")
         assert (r / "tests/cart.test.ts").read_bytes() == before["tests/cart.test.ts"]
@@ -917,7 +964,7 @@ def test_review_marks_and_restore():
         d.do("restore-all")
         d.see("Go back to")
         d.shot("restore-all")
-        d.press("Restore all", exact=True)
+        d.answer("Restore all")
         d.see("Nothing has changed since the checkpoint")
         assert files() == before
         d.see("Restored 3 files")
@@ -963,8 +1010,8 @@ def test_an_old_undo_goes_away():
         d.see("Nothing has changed since the checkpoint")
         demo.agent(r)
         d.click("cart.test.ts")
-        d.see("Tests deleted")
-        d.click("Put back")
+        d.see("is gone. A missing test")
+        d.click("Restore file")
         d.see("Restored 1 file")
         d.wait(lambda: d.all("Undo", "button", exact=True), "Undo")
         # A program that starts slowly keeps the next step busy for a while.
@@ -974,10 +1021,10 @@ def test_an_old_undo_goes_away():
         (slow / "pre-commit").write_text("#!/bin/sh\nsleep 3\n")
         (slow / "pre-commit").chmod(0o755)
         commit(d, "Slow")
-        d.see("Making the commit")
+        d.see("Committing")
         time.sleep(0.5)
         assert not d.all("Undo", "button", exact=True), "the old Undo is still there"
-        d.wait(lambda: d.all("Committed just now: Slow"), "the commit", 10)
+        d.wait(lambda: d.all("Committed", exact=True), "the commit", 10)
         assert d.git("status", "--porcelain", cwd=r) == "", "the old Undo did something"
 
 
@@ -1116,7 +1163,7 @@ def test_clean_up_commits():
             d.see("Your commits are as they were before")
             d.wait(lambda: d.spot("Add delta", exact=True)[1] < d.spot("Add alpha", exact=True)[1], "the old list")
 
-        d.start(r, wait="Changes (1)")
+        d.start(r, wait="1 changed file")
         d.do("show-history")
         d.see("Add delta")
         # Drag to another place, shown by a line.
@@ -1215,7 +1262,7 @@ def test_clean_up_commits():
 
 def oh_no(d, item, shot=None):
     """Opens the window and goes to one problem."""
-    d.do("oh-no")
+    d.do("show-recover")
     d.see("What went wrong?")
     d.see(item)
     if shot:
@@ -1250,14 +1297,14 @@ def test_oh_no_with_commits():
             d.git("commit", "-qm", n, cwd=r)
         demo.write(r, "public/style.css", "/* not committed */\n")
         demo.write(r, "forgotten.txt", "forgotten\n")
-        d.start(r, wait="Changes (2)")
+        d.start(r, wait="2 changed files")
         before = repo_state(d, r)
         subjects = lambda b: d.git("log", "--format=%s", b, cwd=r).split("\n")[:-1]
         # 1. The wrong branch, all by keyboard.
         d.key("ctrl+shift+h")
         d.see("This fits what Perch sees here")
         d.see("has 2 commits that you have not pushed")
-        d.shot("oh-no")
+        d.shot("show-recover")
         d.key("enter")
         d.see("The commits move to the branch you choose")
         yes = lambda t: d.find(t, "button", exact=True).get_state_set().contains(d.Atspi.StateType.SENSITIVE)
@@ -1282,15 +1329,15 @@ def test_oh_no_with_commits():
         oh_no(d, "I want my last commits back as changes")
         d.press("Take them back", exact=True)
         d.see("1 commit taken back")
-        d.see("Changes (3)")
+        d.see("Changes, 3 files")
         assert subjects("main")[0] == "Add gift cards"
-        assert d.text_of("Summary of the commit") == "Add coupons"
+        assert d.text_of("Commit message, summary") == "Add coupons"
         # The message with its button is gone, but the way back is still there.
         d.press("Close this message")
-        d.do("oh-no")
+        d.do("show-recover")
         d.see("Your last fix")
         undone(d, r, before)
-        assert d.text_of("Summary of the commit") == ""
+        assert d.text_of("Commit message, summary") == ""
         # 4. Pushed: a new commit, never a change.
         oh_no(d, "I pushed a bad commit", "oh-no-pushed")
         d.click("Serve the cart", exact=True, last=True)
@@ -1313,9 +1360,9 @@ def test_oh_no_with_files_and_branches():
     with Desk() as d:
         r = demo.shop(d)
         demo.write(r, "src/money.ts", "hours of work\n")
-        d.start(r, wait="Changes (1)")
+        d.start(r, wait="1 changed file")
         d.do("discard-all")
-        d.press("Discard", exact=True)
+        d.answer("Discard")
         d.see("No changes")
         d.press("Close this message")
         before = repo_state(d, r)
@@ -1327,7 +1374,7 @@ def test_oh_no_with_files_and_branches():
         undone(d, r, before)
         # A file that something else deleted.
         (r / "src/cart.ts").unlink()
-        d.see("Changes (1)")
+        d.see("Changes, 1 file")
         before = repo_state(d, r)
         oh_no(d, "I deleted or discarded work")
         d.see("Files that are missing in the folder")
@@ -1456,7 +1503,7 @@ def merge(d):
     d.see("Merge into main")
     d.type("fix")
     d.key("enter")
-    d.see("2 files could not be combined")
+    d.see("The merge stopped at 2 conflicts.")
 
 
 def test_conflict_settle():
@@ -1466,26 +1513,26 @@ def test_conflict_settle():
         d.start(r, wait="Everything is committed")
         merge(d)
         d.click("style.css")
-        d.see("deleted this file, but main (yours) changed it")
-        d.see("Keep this file or not?")
+        d.see("fix-rounding deleted this file, main changed it.")
+        d.see("Delete like theirs")
         d.shot("conflict-deleted")
-        d.press("Use main (yours)")
-        d.see("1 file could not be combined")
+        d.press("Use ours for the file")
+        d.see("The merge stopped at 1 conflict.")
         d.press("Undo", exact=True)
-        d.see("2 files could not be combined")
+        d.see("The merge stopped at 2 conflicts.")
         d.click("style.css")
-        d.press("Use main (yours)")
-        d.see("1 file could not be combined")
+        d.press("Use ours for the file")
+        d.see("The merge stopped at 1 conflict.")
         d.click("money.ts")
-        d.see("Both sides changed the same place")
+        d.see("Both sides changed the same lines")
         d.shot("conflict")
-        d.press("It is settled")
-        d.see("There are still conflict marks in this file")
+        d.press("Mark resolved")
+        d.see("This file still has conflict marks")
         d.press("Cancel", exact=True)
-        d.press("Use fix-rounding (theirs)")
-        d.see("The merge is ready")
-        d.press("Finish the merge")
-        d.see("Done")
+        d.press("Use theirs for the file")
+        d.see("No conflicts left.")
+        d.press("Finish merge")
+        d.see("Finished")
         d.see("Everything is committed")
         assert "Math.floor" in (r / "src/money.ts").read_text() and "red" in (r / "public/style.css").read_text()
         assert len(d.git("log", "-1", "--format=%P", cwd=r).split()) == 2
@@ -1500,7 +1547,7 @@ def test_conflict_stop():
         merge(d)
         d.do("abort")
         d.see("Everything goes back to how it was")
-        d.press("Stop it")
+        d.answer("Abort")
         d.see("Everything is committed")
         assert head(d, r) == h and "Math.trunc" in (r / "src/money.ts").read_text()
         assert not d.git("status", "--porcelain", cwd=r)
@@ -1554,7 +1601,7 @@ def test_pull_requests():
         d.git("branch", "-D", "gift-cards", cwd=r)
         github(d, r)
         d.start(r, wait="Everything is committed")
-        d.do("pull-requests")
+        d.do("show-pulls")
         d.see("Sell gift cards")
         d.see("1 check failed")
         d.shot("pull-requests")
@@ -1567,14 +1614,14 @@ def test_pull_requests():
         d.see("You are on pull request #12 now")
         assert (r / "src/gift.ts").exists() and d.git("branch", "--show-current", cwd=r) == "gift-cards\n"
         # One from a fork gets a branch of its own.
-        d.do("pull-requests")
+        d.do("show-pulls")
         d.click("Round prices down")
         d.press("Switch to it")
         d.see("You are on pull request #11 now")
         assert d.git("branch", "--show-current", cwd=r) == "pr-11\n"
         # Not logged in.
         (d.dir / "home/gh-fails").touch()
-        d.do("pull-requests")
+        d.do("show-pulls")
         d.see("Log in to GitHub first")
         d.shot("pull-requests-login")
 
@@ -1610,11 +1657,11 @@ def test_put_a_repo_on_github():
         d.git("remote", "remove", "origin", cwd=r)
         d.start(r, wait="Everything is committed")
         d.do("sync")
-        d.see("Put this repo on GitHub")
+        d.see("Publish on GitHub")
         d.see("Private")
         d.shot("new-github-repo")
-        d.press("Create and send")
-        d.see("Everything is on the server now")
+        d.answer("Publish")
+        d.see("Pushed")
         args = (d.dir / "home/gh-args").read_text()
         assert "repo\ncreate\n--private\n--description=\n--\ntea-shop\n" in args, args
         assert d.git("remote", "get-url", "origin", cwd=r) == "git@github.com:tea/tea-shop.git\n"
@@ -1639,7 +1686,8 @@ def test_side_by_side_and_pictures():
         d.click("cart.ts")
         d.see("Removes everything")
         d.do("side-by-side")
-        d.see("side by side")
+        on = lambda: d.see("Split", role="toggle button", exact=True).get_state_set()
+        d.wait(lambda: on().contains(d.Atspi.StateType.PRESSED) or on().contains(d.Atspi.StateType.CHECKED), "two columns")
         d.shot("split")
         # Ticking a line works there too.
         d.click("  /** Removes everything", "Row", dx=None)
@@ -1694,15 +1742,15 @@ def test_editor_terminal_and_palette():
         assert not list(d.dir.rglob("hacked"))
         # Escape first empties the search, then closes.
         d.key("ctrl+k")
-        d.see("Find any action")
+        d.see("Branch, repo, file or action")
         d.type("x")
         d.key("esc")
-        d.see("Find any action")
+        d.see("Branch, repo, file or action")
         d.key("esc")
-        d.gone("Find any action")
+        d.gone("Branch, repo, file or action")
         # The palette finds any action.
         d.key("ctrl+k")
-        d.see("Find any action")
+        d.see("Branch, repo, file or action")
         d.shot("palette")
         d.type("history")
         d.key("enter")
@@ -1746,7 +1794,7 @@ def test_a_hostile_repo():
         d.click("<b>bold & co.ts")
         d.see("Added line 1, in the commit: export const x = 1;")
         commit(d, "Names")
-        d.see("Committed just now: Names")
+        d.see("Committed", exact=True)
         assert d.git("status", "--porcelain", cwd=r) == ""
         assert not (r / "ran").exists()
 
@@ -1875,7 +1923,7 @@ def test_agent_that_crashes_and_worktrees_of_others():
         demo.write(other, "theirs.txt", "x\n")
         before = own_state(d, r)
         d.start(r, wait="No changes")
-        d.do("parallel")
+        d.do("show-agents")
         d.see("Other folders of this repo (worktrees)")
         d.see("1 file changed")
         d.press("Add…", exact=True)
@@ -1913,7 +1961,7 @@ def test_agent_that_crashes_and_worktrees_of_others():
         # Its window goes away together with the folder, also with something open in it.
         d.do("settings", window=2)
         d.see("Settings")
-        d.do("parallel", window=1)
+        d.do("show-agents", window=1)
         d.press("Remove “claude”…", exact=True)
         d.see("Remove “claude”?")
         d.press("Remove", exact=True)

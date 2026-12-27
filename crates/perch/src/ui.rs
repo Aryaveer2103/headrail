@@ -69,8 +69,16 @@ pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
         .css_classes(["flat"])
         .valign(gtk::Align::Center)
         .build();
-    b.update_property(&[gtk::accessible::Property::Label(tip)]);
+    name(&b, tip);
     b
+}
+
+/// What a screen reader says for a widget. GTK would rather take the text in
+/// a button, even if there is a better name.
+pub fn name(w: &impl IsA<gtk::Widget>, text: &str) {
+    let w = w.as_ref();
+    w.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    w.update_property(&[gtk::accessible::Property::Label(text)]);
 }
 
 pub fn row(spacing: i32) -> gtk::Box {
@@ -97,6 +105,11 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
 pub fn ago(seconds: i64) -> String {
     let now = glib::DateTime::now_utc().map_or(0, |d| d.to_unix());
     ago_at(seconds, now)
+}
+
+/// The same for places with little room: "2 min ago".
+pub fn ago_short(seconds: i64) -> String {
+    ago(seconds).replace(" minutes", " min").replace(" minute", " min").replace(" hours", " h").replace(" hour", " h")
 }
 
 fn ago_at(then: i64, now: i64) -> String {

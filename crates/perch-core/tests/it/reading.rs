@@ -265,3 +265,41 @@ fn ignored_folders_are_not_watched() {
     assert!(has("src") && has("src/deep") && has("new") && has(".git") && has(".git/refs/heads"));
     assert!(!all.iter().any(|p| p.to_string_lossy().contains("node_modules")));
 }
+
+#[test]
+fn line_counts_say_the_same_as_the_diff_of_each_file() {
+    let t = TestRepo::with(&[("a.txt", "1\n2\n3\n"), ("gone", "1\n2\n"), ("same", "1\n"), ("dir/ü \t.txt", "1\n")]);
+    t.write("a.txt", "1\nX\nY\n3\n");
+    t.write("dir/ü \t.txt", "1\n2");
+    t.write("new", "1\n2\nno end");
+    t.write("-", "1\n");
+    t.write("empty", "");
+    std::fs::write(t.root.join("picture"), b"\x89PNG\0\0\n").unwrap();
+    std::fs::remove_file(t.root.join("gone")).unwrap();
+    let r = t.repo();
+    let files = r.status(&Cancel::new()).unwrap().files;
+    let counts = r.line_counts(&files, 1000, &Cancel::new()).unwrap();
+    assert_eq!(files.len(), 7);
+    for (f, n) in files.iter().zip(counts) {
+        let d = r.diff_file(f, 1000, &Cancel::new()).unwrap();
+        match d.text() {
+            Some(x) => assert_eq!(n, Some((x.added(), x.deleted())), "{}", f.path),
+            None => assert!(n.is_none_or(|n| n == (0, 0)), "{} {n:?}", f.path),
+        }
+    }
+    // A new file that is too long is not read to its end.
+    t.write("new", "x\n".repeat(600));
+    let new: Vec<_> = files.into_iter().filter(|f| f.path == "new".into()).collect();
+    assert_eq!(r.line_counts(&new, 1000, &Cancel::new()).unwrap(), [None]);
+}
+
+#[test]
+fn line_counts_before_the_first_commit() {
+    let t = TestRepo::empty();
+    t.write("a", "1\n2\n");
+    let files = t.repo().status(&Cancel::new()).unwrap().files;
+    assert_eq!(t.repo().line_counts(&files, 1000, &Cancel::new()).unwrap(), [Some((2, 0))]);
+    t.git(&["add", "a"]);
+    let files = t.repo().status(&Cancel::new()).unwrap().files;
+    assert_eq!(t.repo().line_counts(&files, 1000, &Cancel::new()).unwrap(), [Some((2, 0))]);
+}

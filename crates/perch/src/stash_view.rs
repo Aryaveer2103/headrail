@@ -39,14 +39,14 @@ impl App {
         let Some(s) = self.session() else { return };
         let total = s.files().len();
         if total == 0 {
-            self.toast("There are no changes to put aside");
+            self.toast("There are no changes to stash");
             return;
         }
         let picks = self.changes.picks(&s.files());
         let some = !picks.is_empty() && (picks.len() < total || picks.iter().any(|(_, l)| l.is_some()));
-        let f = Form::new("Put changes aside", "Put aside");
+        let f = Form::new("Stash changes", "Stash");
         f.body.append(&ui::text(
-            "Your files go back to the last commit. You can bring the changes back at any time, on any branch.",
+            "Your files go back to the last commit. You can apply the changes again at any time, on any branch.",
             &["dim-label"],
         ));
         let name = dialogs::entry("Name (optional)", "");
@@ -80,7 +80,7 @@ impl App {
         let yes = rx.recv().await.unwrap_or(false);
         f.dialog.force_close();
         if yes {
-            self.aside(name.text().into(), only.is_active().then_some(picks)).await;
+            self.aside(name.text().into(), only.is_active().then_some(picks), true).await;
         }
     }
 
@@ -89,13 +89,13 @@ impl App {
         let (Some(s), Some(p)) = (self.session(), self.changes.target()) else { return };
         let Some(f) = s.files().iter().find(|f| f.path == p).cloned() else { return };
         let name = f.path.file_name().to_owned();
-        self.aside(format!("Changes in {name}"), Some(vec![(f, None)])).await;
+        self.aside(format!("Changes in {name}"), Some(vec![(f, None)]), false).await;
     }
 
-    /// `None` puts everything aside.
-    async fn aside(self: Rc<Self>, name: String, some: Option<Vec<(FileChange, Option<Lines>)>>) {
+    /// `None` puts everything aside. `ticked` means that the ticks said what.
+    pub async fn aside(self: Rc<Self>, name: String, some: Option<Vec<(FileChange, Option<Lines>)>>, ticked: bool) {
         let r = self
-            .act("Putting changes aside", move |r, cache, cancel, _| {
+            .act("Stashing", move |r, cache, cancel, _| {
                 match &some {
                     None => drop(r.stash(&name, cache, cancel)?),
                     Some(picks) => {
@@ -111,16 +111,18 @@ impl App {
             .await;
         match r {
             Ok(Some(s)) => {
-                self.changes.forget_lines();
+                if ticked {
+                    self.changes.forget_lines();
+                }
                 let app = Rc::downgrade(&self);
-                self.toast_action("Put aside. It is listed below your files.", "Undo", move || {
+                self.toast_action("Stashed", "Undo", move || {
                     if let Some(app) = app.upgrade() {
                         let s = s.clone();
                         ui::spawn(async move { app.bring_back(s, false).await });
                     }
                 });
             }
-            Ok(None) => self.toast("There are no changes to put aside"),
+            Ok(None) => self.toast("There are no changes to stash"),
             Err(e) => dialogs::show_error(&self, &e).await,
         }
     }
@@ -136,13 +138,12 @@ impl App {
             Some(0)
         } else {
             let picker = Picker::new("Find changes", "Changes put aside");
-            picker.set_empty("Nothing is put aside", "Use \u{201c}Put changes aside\u{201d} in the branch menu.");
+            picker.set_empty("Nothing is put aside. Use \u{201c}Put changes aside\u{201d} in the branch menu.");
             picker.set_items(
                 list.iter()
                     .map(|s| Item {
                         title: s.title.clone(),
                         detail: s.branch.as_ref().map(|b| format!("From {b}")).unwrap_or_default(),
-                        icon: "folder-download-symbolic",
                         note: ui::ago(s.when),
                         ..Default::default()
                     })
@@ -218,7 +219,7 @@ impl App {
         ));
         small.add_setter(&paned, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
         small.add_setter(&paned, "position", Some(&140.to_value()));
-        pane.make_narrow(&small);
+
         d.add_breakpoint(small);
         d.connect_closed(move |_| {
             let _ = tx.try_send(None);

@@ -4,7 +4,7 @@ use crate::dialogs::{self, Tone};
 use crate::ui;
 use crate::window::{App, Session};
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::glib;
 use perch_core::RepoPath;
 use perch_core::conflict::{Side, Sides};
 use perch_core::repo::Operation;
@@ -15,22 +15,34 @@ fn name(o: Operation) -> &'static str {
     match o {
         Operation::Merge => "merge",
         Operation::Rebase => "rebase",
-        Operation::CherryPick => "copy",
+        Operation::CherryPick => "cherry-pick",
         Operation::Revert => "revert",
-        Operation::Bisect => "search (bisect)",
+        Operation::Bisect => "bisect",
     }
+}
+
+/// Which side is the user's own work. While rebasing git swaps the two.
+fn own(op: Option<Operation>) -> [Side; 2] {
+    if op == Some(Operation::Rebase) { [Side::Second, Side::First] } else { [Side::First, Side::Second] }
+}
+
+/// The names of both sides without the word that says whose it is.
+fn names(op: Option<Operation>, s: &Sides) -> [String; 2] {
+    let short = |n: &str| n.trim_end_matches(" (yours)").trim_end_matches(" (theirs)").to_owned();
+    own(op).map(|x| short(if x == Side::First { &s.first } else { &s.second }))
 }
 
 /// What happened to a file, in one sentence.
 fn story(c: Conflict, s: &Sides) -> String {
     use Conflict::*;
-    let (a, b) = (&s.first, &s.second);
+    let short = |n: &str| n.trim_end_matches(" (yours)").trim_end_matches(" (theirs)").to_owned();
+    let (a, b) = (short(&s.first), short(&s.second));
     match c {
-        BothModified => "Both sides changed the same place in this file. Which version do you want?".into(),
-        BothAdded => "Both sides added a file with this name. Which one do you want?".into(),
-        BothDeleted => "Both sides removed or renamed this file.".into(),
-        DeletedByUs => format!("{a} deleted this file, but {b} changed it."),
-        DeletedByThem => format!("{b} deleted this file, but {a} changed it."),
+        BothModified => "Both sides changed the same lines.".into(),
+        BothAdded => "Both sides added a file with this name.".into(),
+        BothDeleted => "Both sides deleted or renamed this file.".into(),
+        DeletedByUs => format!("{a} deleted this file, {b} changed it."),
+        DeletedByThem => format!("{b} deleted this file, {a} changed it."),
         AddedByUs => format!("Only {a} has this file."),
         AddedByThem => format!("Only {b} has this file."),
     }
@@ -46,14 +58,12 @@ impl App {
         c.form.set_visible(op.is_none());
         let what = op.map_or("stash", name);
         c.merge_text.set_text(&match (op, n) {
-            (Some(Operation::Bisect), _) => {
-                "Git is searching for a bad commit (bisect). Finish that in the terminal.".to_owned()
-            }
-            (_, 0) => format!("The {what} is ready. Check the files, then finish it."),
-            (_, n) => format!("The {what} needs your help: {} could not be combined.", ui::count(n, "file", "files")),
+            (Some(Operation::Bisect), _) => "A git bisect is running. Finish it in the terminal.".to_owned(),
+            (_, 0) => format!("No conflicts left. Check the files, then finish the {what}."),
+            (_, n) => format!("The {what} stopped at {}.", ui::count(n, "conflict", "conflicts")),
         });
         let can = op.is_some() && op != Some(Operation::Bisect);
-        c.merge_go.set_label(&format!("Finish the {what}"));
+        c.merge_go.set_label(&format!("Finish {what}"));
         c.merge_go.set_visible(can);
         c.merge_go.set_sensitive(n == 0 && !self.is_busy());
         c.merge_stop.set_visible(can);
@@ -68,9 +78,12 @@ impl App {
         let Change::Conflicted(c) = f.change else { return };
         let facts = s.facts.borrow();
         let Some(sides) = &facts.sides else { return };
-        let b = ui::column(8);
+        let op = s.status.borrow().operation;
+        let [ours, theirs] = names(op, sides);
+        let text = format!("{} Ours: {ours}. Theirs: {theirs}.", story(c, sides));
+        let b = ui::column(7);
         b.add_css_class("note");
-        b.append(&ui::text(&story(c, sides), &["heading"]));
+        b.append(&ui::text(&text, &[]));
         let line = gtk::FlowBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .column_spacing(6)
@@ -78,18 +91,49 @@ impl App {
             .max_children_per_line(4)
             .halign(gtk::Align::Start)
             .build();
-        for (side, who) in [(Side::First, &sides.first), (Side::Second, &sides.second)] {
+        for (side, (word, who)) in own(op).into_iter().zip([("ours", ours), ("theirs", theirs)]) {
             let deletes = side.deletes(c);
-            let text = if deletes { format!("Delete it, like {who}") } else { format!("Use {who}") };
+            let text = if deletes { format!("Delete like {word}") } else { format!("Use {word} for the file") };
             let f = f.clone();
-            line.append(&self.settle_button(&text, move |app| ui::spawn(app.clone().take_side(f.clone(), side))));
+            let b = self.settle_button(&text, move |app| ui::spawn(app.clone().take_side(f.clone(), side)));
+            b.set_tooltip_text(Some(&format!("The whole file as it is in: {who}")));
+            line.append(&b);
         }
-        line.append(&self.settle_button("Edit it myself", |app| {
-            gio::prelude::ActionGroupExt::activate_action(&app.window, "file-edit", None);
-        }));
-        line.append(&self.settle_button("It is settled", move |app| ui::spawn(app.clone().settle(f.clone()))));
+        line.append(&self.settle_button("Mark resolved", move |app| ui::spawn(app.clone().settle(f.clone()))));
         b.append(&line);
         pane.notes.append(&b);
+    }
+
+    /// Settles only the conflicts in one block of the diff.
+    pub async fn take_side_in(self: Rc<Self>, block: usize, side: Side) {
+        let Some(s) = self.session() else { return };
+        let pane = &self.changes.pane;
+        let (Some(p), Some(d)) = (pane.shown(), pane.view.diff()) else { return };
+        let Some(f) = s.files().iter().find(|f| f.path == p).cloned() else { return };
+        let mine = own(s.status.borrow().operation)[0] == Side::First;
+        // "Ours" is what the user calls it, which git swaps while rebasing.
+        let side = if mine == (side == Side::First) { Side::First } else { Side::Second };
+        let word = if mine == (side == Side::First) { "ours" } else { "theirs" };
+        let r = self
+            .act("Resolving", move |r, cache, cancel, _| r.choose_side_in(&f, &d, block, side, cache, cancel))
+            .await;
+        match r {
+            Ok((point, left)) => {
+                let text = if left == 0 {
+                    format!("Used {word}. No conflicts left in this file, so you can mark it resolved.")
+                } else {
+                    format!("Used {word}. {} left in this file.", ui::count(left, "conflict", "conflicts"))
+                };
+                let app = Rc::downgrade(&self);
+                self.toast_action(&text, "Undo", move || {
+                    if let Some(app) = app.upgrade() {
+                        let (point, p) = (point.clone(), p.clone());
+                        ui::spawn(async move { app.restore(point, Some(vec![p])).await });
+                    }
+                });
+            }
+            Err(e) => dialogs::show_error(&self, &e).await,
+        }
     }
 
     fn settle_button(self: &Rc<Self>, text: &str, then: impl Fn(&Rc<Self>) + 'static) -> gtk::Button {
@@ -104,13 +148,13 @@ impl App {
 
     async fn take_side(self: Rc<Self>, f: FileChange, side: Side) {
         let path = f.path.clone();
-        match self.act("Choosing a version", move |r, cache, cancel, _| r.choose_side(&f, side, cache, cancel)).await {
+        match self.act("Resolving", move |r, cache, cancel, _| r.choose_side(&f, side, cache, cancel)).await {
             Ok(point) => {
                 let app = self.clone();
-                self.toast_action("Settled", "Undo", move || {
+                self.toast_action("Resolved", "Undo", move || {
                     let (app, point, path) = (app.clone(), point.clone(), path.clone());
                     ui::spawn(async move {
-                        let r = app.act("Opening it again", move |r, cache, cancel, _| {
+                        let r = app.act("Reopening the conflict", move |r, cache, cancel, _| {
                             r.reopen_conflict(&path, &point, cache, cancel)
                         });
                         if let Err(e) = r.await {
@@ -128,31 +172,31 @@ impl App {
         let Some(s) = self.session() else { return };
         let (repo, g) = (s.repo.clone(), f.clone());
         let marks = ui::blocking(move || repo.has_conflict_marks(&g)).await.unwrap_or(false);
-        if marks && !dialogs::confirm(&self, "There are still conflict marks in this file", "Git wrote lines that start with <<<<<<< and >>>>>>> around both versions. They usually have to go before the file works again.", "Settle it anyway", Tone::Danger).await {
+        if marks && !dialogs::confirm(&self, "This file still has conflict marks", "Git wrote lines that start with <<<<<<< and >>>>>>> around both versions. They usually have to go before the file works again.", "Mark resolved", Tone::Danger).await {
             return;
         }
-        match self.act("Settling", move |r, _, _, _| r.mark_solved(&f)).await {
-            Ok(()) => self.toast("Settled"),
+        match self.act("Marking it resolved", move |r, _, _, _| r.mark_solved(&f)).await {
+            Ok(()) => self.toast("Marked resolved"),
             Err(e) => dialogs::show_error(&self, &e).await,
         }
     }
 
     pub async fn continue_merge(self: Rc<Self>) {
         match self.act("Finishing", |r, _, cancel, on_line| r.continue_operation(cancel, on_line)).await {
-            Ok(true) => self.toast("Done"),
-            Ok(false) => self.toast("On to the next commit. It needs your help as well."),
+            Ok(true) => self.toast("Finished"),
+            Ok(false) => self.toast("The next commit conflicts as well."),
             Err(e) => dialogs::show_error(&self, &e).await,
         }
     }
 
     pub async fn abort_merge(self: Rc<Self>) {
         let Some(op) = self.session().and_then(|s| s.status.borrow().operation) else { return };
-        let body = "Everything goes back to how it was before it started. Perch saves the current state first, so what you settled so far is not lost.";
-        if !dialogs::confirm(&self, &format!("Stop the {}?", name(op)), body, "Stop it", Tone::Danger).await {
+        let body = "Everything goes back to how it was before it started. Perch saves the current state first, so what you resolved so far is not lost.";
+        if !dialogs::confirm(&self, &format!("Abort the {}?", name(op)), body, "Abort", Tone::Danger).await {
             return;
         }
-        match self.act("Stopping", |r, cache, cancel, _| r.abort_operation(cache, cancel)).await {
-            Ok(_) => self.toast("Stopped. Everything is as it was before."),
+        match self.act("Aborting", |r, cache, cancel, _| r.abort_operation(cache, cancel)).await {
+            Ok(_) => self.toast("Aborted. Everything is as it was before."),
             Err(e) => dialogs::show_error(&self, &e).await,
         }
     }

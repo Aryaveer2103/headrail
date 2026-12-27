@@ -75,3 +75,14 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: No field for the task. Passing a text to an agent would mean options, and a text that starts with "-" could turn into one.
 - 2026-12-23: The switch for the graph shows up only if there is another branch. The first look at History stays as simple as it was.
 - 2026-12-23: A recovery point is tried five times within a fraction of a second if files change while it is saved. After that Perch does nothing and says so.
+
+## New interface (2026-12-28)
+- One set of colours at a time, at the root of the stylesheet, loaded again when dark, contrast or the other colours change. Tooltips and dragged rows are outside every window and need them too.
+- Views are in the side list and in Ctrl+1 to Ctrl+7 in the same order. The old extra shortcuts for agents, stashes and recovery still work.
+- The filled button at the top shows only what makes sense next: Pull, Push or Publish. Fetch is always there. All four are in the menu.
+- The number of pull requests shows only after that view was opened, because Perch asks the network for nothing that nobody asked for.
+- "Use ours" always means the user's own work. Git swaps the two sides during a rebase, and nobody should have to know that. The buttons on a hunk settle only that hunk, with Undo. A file counts as resolved only when the user says so.
+- Stash on a hunk happens at once and has Undo. Discard asks, as before.
+- Review keeps a "Mark reviewed" on every hunk, though the drawing has none. It worked before, so it stays.
+- The title of a hunk is the line that git found. Import lines are left out, as they name no place. The drawing shows the nearest function, which git does not know for every language.
+- In a narrow window a message has its own line at the foot. Every corner has a button that it would cover.

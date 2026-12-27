@@ -1,4 +1,4 @@
-//! Short messages at the foot of the window, such as "Changes discarded" with
+//! Short messages in a corner of the window, such as "Changes discarded" with
 //! an *Undo* button. The one from libadwaita cannot break into lines, so in a
 //! narrow window its text ran over its edge and the button was cut off.
 
@@ -12,9 +12,9 @@ use std::time::Duration;
 pub type Then = Box<dyn Fn()>;
 
 pub struct Messages {
-    pub root: gtk::Overlay,
+    pub root: gtk::Box,
+    over: gtk::Overlay,
     shown: gtk::Revealer,
-    line: gtk::Box,
     text: gtk::Label,
     button: gtk::Button,
     then: RefCell<Option<Then>>,
@@ -23,29 +23,38 @@ pub struct Messages {
 
 impl Messages {
     pub fn around(child: &impl IsA<gtk::Widget>) -> Rc<Self> {
-        let text = ui::text("", &["heading"]);
+        let text = ui::text("", &[]);
         text.set_hexpand(true);
-        let button = gtk::Button::builder().css_classes(["perch-message-button"]).halign(gtk::Align::End).build();
-        let close = ui::icon_button("window-close-symbolic", "Close this message");
-        close.set_valign(gtk::Align::Start);
-        let line = ui::row(12);
+        text.set_max_width_chars(60);
+        let button = gtk::Button::builder().valign(gtk::Align::Center).build();
+        let close = gtk::Button::builder()
+            .icon_name("window-close-symbolic")
+            .tooltip_text("Close this message")
+            .css_classes(["sq"])
+            .valign(gtk::Align::Center)
+            .build();
+        ui::name(&close, "Close this message");
+        let line = ui::row(10);
         line.set_hexpand(true);
         line.append(&text);
         line.append(&button);
-        let all = ui::row(6);
+        let all = ui::row(4);
         all.add_css_class("perch-message");
         all.append(&line);
         all.append(&close);
         let shown = gtk::Revealer::builder()
             .child(&all)
             .transition_type(gtk::RevealerTransitionType::Crossfade)
-            .halign(gtk::Align::Center)
+            .transition_duration(120)
+            .halign(gtk::Align::End)
             .valign(gtk::Align::End)
             .visible(false)
             .build();
-        let root = gtk::Overlay::builder().child(child).build();
-        root.add_overlay(&shown);
-        let m = Rc::new(Self { root, shown, line, text, button, then: RefCell::default(), timer: RefCell::default() });
+        let over = gtk::Overlay::builder().child(child).vexpand(true).hexpand(true).build();
+        over.add_overlay(&shown);
+        let root = ui::column(0);
+        root.append(&over);
+        let m = Rc::new(Self { root, over, shown, text, button, then: RefCell::default(), timer: RefCell::default() });
         m.shown.connect_child_revealed_notify(|r| {
             if !r.reveals_child() {
                 r.set_visible(false);
@@ -84,10 +93,22 @@ impl Messages {
         m
     }
 
-    /// Puts the button below the text.
-    pub fn make_narrow(&self, b: &adw::Breakpoint) {
-        b.add_setter(&self.line, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
-        b.add_setter(&self.line, "spacing", Some(&4.to_value()));
+    /// In a narrow window every corner has buttons that a message would cover,
+    /// so there it gets a line of its own at the foot.
+    pub fn set_narrow(&self, narrow: bool) {
+        let below = self.shown.parent().is_some_and(|p| p == self.root);
+        if narrow == below {
+            return;
+        }
+        if narrow {
+            self.over.remove_overlay(&self.shown);
+            self.root.append(&self.shown);
+            self.shown.set_halign(gtk::Align::Fill);
+        } else {
+            self.root.remove(&self.shown);
+            self.over.add_overlay(&self.shown);
+            self.shown.set_halign(gtk::Align::End);
+        }
     }
 
     pub fn show(self: &Rc<Self>, text: &str, button: Option<(&str, Then)>) {

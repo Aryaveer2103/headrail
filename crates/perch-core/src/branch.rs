@@ -55,6 +55,21 @@ pub fn tidy_branch_name(typed: &str) -> String {
     s.trim_matches(|c| matches!(c, '-' | '/' | '.')).replace("@{", "-")
 }
 
+/// A branch in the short list beside the views.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Near {
+    pub branch: Branch,
+    /// Compared with its own branch on the server, if it has one.
+    pub ahead: u32,
+    pub behind: u32,
+}
+
+/// `ahead 2, behind 1`, as git writes it.
+fn track(text: &str) -> (u32, u32) {
+    let n = |word: &str| text.split(", ").find_map(|p| p.strip_prefix(word)?.trim().parse().ok()).unwrap_or(0);
+    (n("ahead "), n("behind "))
+}
+
 fn local(name: &str) -> String {
     format!("refs/heads/{name}")
 }
@@ -91,6 +106,41 @@ impl Repo {
                     when: c[4].parse().unwrap_or(0),
                     upstream: (!c[3].is_empty()).then(|| c[3].to_string()),
                     elsewhere: !current && !c[6].is_empty(),
+                })
+            })
+            .collect())
+    }
+
+    /// The local branches that were used last, at most `most` of them, with how
+    /// far each is from the server. Asking for all would be slow with thousands.
+    pub fn recent_branches(&self, most: usize) -> Result<Vec<Near>> {
+        let format = "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(upstream:short)%00%(committerdate:unix)%00%(upstream:track,nobracket)%00%(worktreepath)%00%(contents:subject)%00";
+        let out = self
+            .git()
+            .quiet(["for-each-ref", "--sort=-committerdate", &format!("--count={most}"), format, "refs/heads/"])
+            .checked()?
+            .stdout;
+        let f: Vec<_> = out.split(|b| *b == 0).map(String::from_utf8_lossy).collect();
+        Ok(f.as_chunks::<8>()
+            .0
+            .iter()
+            .filter_map(|c| {
+                let name = c[0].trim_start_matches('\n').strip_prefix("refs/heads/")?;
+                let current = c[2] == "*";
+                let (ahead, behind) = track(&c[5]);
+                Some(Near {
+                    branch: Branch {
+                        name: name.to_owned(),
+                        remote: None,
+                        current,
+                        commit: c[1].to_string(),
+                        subject: c[7].to_string(),
+                        when: c[4].parse().unwrap_or(0),
+                        upstream: (!c[3].is_empty()).then(|| c[3].to_string()),
+                        elsewhere: !current && !c[6].is_empty(),
+                    },
+                    ahead,
+                    behind,
                 })
             })
             .collect())

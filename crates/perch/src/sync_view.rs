@@ -1,10 +1,12 @@
-//! The third button in the top bar: fetch, pull, push and publish.
+//! Fetch, pull, push and publish: the buttons in the top bar, and the words in
+//! the status bar.
 
 use crate::dialogs::{self, Form, Question, Tone};
+use crate::shell::{StatusBar, TopBar};
 use crate::ui;
 use crate::window::{App, Facts};
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::glib;
 use perch_core::branch::Merged;
 use perch_core::github::{NewRepo, create_repo, tidy_repo_name};
 use perch_core::status::{Head, Status};
@@ -24,118 +26,81 @@ pub enum Next {
     Nothing,
 }
 
-pub fn next(st: &Status, facts: &Facts) -> (Next, String, String) {
+/// What comes next, how many commits that is about, and more in words.
+pub fn next(st: &Status, facts: &Facts) -> (Next, u32, String) {
     let server = facts.remote.clone().unwrap_or_default();
     let commits = |n: u32| ui::count(n as usize, "commit", "commits");
     if st.commit.is_none() {
-        return (Next::Nothing, "Nothing to send yet".into(), "Make a first commit".into());
+        return (Next::Nothing, 0, "Make a first commit".into());
     }
-    if st.operation.is_some() || st.head == Head::Detached {
-        return (
-            Next::Nothing,
-            "Send and get".into(),
-            if st.operation.is_some() { "Finish the merge first".into() } else { "Switch to a branch first".into() },
-        );
+    if st.operation.is_some() {
+        return (Next::Nothing, 0, "Finish the merge first".into());
+    }
+    if st.head == Head::Detached {
+        return (Next::Nothing, 0, "Switch to a branch first".into());
     }
     if facts.remote.is_none() {
-        return (Next::Connect, "Put it on a server (publish)".into(), "Only on this computer so far".into());
+        return (Next::Connect, 0, "This repo is only on this computer. Put it on a server.".into());
     }
     match &st.upstream {
-        None => (Next::Publish, "Send this branch (publish)".into(), "Not on the server yet".into()),
-        Some(u) if u.gone => {
-            (Next::Publish, "Send this branch again (publish)".into(), "It was deleted on the server".into())
-        }
+        None => (Next::Publish, 0, format!("This branch is not on {server} yet. Push it there.")),
+        Some(u) if u.gone => (Next::Publish, 0, format!("This branch was deleted on {server}. Push it again.")),
         Some(u) if u.behind > 0 => {
-            let more = if u.ahead > 0 {
-                format!("You also have {} to send", commits(u.ahead))
-            } else {
-                format!("From {server}")
-            };
-            (Next::Pull, format!("Get {} (pull)", commits(u.behind)), more)
+            let more =
+                if u.ahead > 0 { format!(" You also have {} to push.", commits(u.ahead)) } else { String::new() };
+            (Next::Pull, u.behind, format!("Pull {} from {server}.{more}", commits(u.behind)))
         }
-        Some(u) if u.ahead > 0 => (Next::Push, format!("Send {} (push)", commits(u.ahead)), format!("To {server}")),
-        Some(_) => {
-            let last = facts
-                .last_fetch
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map_or_else(|| "Not checked yet".to_owned(), |d| format!("Checked {}", ui::ago(d.as_secs() as i64)));
-            (Next::Fetch, "Check for news (fetch)".into(), last)
-        }
+        Some(u) if u.ahead > 0 => (Next::Push, u.ahead, format!("Push {} to {server}", commits(u.ahead))),
+        Some(_) => (Next::Fetch, 0, String::new()),
     }
 }
 
-pub struct SyncButton {
-    pub root: gtk::Box,
-    pub main: gtk::Button,
-    more: gtk::MenuButton,
-    icon: gtk::Image,
-    title: gtk::Label,
-    detail: gtk::Label,
+impl TopBar {
+    fn show_sync(&self, st: &Status, facts: &Facts, busy: bool) {
+        let (what, count, tip) = next(st, facts);
+        self.fetch.set_visible(facts.remote.is_some());
+        self.fetch.set_sensitive(!busy);
+        let ago = facts
+            .last_fetch
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or_else(|| "never".to_owned(), |d| ui::ago_short(d.as_secs() as i64));
+        self.fetch_when.set_text(&ago);
+        self.fetch.set_tooltip_text(Some("Look for new commits on the server. Your files stay as they are."));
+        ui::name(&self.fetch, &format!("Fetch, last {ago}"));
+        let word = match what {
+            Next::Pull => "Pull",
+            Next::Push => "Push",
+            Next::Publish | Next::Connect => "Publish",
+            Next::Fetch | Next::Nothing => "",
+        };
+        self.next.set_visible(!word.is_empty());
+        self.next.set_sensitive(!busy);
+        self.next_word.set_text(word);
+        self.next_count.set_text(&if count > 0 { count.to_string() } else { String::new() });
+        self.next_count.set_visible(count > 0);
+        self.next.set_tooltip_text(Some(&tip));
+        ui::name(&self.next, &tip);
+    }
 }
 
-impl SyncButton {
-    pub fn new() -> Self {
-        let (title, detail) = (ui::label("", &["heading"]), ui::label("", &["caption"]));
-        let texts = ui::column(0);
-        texts.set_valign(gtk::Align::Center);
-        texts.append(&detail);
-        texts.append(&title);
-        let icon = gtk::Image::new();
-        let line = ui::row(10);
-        line.append(&icon);
-        line.append(&texts);
-        let main = gtk::Button::builder()
-            .child(&line)
-            .action_name("win.sync")
-            .css_classes(["flat", "segment"])
-            .hexpand(true)
-            .build();
-        let menu = gio::Menu::new();
-        let a = gio::Menu::new();
-        a.append(Some("Check for news (fetch)"), Some("win.fetch"));
-        a.append(Some("Get commits (pull)"), Some("win.pull"));
-        a.append(Some("Send commits (push)"), Some("win.push"));
-        let b = gio::Menu::new();
-        b.append(Some("Replace the server's version (force push)\u{2026}"), Some("win.force-push"));
-        menu.append_section(None, &a);
-        menu.append_section(None, &b);
-        let more = gtk::MenuButton::builder()
-            .icon_name("pan-down-symbolic")
-            .menu_model(&menu)
-            .tooltip_text("More ways to send and get")
-            .css_classes(["flat", "segment", "narrow"])
-            .build();
-        let root = ui::row(0);
-        root.append(&main);
-        root.append(&more);
-        Self { root, main, more, icon, title, detail }
-    }
-
-    fn show(&self, st: &Status, facts: &Facts, busy: bool) {
-        let (what, title, detail) = next(st, facts);
-        self.title.set_text(&title);
-        self.detail.set_text(&detail);
-        self.icon.set_icon_name(Some(match what {
-            Next::Pull => "go-down-symbolic",
-            Next::Push | Next::Publish | Next::Connect => "go-up-symbolic",
-            _ => "view-refresh-symbolic",
-        }));
-        self.main.set_tooltip_text(Some(&format!("{title}\n{detail}")));
-        self.main.update_property(&[gtk::accessible::Property::Label(&format!("{title}. {detail}"))]);
-        self.main.set_sensitive(what != Next::Nothing && !busy);
-        self.more.set_sensitive(what != Next::Nothing && what != Next::Connect && !busy);
-        if matches!(what, Next::Pull | Next::Push) {
-            self.root.add_css_class("wants-you");
-        } else {
-            self.root.remove_css_class("wants-you");
-        }
+impl StatusBar {
+    fn show_sync(&self, st: &Status, facts: &Facts) {
+        self.sync.set_text(&match &st.upstream {
+            _ if st.commit.is_none() => "No commits yet".to_owned(),
+            _ if st.head == Head::Detached => "Not on a branch".to_owned(),
+            Some(u) if !u.gone => format!("{} to push, {} to pull", u.ahead, u.behind),
+            _ if facts.remote.is_none() => "Only on this computer".to_owned(),
+            _ => "Branch not published".to_owned(),
+        });
     }
 }
 
 impl App {
     pub fn show_sync(&self) {
         if let Some(s) = self.session() {
-            self.sync.show(&s.status.borrow(), &s.facts.borrow(), self.is_busy());
+            let (st, facts) = (s.status.borrow(), s.facts.borrow());
+            self.bar.show_sync(&st, &facts, self.is_busy());
+            self.stat.show_sync(&st, &facts);
         }
     }
 
@@ -152,7 +117,7 @@ impl App {
     }
 
     pub async fn fetch(self: Rc<Self>) {
-        match self.act("Checking for news", |r, _, cancel, on_line| r.fetch(cancel, on_line)).await {
+        match self.act("Fetching", |r, _, cancel, on_line| r.fetch(cancel, on_line)).await {
             Ok(()) => {
                 let Some(s) = self.session() else { return };
                 // The counts arrive with the refresh, so look at them directly.
@@ -162,9 +127,9 @@ impl App {
                         .await
                         .unwrap_or(0);
                 self.toast(&if behind == 0 {
-                    "You have everything that is on the server".to_owned()
+                    "Nothing new on the server".to_owned()
                 } else {
-                    format!("{} to get", ui::count(behind as usize, "new commit", "new commits"))
+                    format!("{} to pull", ui::count(behind as usize, "new commit", "new commits"))
                 });
             }
             Err(e) => dialogs::show_error(&self, &e).await,
@@ -172,9 +137,9 @@ impl App {
     }
 
     pub async fn pull(self: Rc<Self>) {
-        match self.act("Getting commits", |r, cache, cancel, on_line| r.pull(cache, cancel, on_line)).await {
-            Ok((Merged::AlreadyUpToDate, _)) => self.toast("You have everything that is on the server"),
-            Ok((Merged::Done, _)) => self.toast("Got the new commits"),
+        match self.act("Pulling", |r, cache, cancel, on_line| r.pull(cache, cancel, on_line)).await {
+            Ok((Merged::AlreadyUpToDate, _)) => self.toast("Nothing to pull"),
+            Ok((Merged::Done, _)) => self.toast("Pulled the new commits"),
             Ok((Merged::Conflicts, _)) => self.tell_conflicts(),
             Err(e) if e.kind == Kind::WouldOverwrite => self.offer_stash(&e, "pull").await,
             Err(e) => dialogs::show_error(&self, &e).await,
@@ -183,27 +148,21 @@ impl App {
 
     pub fn tell_conflicts(self: &Rc<Self>) {
         self.show_view("changes");
-        self.toast("Some changes do not fit together. Choose what to keep.");
+        self.toast("Some changes conflict. Choose what to keep.");
     }
 
     pub async fn push(self: Rc<Self>) {
-        let r = self.act("Sending commits", |r, _, cancel, on_line| r.push(cancel, on_line)).await;
+        let r = self.act("Pushing", |r, _, cancel, on_line| r.push(cancel, on_line)).await;
         if let Some(s) = self.session() {
             let refused = |e: &Error| matches!(e.kind, Kind::Diverged | Kind::PushRejected);
             s.push_refused.set(r.as_ref().is_err_and(refused));
         }
         match r {
-            Ok(()) => self.toast("Everything is on the server now"),
+            Ok(()) => self.toast("Pushed"),
             Err(e) if e.kind == Kind::Diverged => {
-                let body = "Someone added commits to this branch on the server. Get them first, then send yours.";
-                if dialogs::confirm(
-                    &self,
-                    "The server has commits that you do not have",
-                    body,
-                    "Get them (pull)",
-                    Tone::Normal,
-                )
-                .await
+                let body = "Someone pushed to this branch. Pull their commits first, then push yours.";
+                if dialogs::confirm(&self, "The server has commits that you do not have", body, "Pull", Tone::Normal)
+                    .await
                 {
                     self.pull().await;
                 }
@@ -235,14 +194,11 @@ impl App {
         let body = format!(
             "The branch \u{201c}{branch}\u{201d} on the server becomes exactly like yours. {gone}\n\nPerch stops by itself if someone has pushed since you last checked."
         );
-        if !dialogs::confirm(&self, "Replace the server's version?", &body, "Replace it", Tone::Danger).await {
+        if !dialogs::confirm(&self, "Force push?", &body, "Force push", Tone::Danger).await {
             return;
         }
-        match self
-            .act("Replacing the server's version", move |r, _, cancel, on_line| r.force_push(&seen, cancel, on_line))
-            .await
-        {
-            Ok(()) => self.toast("The server has your version now"),
+        match self.act("Force pushing", move |r, _, cancel, on_line| r.force_push(&seen, cancel, on_line)).await {
+            Ok(()) => self.toast("Pushed. The server has your version now."),
             Err(e) => dialogs::show_error(&self, &e).await,
         }
     }
@@ -253,9 +209,9 @@ impl App {
         if glib::find_program_in_path("gh").is_none() {
             return self.connect_address().await;
         }
-        let f = Form::new("Put this repo on GitHub", "Create and send");
+        let f = Form::new("Publish on GitHub", "Publish");
         f.body.append(&ui::text(
-            "Perch creates an empty repo on GitHub with your login, then sends this branch there.",
+            "Perch creates an empty repo on GitHub with your login, then pushes this branch there.",
             &["dim-label"],
         ));
         let name = dialogs::entry("Name", &tidy_repo_name(&s.repo.name()));
@@ -323,10 +279,10 @@ impl App {
     /// Asks for a server address, then sends everything there.
     async fn connect_address(self: Rc<Self>) {
         let q = Question {
-            title: "Put this repo on a server",
+            title: "Publish to a server",
             hint: "Create an empty repo on GitHub, GitLab, Codeberg or your own server. Then paste its address here.",
             label: "Address",
-            yes: "Send it there",
+            yes: "Publish",
             ..Default::default()
         };
         let Some(url) = dialogs::ask_text(&self, q, |t| {
@@ -345,20 +301,18 @@ impl App {
 
     /// Something is in the way. Offers to put the changes aside and try again.
     pub async fn offer_stash(self: &Rc<Self>, e: &Error, then: &str) {
-        let body =
-            format!("{}\n\nPerch can put your changes aside first. You can bring them back afterwards.", e.message);
-        if !dialogs::confirm(self, "Your changes are in the way", &body, "Put them aside and go on", Tone::Normal).await
-        {
+        let body = format!("{}\n\nPerch can stash your changes first. You can bring them back afterwards.", e.message);
+        if !dialogs::confirm(self, "Your changes are in the way", &body, "Stash and go on", Tone::Normal).await {
             return;
         }
-        match self.act("Putting changes aside", |r, cache, cancel, _| r.stash("", cache, cancel)).await {
+        match self.act("Stashing", |r, cache, cancel, _| r.stash("", cache, cancel)).await {
             Ok(_) if then == "pull" => Box::pin(self.clone().pull()).await,
             Ok(_) => {}
             Err(e) => dialogs::show_error(self, &e).await,
         }
     }
 
-    /// "Checked 5 minutes ago" should not stay at "just now" forever.
+    /// "5 min ago" should not stay at "just now" forever.
     pub fn keep_times_fresh(self: &Rc<Self>) {
         glib::timeout_add_seconds_local(
             60,
@@ -383,7 +337,7 @@ mod tests {
     use super::*;
     use perch_core::status::Upstream;
 
-    fn say(up: Option<(u32, u32, bool)>, remote: bool, commit: bool) -> (Next, String) {
+    fn say(up: Option<(u32, u32, bool)>, remote: bool, commit: bool) -> (Next, u32) {
         let st = Status {
             head: Head::Branch("main".into()),
             commit: commit.then(|| "a".repeat(40)),
@@ -393,8 +347,8 @@ mod tests {
             operation: None,
         };
         let f = Facts { remote: remote.then(|| "origin".into()), ..Default::default() };
-        let (n, t, _) = next(&st, &f);
-        (n, t)
+        let (what, n, _) = next(&st, &f);
+        (what, n)
     }
 
     #[test]
@@ -403,8 +357,8 @@ mod tests {
         assert_eq!(say(None, false, true).0, Next::Connect);
         assert_eq!(say(None, true, true).0, Next::Publish);
         assert_eq!(say(Some((0, 0, true)), true, true).0, Next::Publish);
-        assert_eq!(say(Some((2, 0, false)), true, true), (Next::Push, "Send 2 commits (push)".into()));
-        assert_eq!(say(Some((2, 1, false)), true, true), (Next::Pull, "Get 1 commit (pull)".into()));
+        assert_eq!(say(Some((2, 0, false)), true, true), (Next::Push, 2));
+        assert_eq!(say(Some((2, 1, false)), true, true), (Next::Pull, 1));
         assert_eq!(say(Some((0, 0, false)), true, true).0, Next::Fetch);
     }
 }

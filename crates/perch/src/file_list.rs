@@ -1,5 +1,6 @@
 //! A list of changed files, used by all three views.
 
+use crate::theme;
 use crate::ui;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -59,16 +60,16 @@ impl Kind {
     /// A letter, a style and a word. The letter keeps this clear without colour.
     fn look(self) -> (&'static str, &'static str, &'static str) {
         match self {
-            Self::New => ("A", "kind-new", "New file"),
-            Self::Modified => ("M", "kind-modified", "Changed"),
-            Self::Deleted => ("D", "kind-deleted", "Deleted"),
-            Self::Renamed => ("R", "kind-modified", "Renamed"),
-            Self::Other => ("T", "kind-modified", "Type changed"),
-            Self::Conflict => ("!", "kind-conflict", "Conflict"),
-            Self::First => ("1", "kind-modified", "Changed only in the first"),
-            Self::Second => ("2", "kind-modified", "Changed only in the second"),
-            Self::Both => ("\u{2260}", "kind-conflict", "Different in both"),
-            Self::Same => ("=", "kind-new", "The same in both"),
+            Self::New => ("A", "letter-a", "New file"),
+            Self::Modified => ("M", "letter-m", "Changed"),
+            Self::Deleted => ("D", "letter-d", "Deleted"),
+            Self::Renamed => ("R", "letter-m", "Renamed"),
+            Self::Other => ("T", "letter-m", "Type changed"),
+            Self::Conflict => ("U", "letter-m", "Conflict"),
+            Self::First => ("1", "letter-m", "Changed only in the first"),
+            Self::Second => ("2", "letter-m", "Changed only in the second"),
+            Self::Both => ("\u{2260}", "letter-m", "Different in both"),
+            Self::Same => ("=", "dim", "The same in both"),
         }
     }
 }
@@ -90,14 +91,18 @@ impl FileRow {
     pub fn new(path: RepoPath, kind: Kind) -> Self {
         Self { path, kind, tick: None, counts: None, warnings: (0, false), done: false }
     }
+
+    /// Conflicts come first, then everything by its path.
+    pub fn place(&self) -> (bool, &RepoPath) {
+        (self.kind != Kind::Conflict, &self.path)
+    }
 }
 
 struct Widgets {
     root: gtk::Box,
     tick: gtk::CheckButton,
-    name: gtk::Label,
-    folder: gtk::Label,
-    warn: gtk::Image,
+    path_label: gtk::Label,
+    warn: gtk::Label,
     counts: gtk::Label,
     kind: gtk::Label,
     path: RefCell<Option<RepoPath>>,
@@ -119,6 +124,7 @@ pub struct Inner {
     selected: PathAction,
     ticked: PathAction,
     activated: PathAction,
+    clicked: PathAction,
     menu: MenuAction,
     /// What screen readers call the tick.
     tick_label: &'static str,
@@ -157,7 +163,7 @@ impl FileList {
         let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
         let selection = gtk::SingleSelection::builder().model(&filtered).autoselect(false).can_unselect(true).build();
         let list = gtk::ListView::builder().model(&selection).css_classes(["files"]).build();
-        list.update_property(&[gtk::accessible::Property::Label(label)]);
+        ui::name(&list, label);
         let root =
             gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
         let me = Self(Rc::new(Inner {
@@ -172,6 +178,7 @@ impl FileList {
             selected: RefCell::default(),
             ticked: RefCell::default(),
             activated: RefCell::default(),
+            clicked: RefCell::default(),
             menu: RefCell::default(),
             tick_label,
         }));
@@ -210,6 +217,13 @@ impl FileList {
         });
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         me.list.add_controller(keys);
+        // Parts of the text have colours of their own.
+        let w = Rc::downgrade(&me.0);
+        adw::StyleManager::default().connect_dark_notify(move |_| {
+            if let Some(v) = w.upgrade() {
+                v.reload();
+            }
+        });
         me
     }
 
@@ -246,7 +260,7 @@ impl FileList {
         Rc::downgrade(&self.0)
     }
 
-    /// Shows these files, which must be sorted by path. Rows that stay keep
+    /// Shows these files, which must be sorted by [`FileRow::place`]. Rows that stay keep
     /// their place, and so does the selection.
     pub fn set_rows(&self, rows: Vec<FileRow>) {
         let current = self.current();
@@ -260,13 +274,13 @@ impl FileList {
                 (None, None) => break,
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
-                (Some(o), Some(n)) => o.borrow::<FileRow>().path.cmp(&n.path),
+                (Some(o), Some(n)) => o.borrow::<FileRow>().place().cmp(&n.place()),
             };
             match order {
                 std::cmp::Ordering::Greater => {
                     // Collect a run of new files and add them at once.
-                    let limit = old.as_ref().map(|o| o.borrow::<FileRow>().path.clone());
-                    while let Some(n) = new.next_if(|n| limit.as_ref().is_none_or(|l| n.path < *l)) {
+                    let limit = old.as_ref().map(|o| o.borrow::<FileRow>().clone());
+                    while let Some(n) = new.next_if(|n| limit.as_ref().is_none_or(|l| n.place() < l.place())) {
                         batch.push(glib::BoxedAnyObject::new(n));
                     }
                     self.store.splice(at, 0, &batch);
@@ -275,9 +289,9 @@ impl FileList {
                 }
                 std::cmp::Ordering::Less => {
                     let mut n = 1;
-                    let next = new.peek().map(|n| n.path.clone());
+                    let next = new.peek().cloned();
                     while let Some(o) = self.store.item(at + n).and_downcast::<glib::BoxedAnyObject>() {
-                        if next.as_ref().is_some_and(|p| o.borrow::<FileRow>().path >= *p) {
+                        if next.as_ref().is_some_and(|n| o.borrow::<FileRow>().place() >= n.place()) {
                             break;
                         }
                         n += 1;
@@ -340,6 +354,10 @@ impl FileList {
     pub fn connect_activated(&self, f: impl Fn(&RepoPath) + 'static) {
         *self.activated.borrow_mut() = Some(Box::new(f));
     }
+    /// Clicked with the mouse or a finger, but not on the tick.
+    pub fn connect_clicked(&self, f: impl Fn(&RepoPath) + 'static) {
+        *self.clicked.borrow_mut() = Some(Box::new(f));
+    }
     pub fn connect_menu(&self, f: impl Fn(&RepoPath, &gtk::Widget, gdk::Rectangle) + 'static) {
         *self.menu.borrow_mut() = Some(Box::new(f));
     }
@@ -357,6 +375,34 @@ fn describe(r: &FileRow) -> String {
         s.push_str(", reviewed");
     }
     s
+}
+
+fn color(hex: u32, range: std::ops::Range<usize>) -> gtk::pango::AttrColor {
+    let (r, g, b) = theme::wide(hex);
+    let mut a = gtk::pango::AttrColor::new_foreground(r, g, b);
+    a.set_start_index(range.start as u32);
+    a.set_end_index(range.end as u32);
+    a
+}
+
+/// The folder steps back, so that the name of the file is easy to find.
+pub fn show_path(l: &gtk::Label, p: &RepoPath) {
+    let (folder, name) = (p.folder(), p.file_name());
+    let start = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+    let attrs = gtk::pango::AttrList::new();
+    attrs.insert(color(theme::now().faint, 0..start.len()));
+    l.set_text(&format!("{start}{name}"));
+    l.set_attributes(Some(&attrs));
+}
+
+pub fn show_counts(l: &gtk::Label, added: usize, deleted: usize) {
+    let one = format!("+{added}");
+    let all = format!("{one} -{deleted}");
+    let (c, attrs) = (theme::changed_now(), gtk::pango::AttrList::new());
+    attrs.insert(color(c.add, 0..one.len()));
+    attrs.insert(color(c.del, one.len()..all.len()));
+    l.set_text(&all);
+    l.set_attributes(Some(&attrs));
 }
 
 impl Inner {
@@ -385,20 +431,17 @@ impl Inner {
         w.tick.set_visible(r.tick.is_some());
         w.tick.set_inconsistent(r.tick == Some(Tick::Some));
         w.tick.set_active(r.tick == Some(Tick::On));
-        w.name.set_text(&r.path.file_name());
-        let folder = r.path.folder();
-        w.folder.set_text(&folder);
-        w.folder.set_visible(!folder.is_empty());
+        show_path(&w.path_label, &r.path);
         let (letter, style, word) = r.kind.look();
         w.kind.set_text(letter);
-        w.kind.set_css_classes(&["kind", style]);
+        w.kind.set_css_classes(&["m", "letter", style]);
         w.kind.set_tooltip_text(Some(word));
         w.warn.set_visible(r.warnings.0 > 0);
-        w.warn.set_css_classes(if r.warnings.1 { &["warning"] } else { &["dim-label"] });
+        w.warn.set_css_classes(&["m", "warn"]);
         w.warn.set_tooltip_text(Some(&ui::count(r.warnings.0, "thing to look at", "things to look at")));
         match r.counts {
             Some((a, d)) if a + d > 0 => {
-                w.counts.set_markup(&format!("<span class=\"a\">+{a}</span> \u{2212}{d}").replace(" class=\"a\"", ""));
+                show_counts(&w.counts, a, d);
                 w.counts.set_visible(true);
             }
             _ => w.counts.set_visible(false),
@@ -415,29 +458,22 @@ impl Inner {
     fn widgets(self: &Rc<Self>) -> Rc<Widgets> {
         let root = ui::cell(gtk::Orientation::Horizontal, 8);
         let tick = gtk::CheckButton::builder().valign(gtk::Align::Center).focusable(false).build();
-        tick.update_property(&[gtk::accessible::Property::Label(self.tick_label)]);
-        let texts = ui::cell(gtk::Orientation::Vertical, 0);
-        texts.set_hexpand(true);
-        texts.set_valign(gtk::Align::Center);
-        let name = ui::label("", &["file-name"]);
-        name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-        let folder = ui::label("", &["caption", "dim-label"]);
-        folder.set_ellipsize(gtk::pango::EllipsizeMode::Start);
-        texts.append(&name);
-        texts.append(&folder);
-        let warn = gtk::Image::from_icon_name("dialog-warning-symbolic");
-        let counts = ui::label("", &["caption", "dim-label", "numeric"]);
-        let kind = gtk::Label::builder().css_classes(["kind"]).valign(gtk::Align::Center).build();
+        ui::name(&tick, self.tick_label);
+        let path_label = ui::label("", &["m", "path"]);
+        path_label.set_hexpand(true);
+        path_label.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+        let warn = ui::label("!", &[]);
+        let counts = ui::label("", &["m", "counts"]);
+        let kind = gtk::Label::new(None);
         root.append(&tick);
-        root.append(&texts);
+        root.append(&path_label);
         root.append(&warn);
         root.append(&counts);
         root.append(&kind);
         let w = Rc::new(Widgets {
             root,
             tick,
-            name,
-            folder,
+            path_label,
             warn,
             counts,
             kind,
@@ -457,6 +493,22 @@ impl Inner {
                 f(&p);
             }
         });
+        let click = gtk::GestureClick::new();
+        let (me, ws) = (Rc::downgrade(self), Rc::downgrade(&w));
+        click.connect_released(move |_, _, _, _| {
+            let (Some(v), Some(w)) = (me.upgrade(), ws.upgrade()) else { return };
+            let p = w.path.borrow().clone();
+            if let (Some(p), Some(f)) = (p, v.clicked.borrow().as_ref()) {
+                // The list would choose the row after this, but by then it can
+                // be hidden, as there is one panel at a time in a narrow window.
+                let same = |i: &u32| v.selection.item(*i).and_then(|o| read(&o)).is_some_and(|r| r.path == p);
+                if let Some(at) = (0..v.selection.n_items()).find(same) {
+                    v.selection.set_selected(at);
+                }
+                f(&p);
+            }
+        });
+        w.root.add_controller(click);
         let click = gtk::GestureClick::builder().button(3).build();
         let (me, ws) = (Rc::downgrade(self), Rc::downgrade(&w));
         click.connect_pressed(move |_, _, x, y| {

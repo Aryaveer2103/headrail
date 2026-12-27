@@ -157,19 +157,18 @@ impl App {
             return;
         }
         let picker = Picker::new("Find a repo", "Repos");
-        picker.set_empty("No repos here", "Try another name.");
+        picker.set_empty("No repos here. Try another name.");
         let other = here.len();
         let mut items: Vec<Item> = here
             .iter()
             .map(|p| Item {
                 title: name(p),
                 detail: p.parent().map(short).unwrap_or_default(),
-                icon: "folder-symbolic",
                 note: if all.with(p).is_some() { "Open".into() } else { String::new() },
                 ..Default::default()
             })
             .collect();
-        items.push(Item { title: "Another folder\u{2026}".into(), icon: "folder-open-symbolic", ..Default::default() });
+        items.push(Item { title: "Another folder\u{2026}".into(), ..Default::default() });
         picker.set_items(items);
         match self.pick_from("Open in a new window", "", &picker).await {
             Some(i) if i == other => {

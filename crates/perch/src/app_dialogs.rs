@@ -8,6 +8,9 @@ use crate::ui;
 use crate::window::{App, COMMANDS, Command};
 use adw::prelude::*;
 use gtk::glib;
+use perch_core::RepoPath;
+use perch_core::branch::Branch;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 fn keys(c: &Command) -> Option<String> {
@@ -27,28 +30,63 @@ fn switch(title: &str, text: &str, on: bool, then: impl Fn(bool) + 'static) -> a
     r
 }
 
+/// Where "Go to anything" can go.
+#[derive(Clone)]
+pub enum Place {
+    Run(&'static str),
+    Branch(Branch),
+    Repo(PathBuf),
+    File(RepoPath),
+}
+
 impl App {
-    /// Every action in one searchable list.
-    pub async fn palette(self: Rc<Self>) {
+    /// Every place and every action, in one list that is searched by typing.
+    pub fn fill_go_to(self: &Rc<Self>, picker: &Picker) {
+        let mut places = Vec::new();
+        let mut items = Vec::new();
+        let mut add = |place, title: String, detail: &str, note: String| {
+            places.push(place);
+            items.push(Item { title, detail: detail.to_owned(), note, ..Default::default() });
+        };
         let usable = |c: &&Command| {
             c.name != "palette"
                 && self.window.lookup_action(c.name).is_some_and(|a| gtk::gio::prelude::ActionExt::is_enabled(&a))
         };
-        let list: Vec<&Command> = COMMANDS.iter().filter(usable).collect();
-        let picker = Picker::new("What do you want to do?", "Actions");
-        picker.set_empty("Nothing found", "Try other words.");
-        picker.set_items(
-            list.iter()
-                .map(|c| Item {
-                    title: c.title.into(),
-                    icon: "go-next-symbolic",
-                    note: keys(c).unwrap_or_default(),
-                    ..Default::default()
-                })
-                .collect(),
-        );
-        if let Some(c) = self.pick_from("Find any action", "", &picker).await.and_then(|i| list.get(i)) {
-            self.run(c.name);
+        for c in COMMANDS.iter().filter(usable) {
+            add(Place::Run(c.name), c.title.into(), "", keys(c).unwrap_or_default());
+        }
+        let now = self.session().map(|s| s.repo.root().to_owned());
+        for b in self.near_branches().into_iter().filter(|b| !b.current) {
+            add(Place::Branch(b.clone()), b.name, "Branch", String::new());
+        }
+        for p in self.settings.borrow().repos.iter().filter(|p| Some(*p) != now.as_ref()) {
+            let name = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+            add(Place::Repo(p.clone()), name, "Repo", dialogs::short(p));
+        }
+        if let Some(s) = self.session() {
+            for f in s.files().iter().take(500) {
+                add(Place::File(f.path.clone()), f.path.to_string(), "Changed file", String::new());
+            }
+        }
+        self.places.replace(places);
+        picker.set_items(items);
+        picker.reset();
+    }
+
+    pub fn go_to_place(self: &Rc<Self>, i: usize) {
+        let place = self.places.borrow().get(i).cloned();
+        match place {
+            Some(Place::Run(name)) => self.run(name),
+            Some(Place::Branch(b)) => ui::spawn(self.clone().switch_to(b)),
+            Some(Place::Repo(p)) => self.open(p),
+            Some(Place::File(p)) => {
+                self.show_view("changes");
+                self.changes.search.set_text("");
+                self.changes.list.select(&p);
+                self.show_change(&p);
+                self.changes.split.enter();
+            }
+            None => {}
         }
     }
 

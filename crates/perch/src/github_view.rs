@@ -96,7 +96,7 @@ impl App {
     pub async fn pull_requests(self: Rc<Self>) {
         let Some(s) = self.session() else { return };
         let picker = Picker::new("Find a pull request", "Pull requests");
-        picker.set_empty("Nothing found", "Try other words.");
+        picker.set_empty("Nothing found.");
         let wait = ui::column(12);
         wait.set_valign(gtk::Align::Center);
         wait.append(&adw::Spinner::builder().width_request(32).height_request(32).build());
@@ -178,7 +178,6 @@ impl App {
                                 updated(p),
                                 if p.draft { " \u{b7} draft" } else { "" }
                             ),
-                            icon: icon(p.state()),
                             note: summary(p),
                             tone: tone(p.state()),
                             ..Default::default()
@@ -423,7 +422,7 @@ impl App {
             .left_margin(12)
             .right_margin(12)
             .build();
-        text.update_property(&[gtk::accessible::Property::Label("Description")]);
+        ui::name(&text, "Description");
         let scroll = gtk::ScrolledWindow::builder().child(&text).min_content_height(120).css_classes(["card"]).build();
         f.body.append(&ui::label("Description (optional)", &["heading"]));
         f.body.append(&scroll);

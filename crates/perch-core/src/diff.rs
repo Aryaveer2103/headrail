@@ -491,6 +491,68 @@ impl Repo {
         Ok(d)
     }
 
+    /// How many lines each changed file gained and lost, in the same order.
+    /// `None` for files without lines to count, such as pictures, and for new
+    /// files over `limit`.
+    pub fn line_counts(
+        &self,
+        files: &[FileChange],
+        limit: usize,
+        cancel: &Cancel,
+    ) -> Result<Vec<Option<(usize, usize)>>> {
+        let mut known = std::collections::HashMap::new();
+        if files.iter().any(|f| !f.untracked) {
+            let out = self
+                .git()
+                .quiet(["diff", "--numstat", "-z"])
+                .args(&FLAGS[1..])
+                .arg(self.head_tree()?)
+                .arg("--")
+                .cancel(cancel)
+                .checked()?
+                .stdout;
+            for line in out.split(|b| *b == 0) {
+                let mut part = line.splitn(3, |b| *b == b'\t');
+                let mut n = || std::str::from_utf8(part.next()?).ok()?.trim().parse::<usize>().ok();
+                let both = n().zip(n());
+                if let (Some(both), Some(path)) = (both, part.next()) {
+                    known.insert(path.to_vec(), both);
+                }
+            }
+        }
+        files
+            .iter()
+            .map(|f| {
+                if f.removed_from_index && f.change != Change::Deleted {
+                    // Git calls this one deleted, and it is not.
+                    return Ok(None);
+                }
+                if !f.untracked {
+                    return Ok(known.get(f.path.as_bytes()).copied());
+                }
+                cancel.check()?;
+                Ok(self.lines_of_new(f, limit).map(|n| (n, 0)))
+            })
+            .collect()
+    }
+
+    fn lines_of_new(&self, f: &FileChange, limit: usize) -> Option<usize> {
+        use std::io::Read;
+        if f.unsupported.is_some() {
+            return None;
+        }
+        if f.work_mode == 0o120000 {
+            return Some(1);
+        }
+        let mut b = Vec::new();
+        crate::files::open_file(self.root(), &f.path).ok()?.take(limit as u64 + 1).read_to_end(&mut b).ok()?;
+        if b.len() > limit || looks_binary(&b) {
+            return None;
+        }
+        let whole = b.iter().filter(|c| **c == b'\n').count();
+        Some(whole + usize::from(b.last().is_some_and(|c| *c != b'\n')))
+    }
+
     /// The content of a stored file.
     pub fn blob(&self, oid: &str, limit: usize) -> Result<Vec<u8>> {
         Ok(self.git().quiet(["cat-file", "blob", oid]).limit(limit).checked()?.stdout)

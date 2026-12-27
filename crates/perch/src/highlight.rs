@@ -59,7 +59,7 @@ static RUST: Language = Language {
 static JS: Language = Language {
     long: &["`"],
     ..c_like(
-        " abstract any as async await boolean break case catch class const continue debugger default delete do else enum export extends false finally for from function get if implements import in instanceof interface let new null number of private protected public readonly return set static string super switch this throw true try type typeof undefined unknown var void while yield ",
+        " abstract as async await break case catch class const continue debugger default delete do else enum export extends false finally for from function get if implements import in instanceof interface let new null of private protected public readonly return set static super switch this throw true try type typeof undefined var while yield  constructor",
     )
 };
 static GO: Language = Language {
@@ -268,6 +268,8 @@ pub fn line(lang: &Language, text: &str, start: State, out: &mut Vec<(Range<usiz
             let known = |w: &str| lang.words.split(' ').any(|k| !k.is_empty() && k == w);
             if known(w) || (lang.any_case && known(&w.to_lowercase())) {
                 out.push((i..e, Class::Keyword));
+            } else if text[..i].ends_with("new ") && c.is_uppercase() {
+                out.push((i..e, Class::Type));
             } else if w.starts_with('@') || text[e..].starts_with('(') {
                 out.push((i..e, Class::Name));
             } else if c.is_uppercase() && w.chars().any(char::is_lowercase) && lang.words.len() > 100 {

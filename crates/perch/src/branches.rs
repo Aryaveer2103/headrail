@@ -3,7 +3,7 @@
 use crate::dialogs::{self, Question, Tone};
 use crate::picker::{Item, Picker};
 use crate::ui;
-use crate::window::{App, menu_button};
+use crate::window::App;
 use adw::prelude::*;
 use gtk::glib;
 use perch_core::Kind;
@@ -17,27 +17,19 @@ pub struct BranchPicker {
     list: Rc<RefCell<Vec<Branch>>>,
 }
 
+static ACTIONS: &[(&str, &str)] = &[
+    ("New branch\u{2026}", "win.new-branch"),
+    ("Merge into this branch\u{2026}", "win.merge"),
+    ("Rename this branch\u{2026}", "win.rename-branch"),
+    ("Delete a branch\u{2026}", "win.delete-branch"),
+    ("Deleted branches\u{2026}", "win.deleted-branches"),
+];
+
 impl BranchPicker {
     pub fn new() -> Self {
         let picker = Picker::new("Find a branch", "Branches");
-        picker.set_empty("No branch has this name", "Create it below.");
-        let popover = gtk::Popover::builder().child(&picker.root).has_arrow(false).build();
-        for (label, action) in [
-            ("New branch\u{2026}", "win.new-branch"),
-            ("Merge a branch into this one\u{2026}", "win.merge"),
-            ("Rename this branch\u{2026}", "win.rename-branch"),
-            ("Delete a branch\u{2026}", "win.delete-branch"),
-            ("Deleted branches\u{2026}", "win.deleted-branches"),
-            ("Pull requests\u{2026}", "win.pull-requests"),
-            ("Open a pull request\u{2026}", "win.new-pull-request"),
-        ] {
-            let b = menu_button(label, action, &popover);
-            if action.ends_with("pull-request") || action.ends_with("pull-requests") {
-                // These are only for repos on GitHub.
-                b.bind_property("sensitive", &b, "visible").sync_create().build();
-            }
-            picker.footer.append(&b);
-        }
+        picker.set_empty("No branch has this name.");
+        let popover = gtk::Popover::builder().child(&picker.root).has_arrow(false).halign(gtk::Align::Start).build();
         Self { popover, picker, list: Rc::default() }
     }
 }
@@ -51,7 +43,6 @@ fn items(list: &[Branch]) -> Vec<Item> {
                 (None, true) => "Open in another worktree".into(),
                 _ => b.subject.clone(),
             },
-            icon: "branch-symbolic",
             note: ui::ago(b.when),
             current: b.current,
             ..Default::default()
@@ -74,7 +65,8 @@ fn useful(all: Vec<Branch>) -> Vec<Branch> {
 impl App {
     pub fn connect_branches(self: &Rc<Self>) {
         let b = &self.branches;
-        self.branch_button.button.set_popover(Some(&b.popover));
+        b.picker.set_actions(ACTIONS);
+        self.bar.branch.button.set_popover(Some(&b.popover));
         b.popover.connect_show(glib::clone!(
             #[weak(rename_to = app)]
             self,
@@ -246,7 +238,7 @@ impl App {
         };
         list.retain(want);
         let picker = Picker::new("Find a branch", "Branches");
-        picker.set_empty("No branch to choose", "");
+        picker.set_empty("No branch to choose.");
         picker.set_items(items(&list));
         self.pick_from(title, hint, &picker).await.and_then(|i| list.into_iter().nth(i))
     }
@@ -332,13 +324,12 @@ impl App {
             Err(e) => return dialogs::show_error(&self, &e).await,
         };
         let picker = Picker::new("Find a branch", "Deleted branches");
-        picker.set_empty("Nothing here", "Branches that you delete in Perch show up here.");
+        picker.set_empty("Nothing here. Branches that you delete in Perch show up here.");
         picker.set_items(
             list.iter()
                 .map(|d| Item {
                     title: d.name.clone(),
                     detail: format!("Last commit {}", &d.commit[..7]),
-                    icon: "edit-undo-symbolic",
                     note: ui::ago((d.when / 1000) as i64),
                     current: false,
                     ..Default::default()

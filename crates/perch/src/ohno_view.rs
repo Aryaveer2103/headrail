@@ -99,7 +99,7 @@ fn choices(p: &Page, title: &str, rows: &[(String, String)]) -> Rc<dyn Fn() -> u
             adw::ActionRow::builder().use_markup(false).title(title).subtitle(detail).activatable_widget(&c).build();
         row.set_title_lines(2);
         row.add_prefix(&c);
-        c.update_property(&[gtk::accessible::Property::Label(title)]);
+        ui::name(&c, title);
         p.follow(&c, "active");
         g.add(&row);
         all.push(c);
@@ -121,7 +121,7 @@ fn ticks(p: &Page, g: &adw::PreferencesGroup, rows: &[(String, String, bool)]) -
         .iter()
         .map(|(title, detail, on)| {
             let c = gtk::CheckButton::builder().valign(gtk::Align::Center).active(*on).build();
-            c.update_property(&[gtk::accessible::Property::Label(title)]);
+            ui::name(&c, title);
             let row = adw::ActionRow::builder()
                 .use_markup(false)
                 .title(title)
@@ -226,7 +226,7 @@ impl App {
         let waiting =
             gtk::Spinner::builder().spinning(true).halign(gtk::Align::Center).valign(gtk::Align::Center).build();
         waiting.set_size_request(32, 32);
-        waiting.update_property(&[gtk::accessible::Property::Label("Looking at your repo")]);
+        ui::name(&waiting, "Looking at your repo");
         nav.add(&page("What went wrong?", waiting.upcast_ref(), None));
         let d = adw::Dialog::builder()
             .title("What went wrong?")

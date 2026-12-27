@@ -2,13 +2,16 @@
 
 use crate::dialogs::{self, Tone};
 use crate::diff_pane::{DiffPane, images};
-use crate::diff_view::Purpose;
-use crate::file_list::{FileList, FileRow, Tick};
+use crate::diff_view::{BlockDo, Purpose};
+use crate::file_list::{FileList, FileRow, Tick, show_counts};
+use crate::glyph;
+use crate::shell::Split;
 use crate::ui;
 use crate::window::{App, Facts, Session};
 use adw::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, gio, glib};
 use perch_core::commit::Pick;
+use perch_core::conflict::Side;
 use perch_core::diff::{Content, HUGE, LARGE, LineKind, TextDiff};
 use perch_core::status::{Change, FileChange};
 use perch_core::sync::web_url;
@@ -29,25 +32,30 @@ enum Choice {
 pub type Lines = (Arc<TextDiff>, Vec<bool>);
 
 pub struct Changes {
+    pub split: Rc<Split>,
     pub side: gtk::Box,
     pub pane: DiffPane,
     pub list: FileList,
     pub search: gtk::SearchEntry,
     pub summary: gtk::Entry,
+    length: gtk::Label,
     message: gtk::TextView,
+    head: gtk::Box,
+    title: gtk::Label,
+    counts: gtk::Label,
     all: gtk::CheckButton,
     amend: gtk::CheckButton,
     commit: gtk::Button,
-    undo_bar: gtk::Box,
-    undo_text: gtk::Label,
     stack: gtk::Stack,
-    empty: adw::StatusPage,
-    stash_bar: gtk::Button,
+    empty: gtk::Label,
     pub form: gtk::Box,
     pub merge_bar: gtk::Box,
     pub merge_text: gtk::Label,
     pub merge_go: gtk::Button,
     pub merge_stop: gtk::Button,
+    /// Added and deleted lines of each file. They arrive after the list.
+    lines: RefCell<HashMap<RepoPath, (usize, usize)>>,
+    counting: RefCell<Cancel>,
     choices: RefCell<HashMap<RepoPath, Choice>>,
     loading: RefCell<Cancel>,
     /// Large files that the user asked to see anyway.
@@ -58,73 +66,79 @@ pub struct Changes {
 
 impl Changes {
     pub fn new() -> Self {
-        let list = FileList::new("Changed files", "In the commit");
-        let search = gtk::SearchEntry::builder().placeholder_text("Filter files").hexpand(true).build();
-        let all = gtk::CheckButton::builder().active(true).tooltip_text("Put all files into the commit").build();
-        all.update_property(&[gtk::accessible::Property::Label("Put all files into the commit")]);
-        let bar = ui::row(8);
-        bar.add_css_class("bar");
-        bar.append(&all);
+        let list = FileList::new("Changed files", "Commit this file");
+        let all = gtk::CheckButton::builder()
+            .active(true)
+            .tooltip_text("Commit all files")
+            .valign(gtk::Align::Center)
+            .build();
+        ui::name(&all, "Commit all files");
+        let title = ui::label("", &["b"]);
+        title.set_hexpand(true);
+        let counts = ui::label("", &["m"]);
+        let head = ui::row(8);
+        head.add_css_class("head");
+        head.append(&all);
+        head.append(&title);
+        head.append(&counts);
+        let search = search_field("Filter files");
+        let bar = ui::row(0);
+        bar.add_css_class("filter");
         bar.append(&search);
 
-        let empty = adw::StatusPage::builder().css_classes(["compact"]).build();
+        let empty = ui::text("", &["empty"]);
+        empty.set_valign(gtk::Align::Start);
         let stack = gtk::Stack::builder().vexpand(true).build();
         stack.add_named(&empty, Some("empty"));
         stack.add_named(&list.root, Some("list"));
 
-        let summary = gtk::Entry::builder().placeholder_text("What did you change?").build();
-        summary.update_property(&[gtk::accessible::Property::Label("Summary of the commit")]);
+        let what = ui::label("Commit message", &["dim"]);
+        what.set_hexpand(true);
+        let length = ui::label("", &["m", "faint", "small"]);
+        let line = ui::row(8);
+        line.append(&what);
+        line.append(&length);
+        let summary = gtk::Entry::builder().placeholder_text("Summary").build();
+        ui::name(&summary, "Commit message, summary");
         let message = gtk::TextView::builder()
             .wrap_mode(gtk::WrapMode::WordChar)
             .accepts_tab(false)
             .css_classes(["message"])
             .build();
-        message.update_property(&[gtk::accessible::Property::Label("More details, optional")]);
-        let hint = ui::label("More details (optional)", &["dim-label"]);
+        ui::name(&message, "Commit message, description");
+        let hint = ui::label("Description", &["placeholder"]);
         hint.set_can_target(false);
         hint.set_valign(gtk::Align::Start);
-        hint.set_margin_start(10);
-        hint.set_yalign(0.0);
-        hint.set_margin_top(8);
+        hint.set_margin_start(9);
+        hint.set_margin_top(7);
         let scroll = gtk::ScrolledWindow::builder()
             .child(&message)
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .min_content_height(62)
+            .min_content_height(84)
             .max_content_height(180)
             .propagate_natural_height(true)
             .build();
-        let over = gtk::Overlay::builder().child(&scroll).css_classes(["message-frame"]).build();
+        let over = gtk::Overlay::builder().child(&scroll).css_classes(["field", "area"]).build();
         over.add_overlay(&hint);
         message.buffer().connect_changed(move |b| hint.set_visible(b.char_count() == 0));
-        // Breaks into two lines, because the sidebar can get small.
-        let amend = gtk::CheckButton::builder().child(&ui::text("Change the last commit (amend)", &[])).build();
-        amend.update_property(&[gtk::accessible::Property::Label("Change the last commit (amend)")]);
+        let amend = gtk::CheckButton::builder().label("Amend last commit").css_classes(["dim"]).build();
+        amend.set_hexpand(true);
         let commit = gtk::Button::builder().css_classes(["suggested-action"]).label("Commit").build();
-        let form = ui::column(8);
+        let last = ui::row(8);
+        last.set_margin_top(2);
+        last.append(&amend);
+        last.append(&commit);
+        let form = ui::column(6);
         form.add_css_class("commit-box");
+        form.append(&line);
         form.append(&summary);
         form.append(&over);
-        form.append(&amend);
-        form.append(&commit);
-
-        let undo_text = ui::label("", &["caption", "dim-label"]);
-        undo_text.set_hexpand(true);
-        let undo = gtk::Button::builder()
-            .label("Undo commit")
-            .action_name("win.undo-commit")
-            .css_classes(["flat"])
-            .tooltip_text("Take the last commit back. Your files stay as they are.")
-            .build();
-        let undo_bar = ui::row(8);
-        undo_bar.add_css_class("undo-bar");
-        undo_bar.append(&undo_text);
-        undo_bar.append(&undo);
+        form.append(&last);
 
         let merge_text = ui::text("", &[]);
-        let merge_go =
-            gtk::Button::builder().action_name("win.continue").css_classes(["suggested-action"]).hexpand(true).build();
-        let merge_stop = gtk::Button::builder().label("Stop\u{2026}").action_name("win.abort").build();
-        let merge_buttons = ui::row(8);
+        let merge_go = gtk::Button::builder().action_name("win.continue").css_classes(["suggested-action"]).build();
+        let merge_stop = gtk::Button::builder().label("Abort\u{2026}").action_name("win.abort").build();
+        let merge_buttons = ui::row(6);
         merge_buttons.append(&merge_go);
         merge_buttons.append(&merge_stop);
         let merge_bar = ui::column(8);
@@ -133,47 +147,58 @@ impl Changes {
         merge_bar.append(&merge_buttons);
 
         let side = ui::column(0);
+        side.append(&head);
         side.append(&merge_bar);
         side.append(&bar);
         side.append(&stack);
-        let stash_bar = gtk::Button::builder()
-            .css_classes(["flat", "stash-bar"])
-            .action_name("win.stashes")
-            .tooltip_text("Bring back changes that were put aside (stash)")
-            .build();
-        side.append(&stash_bar);
         side.append(&form);
-        side.append(&undo_bar);
 
         let pane = DiffPane::new(Purpose::Commit);
-        for (icon, tip, action) in [
-            ("document-edit-symbolic", "Open in your editor", "win.file-edit"),
-            ("edit-undo-symbolic", "Discard the changes in this file", "win.file-discard"),
-        ] {
-            let b = ui::icon_button(icon, tip);
-            b.set_action_name(Some(action));
-            pane.tools.append(&b);
-        }
+        pane.tools.append(
+            &gtk::Button::builder()
+                .label("Open in editor")
+                .action_name("win.file-edit")
+                .css_classes(["txt"])
+                .valign(gtk::Align::Center)
+                .build(),
+        );
+        let more = gtk::MenuButton::builder()
+            .child(&glyph::new("more", 14))
+            .menu_model(&file_menu(&[
+                ("Stash file", "win.file-aside"),
+                ("Discard changes\u{2026}", "win.file-discard"),
+            ]))
+            .tooltip_text("More for this file")
+            .valign(gtk::Align::Center)
+            .css_classes(["sq"])
+            .build();
+        ui::name(&more, "More for this file");
+        pane.tools.append(&more);
+        let split = Split::new(&side, &pane.root, &pane.back);
         Self {
+            split,
             side,
             pane,
             list,
             search,
             summary,
+            length,
             message,
+            head,
+            title,
+            counts,
             all,
             amend,
             commit,
-            undo_bar,
-            undo_text,
             stack,
             empty,
-            stash_bar,
             form,
             merge_bar,
             merge_text,
             merge_go,
             merge_stop,
+            lines: RefCell::default(),
+            counting: RefCell::default(),
             choices: RefCell::default(),
             loading: RefCell::default(),
             huge: RefCell::default(),
@@ -217,7 +242,10 @@ impl Changes {
         self.amend.set_active(false);
         self.set_text("");
         self.list.set_rows(Vec::new());
-        self.pane.say("", "", "");
+        self.counting.replace(Cancel::new()).cancel();
+        self.lines.borrow_mut().clear();
+        self.split.leave();
+        self.pane.say("");
     }
 
     /// The file for file actions: the one under the menu, or the selected one.
@@ -252,6 +280,36 @@ impl Changes {
             Some(Choice::Lines(..)) => Tick::Some,
         }
     }
+}
+
+/// Longer first lines get cut off in most places that show them.
+const BEST: usize = 72;
+
+/// With more files than this, nobody needs the lines of each one.
+const MOST_COUNTED: usize = 3000;
+
+pub fn search_field(text: &str) -> gtk::SearchEntry {
+    let e = gtk::SearchEntry::builder().placeholder_text(text).hexpand(true).build();
+    ui::name(&e, text);
+    // The words in the empty field say what it does.
+    if let Some(icon) = e.first_child().and_downcast::<gtk::Image>() {
+        icon.set_visible(false);
+    }
+    e
+}
+
+/// What can be done with a file, and at the end what puts changes away.
+pub fn file_menu(last: &[(&str, &str)]) -> gio::Menu {
+    let m = gio::Menu::new();
+    m.append(Some("Open in editor"), Some("win.file-edit"));
+    m.append(Some("Show in file manager"), Some("win.file-folder"));
+    m.append(Some("Copy path"), Some("win.file-copy-path"));
+    let end = gio::Menu::new();
+    for (text, action) in last {
+        end.append(Some(text), Some(action));
+    }
+    m.append_section(None, &end);
+    m
 }
 
 fn can_commit(f: &FileChange) -> bool {
@@ -296,8 +354,14 @@ impl App {
             #[weak(rename_to = app)]
             self,
             move |_| {
+                app.changes.split.enter();
                 app.changes.pane.view.list().grab_focus();
             }
+        ));
+        c.list.connect_clicked(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            move |_| app.changes.split.enter_if_narrow()
         ));
         c.list.connect_menu(glib::clone!(
             #[weak(rename_to = app)]
@@ -340,12 +404,19 @@ impl App {
             self,
             move || app.lines_chosen()
         ));
-        c.pane.view.connect_discard(glib::clone!(
+        c.pane.view.connect_block(glib::clone!(
             #[weak(rename_to = app)]
             self,
-            move |block| {
+            move |what, block| {
                 let lines = app.changes.pane.view.block_range(block);
-                ui::spawn(async move { app.discard_lines(lines).await });
+                match what {
+                    BlockDo::Stash => ui::spawn(async move { app.stash_lines(lines).await }),
+                    BlockDo::Discard => ui::spawn(async move { app.discard_lines(lines).await }),
+                    BlockDo::Ours => ui::spawn(async move { app.take_side_in(block, Side::First).await }),
+                    BlockDo::Theirs => ui::spawn(async move { app.take_side_in(block, Side::Second).await }),
+                    BlockDo::Edit => app.run("file-edit"),
+                    BlockDo::Reviewed => {}
+                }
             }
         ));
         c.pane.load_anyway.connect_clicked(glib::clone!(
@@ -361,7 +432,12 @@ impl App {
         c.summary.connect_changed(glib::clone!(
             #[weak(rename_to = app)]
             self,
-            move |_| app.update_commit_button()
+            move |e| {
+                let n = e.text().chars().count();
+                app.changes.length.set_text(&if n == 0 { String::new() } else { format!("{n}/{BEST}") });
+                app.changes.length.set_css_classes(&["m", if n > BEST { "warn" } else { "faint" }, "small"]);
+                app.update_commit_button();
+            }
         ));
         c.amend.connect_toggled(glib::clone!(
             #[weak(rename_to = app)]
@@ -495,7 +571,7 @@ impl App {
                         {
                             return;
                         }
-                        pane.view.set_purpose(if conflict { Purpose::Read } else { Purpose::Commit });
+                        pane.view.set_purpose(if conflict { Purpose::Conflict } else { Purpose::Commit });
                         let same = matches!(d.content, Content::Same);
                         pane.show(&p, d);
                         if conflict && same {
@@ -524,6 +600,7 @@ impl App {
         let files = s.files();
         c.choices.borrow_mut().retain(|p, _| files.iter().any(|f| f.path == *p));
         self.update_changes();
+        self.count_lines(s);
         // First what was clicked. Its diff may still be on the way.
         let there = |p: &RepoPath| files.iter().any(|f| f.path == *p);
         let shown = c.list.current().filter(there).or_else(|| c.pane.shown().filter(there));
@@ -534,33 +611,53 @@ impl App {
             }
             None if files.is_empty() => {
                 c.loading.replace(Cancel::new()).cancel();
-                let new = s.facts.borrow().last.is_none();
-                if new {
-                    c.pane.say(
-                        "document-new-symbolic",
-                        "This repo is empty",
-                        "Add a file to its folder, then make the first commit here.",
-                    );
+                c.split.leave();
+                c.pane.say(if s.facts.borrow().last.is_none() {
+                    "This repo is empty. Add a file to its folder, then commit it here."
                 } else {
-                    c.pane.say("object-select-symbolic", "Everything is committed", "About to run a coding agent? Save a checkpoint in Review first, then see exactly what it changed.");
+                    "Everything is committed."
+                });
+            }
+            None => c.pane.say(""),
+        }
+    }
+
+    /// Added and deleted lines for the list, away from the interface thread.
+    fn count_lines(self: &Rc<Self>, s: &Session) {
+        let cancel = Cancel::new();
+        self.changes.counting.replace(cancel.clone()).cancel();
+        let files = s.files().to_vec();
+        if files.is_empty() || files.len() > MOST_COUNTED {
+            self.changes.lines.borrow_mut().clear();
+            return;
+        }
+        let (repo, stop) = (s.repo.clone(), cancel.clone());
+        ui::spawn(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            async move {
+                let r = ui::blocking(move || {
+                    let n = repo.line_counts(&files, LARGE, &stop)?;
+                    Ok(files.into_iter().zip(n).filter_map(|(f, n)| Some((f.path, n?))).collect::<HashMap<_, _>>())
+                });
+                if let Ok(lines) = r.await
+                    && !cancel.is_cancelled()
+                    && app.changes.lines.replace(lines.clone()) != lines
+                {
+                    app.update_changes();
                 }
             }
-            None => c.pane.say("edit-find-symbolic", "No file matches the filter", ""),
-        }
+        ));
     }
 
     fn show_list_or_hint(&self) {
         let c = &self.changes;
         let n = self.session().map_or(0, |s| s.files().len());
-        if n > 0 {
-            c.empty.set_title("No file matches");
-            let still =
-                if n == 1 { "1 changed file is hidden.".to_owned() } else { format!("{n} changed files are hidden.") };
-            c.empty.set_description(Some(&still));
-        } else {
-            c.empty.set_title("No changes");
-            c.empty.set_description(Some("Edit a file and it shows up here by itself."));
-        }
+        c.empty.set_text(&match n {
+            0 => "No changes.".to_owned(),
+            1 => "No match. 1 changed file is hidden.".to_owned(),
+            n => format!("No match. {n} changed files are hidden."),
+        });
         c.stack.set_visible_child_name(if c.list.first().is_some() { "list" } else { "empty" });
     }
 
@@ -568,13 +665,22 @@ impl App {
         let c = &self.changes;
         let Some(s) = self.session() else { return };
         let files = s.files();
-        let rows = files
+        let lines = c.lines.borrow();
+        let mut rows: Vec<FileRow> = files
             .iter()
             .map(|f| FileRow {
                 tick: can_commit(f).then(|| c.tick(&f.path)),
+                counts: lines.get(&f.path).copied(),
                 ..FileRow::new(f.path.clone(), f.change.into())
             })
             .collect();
+        rows.sort_by(|a, b| a.place().cmp(&b.place()));
+        let sum = rows.iter().filter_map(|r| r.counts).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        drop(lines);
+        c.head.set_visible(!rows.is_empty());
+        c.title.set_text(&ui::count(rows.len(), "changed file", "changed files"));
+        show_counts(&c.counts, sum.0, sum.1);
+        c.counts.set_visible(sum != (0, 0));
         c.list.set_rows(rows);
         self.show_list_or_hint();
         let ticks: Vec<Tick> = files.iter().filter(|f| can_commit(f)).map(|f| c.tick(&f.path)).collect();
@@ -585,21 +691,21 @@ impl App {
         c.all.set_inconsistent(!all && !none);
         c.all.set_sensitive(!ticks.is_empty());
         c.updating.set(false);
+        self.show_chosen();
         let facts = s.facts.borrow();
         self.show_merge_bar(&s);
-        let aside = s.status.borrow().stashes as usize;
-        c.stash_bar.set_visible(aside > 0);
-        c.stash_bar.set_label(&format!(
-            "Put aside: {}\u{2002}\u{203a}",
-            ui::count(aside, "set of changes", "sets of changes")
-        ));
-        c.undo_bar.set_visible(facts.can_undo);
-        if let Some(l) = &facts.last {
-            c.undo_text.set_text(&format!("Committed {}: {}", ui::ago(l.when), l.subject));
-        }
         c.amend.set_visible(facts.last.is_some() && s.status.borrow().operation.is_none());
         drop(facts);
         self.update_commit_button();
+    }
+
+    /// "10 of 15 lines selected", when it is not simply all of them.
+    fn show_chosen(&self) {
+        let c = &self.changes;
+        let Some(d) = c.pane.view.diff().filter(|_| c.pane.view.purpose() == Purpose::Commit) else { return };
+        let total = d.lines.iter().filter(|l| l.kind != LineKind::Context).count();
+        let n = c.pane.view.chosen().iter().filter(|x| **x).count();
+        c.pane.about.set_text(&if n == total { String::new() } else { format!("{n} of {total} lines selected") });
     }
 
     pub fn update_commit_button(&self) {
@@ -610,13 +716,16 @@ impl App {
         let to = st.branch().map(|b| format!(" to {b}")).unwrap_or_default();
         let amend = c.amend.is_active();
         let what = match (amend, n) {
-            (true, _) => "Change the last commit".to_owned(),
+            (true, _) => "Amend last commit".to_owned(),
             (false, 0) => format!("Commit{to}"),
-            (false, n) => format!("Commit {}{to}", ui::count(n, "file", "files")),
+            (false, n) => format!("Commit {n}{to}"),
         };
         let l = ui::label(&what, &[]);
         l.set_halign(gtk::Align::Center);
         c.commit.set_child(Some(&l));
+        let files = ui::count(n, "file", "files");
+        let long = if amend { what } else { format!("Commit {files}{to}") };
+        ui::name(&c.commit, &long);
         let ready = (n > 0 || amend)
             && !c.summary.text().trim().is_empty()
             && st.conflicts() == 0
@@ -624,15 +733,15 @@ impl App {
             && !self.is_busy();
         c.commit.set_sensitive(ready);
         let why = if st.operation.is_some() {
-            "Finish what git is in the middle of first"
+            "Finish what git is in the middle of first".to_owned()
         } else if n == 0 && !amend {
-            "Tick at least one file"
+            "Tick at least one file".to_owned()
         } else if c.summary.text().trim().is_empty() {
-            "Write a short summary first"
+            "Write a summary first".to_owned()
         } else {
-            "Ctrl+Enter"
+            format!("{long} (Ctrl+Enter)")
         };
-        c.commit.set_tooltip_text(Some(why));
+        c.commit.set_tooltip_text(Some(&why));
     }
 
     async fn commit(self: Rc<Self>) {
@@ -642,7 +751,7 @@ impl App {
             return;
         }
         let amend = c.amend.is_active();
-        if amend && s.facts.borrow().last_is_pushed && !dialogs::confirm(&self, "This commit is already on the server", "Changing it here means the server has another version. You would have to replace that one too, and others may already have it.", "Change it anyway", Tone::Danger).await {
+        if amend && s.facts.borrow().last_is_pushed && !dialogs::confirm(&self, "This commit is already on the server", "Amending it here means the server has another version. You would have to force push, and others may already have the old one.", "Amend anyway", Tone::Danger).await {
             return;
         }
         if s.facts.borrow().no_identity && !dialogs::identity(&self).await {
@@ -651,7 +760,7 @@ impl App {
         let picks = c.picks(&s.files());
         let text = c.text();
         let r = self
-            .act("Making the commit", move |repo, cache, cancel, on_line| {
+            .act("Committing", move |repo, cache, cancel, on_line| {
                 let picks: Vec<Pick<'_>> = picks
                     .iter()
                     .map(|(file, l)| Pick { file, lines: l.as_ref().map(|(d, on)| (&**d, on.as_slice())) })
@@ -664,7 +773,16 @@ impl App {
                 c.set_text("");
                 c.amend.set_active(false);
                 c.forget_lines();
-                self.toast(if amend { "The last commit was changed" } else { "Committed" });
+                if amend {
+                    self.toast("Amended the last commit");
+                } else {
+                    let app = Rc::downgrade(&self);
+                    self.toast_action("Committed", "Undo", move || {
+                        if let Some(app) = app.upgrade() {
+                            ui::spawn(app.undo_commit());
+                        }
+                    });
+                }
             }
             Err(e) if e.kind == Kind::IdentityMissing => {
                 if dialogs::identity(&self).await {
@@ -678,17 +796,17 @@ impl App {
     pub async fn undo_commit(self: Rc<Self>) {
         let Some(s) = self.session() else { return };
         if !s.facts.borrow().can_undo {
-            self.toast("There is no commit to take back");
+            self.toast("There is no commit to undo. A pushed commit stays.");
             return;
         }
-        match self.act("Taking the commit back", |r, cache, cancel, _| r.undo_last_commit(cache, cancel)).await {
+        match self.act("Undoing the commit", |r, cache, cancel, _| r.undo_last_commit(cache, cancel)).await {
             Ok((message, _)) => {
                 // Something that was typed already must not get lost.
                 let typed = self.changes.text();
                 let both = if typed.is_empty() { message } else { format!("{typed}\n\n{message}") };
                 self.changes.set_text(&both);
                 self.show_view("changes");
-                self.toast("The commit was taken back. Its changes are here again.");
+                self.toast("Undid the commit. Its changes are here again.");
             }
             Err(e) => dialogs::show_error(&self, &e).await,
         }
@@ -741,6 +859,20 @@ impl App {
         }
     }
 
+    async fn stash_lines(self: Rc<Self>, lines: std::ops::Range<usize>) {
+        let c = &self.changes;
+        let Some(s) = self.session() else { return };
+        let (Some(p), Some(d)) = (c.pane.shown(), c.pane.view.diff()) else { return };
+        let Some(f) = s.files().iter().find(|f| f.path == p).cloned() else { return };
+        let name = format!("Part of {}", p.file_name());
+        // A new or deleted file is one hunk, and goes aside as a whole.
+        let some = (f.change == Change::Modified).then(|| {
+            let on = (0..d.lines.len()).map(|i| lines.contains(&i) && d.lines[i].kind != LineKind::Context).collect();
+            (d, on)
+        });
+        self.aside(name, Some(vec![(f, some)]), false).await;
+    }
+
     async fn discard_lines(self: Rc<Self>, lines: std::ops::Range<usize>) {
         let c = &self.changes;
         let Some(s) = self.session() else { return };
@@ -752,7 +884,7 @@ impl App {
         };
         if !dialogs::confirm(
             &self,
-            "Discard this block?",
+            "Discard this hunk?",
             "These lines go back to how they were in the last commit. Perch saves a recovery point first.",
             "Discard",
             Tone::Danger,
@@ -763,7 +895,7 @@ impl App {
         }
         let whole = f.change != Change::Modified;
         let r = self
-            .act("Discarding a block", move |r, cache, cancel, _| {
+            .act("Discarding a hunk", move |r, cache, cancel, _| {
                 if whole {
                     r.discard_files(&[f], cache, cancel)
                 } else {

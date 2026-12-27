@@ -11,6 +11,7 @@ mod diff_pane;
 mod diff_view;
 mod file_list;
 mod github_view;
+mod glyph;
 mod graph_view;
 mod highlight;
 mod history_view;
@@ -20,10 +21,12 @@ mod parallel_view;
 mod picker;
 mod review_view;
 mod settings;
+mod shell;
 mod stash_view;
 mod sync_view;
 #[cfg(debug_assertions)]
 mod testing;
+mod theme;
 mod timing;
 mod tools;
 mod ui;
@@ -61,6 +64,7 @@ fn main() -> glib::ExitCode {
         let css = gtk::CssProvider::new();
         css.load_from_string(include_str!("style.css"));
         if let Some(d) = gdk::Display::default() {
+            theme::start(&d);
             gtk::style_context_add_provider_for_display(&d, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
             let icons = gtk::IconTheme::for_display(&d);
             icons.add_resource_path("/perch/icons");

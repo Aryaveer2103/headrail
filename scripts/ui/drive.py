@@ -278,9 +278,35 @@ class Desk:
     def press(self, node, **k):
         """Uses the control the way a screen reader does."""
         if isinstance(node, str):
-            node = self.wait(lambda: next((n for n in self.all(node, "button", **k) if n.get_n_actions()), None), repr(node))
+            name, last = node, k.pop("last", False)
+            find = lambda: [n for n in self.all(name, "button", **k) if n.get_n_actions()]
+            node = self.wait(lambda: (find() or [None])[-1 if last else 0], repr(name))
         node.do_action(0)
         time.sleep(0.2)
+
+    def answer(self, text):
+        """Presses a button of the question or form that is open."""
+        def button():
+            asks = [n for n in self.all() if n.get_role_name() in ("alert", "dialog")]
+            for a in reversed(asks):
+                found = self._below(a, lambda n: n.get_role_name() in ("button", "push button") and n.get_name() == text and n.get_n_actions())
+                if found:
+                    return found[-1]
+        self.wait(button, f"the answer {text!r}").do_action(0)
+        time.sleep(0.2)
+
+    def _below(self, top, test):
+        out = []
+
+        def walk(n):
+            if test(n):
+                out.append(n)
+            for i in range(n.get_child_count()):
+                if c := n.get_child_at_index(i):
+                    walk(c)
+
+        walk(top)
+        return out
 
     def key(self, keys):
         self.x.key(keys)
@@ -350,12 +376,13 @@ class X:
         self.l.XQueryTree(self.d, self.l.XDefaultRootWindow(self.d), r, par, kids, n)
         return [kids[i] for i in range(n.value)]
 
-    def fill(self, w, h):
+    def fill(self, w, h, edge=0):
+        """Puts the window over the whole display, and its frame outside."""
         for win in self.windows():
             r, x, y, ww, hh, b, dep = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_int(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
             self.l.XGetGeometry(self.d, win, r, x, y, ww, hh, b, dep)
             if ww.value > 100 and hh.value > 100:
-                self.l.XMoveResizeWindow(self.d, win, 0, 0, w, h)
+                self.l.XMoveResizeWindow(self.d, win, -edge, -edge, w + 2 * edge, h + 2 * edge)
                 self.l.XSetInputFocus(self.d, win, 1, 0)
         self.l.XSync(self.d, 0)
 

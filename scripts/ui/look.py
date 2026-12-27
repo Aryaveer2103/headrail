@@ -1,0 +1,143 @@
+#!/usr/bin/python3
+"""Pictures of the screens with the sample shop, to compare with the design.
+
+    scripts/ui/look.py FOLDER [changes review ...] [--size 1440x900] [--scale 2] [--light]
+"""
+
+import argparse, pathlib, subprocess, sys, time
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import sample
+from drive import Desk
+
+ap = argparse.ArgumentParser()
+ap.add_argument("folder")
+ap.add_argument("names", nargs="*")
+ap.add_argument("--size", default="1440x900")
+ap.add_argument("--scale", type=int, default=2)
+ap.add_argument("--light", action="store_true")
+a = ap.parse_args()
+size = tuple(int(n) * a.scale for n in a.size.split("x"))
+
+
+# The frame that GTK draws when there is no compositor.
+FRAME = 5
+
+
+def begin(d, root, wait):
+    # Like a tiled window: no frame, and only the button to close it.
+    f = d.dir / "home/.config/gtk-4.0/settings.ini"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("[Settings]\ngtk-decoration-layout=:close\ngtk-font-rendering=manual\ngtk-hint-font-metrics=false\n")
+    d.start(root, wait=wait)
+    d.x.fill(*d.size, edge=FRAME * d.scale)
+    time.sleep(0.5)
+
+
+def left(d, text, dx):
+    """Clicks left (or right) of where a text starts."""
+    x, y, w, h = d.spot(text, exact=True)
+    d.x.click((x + dx) * d.scale, (y + h // 2) * d.scale)
+    time.sleep(0.4)
+
+
+def changes(d, root):
+    sample.edits(root)
+    begin(d, root, "4 changed files")
+    left(d, "src/coupon.ts", 2)
+    d.click("src/cart.ts")
+    d.see("@@ -5,6 +5,8 @@")
+    left(d, "@@ -5,6 +5,8 @@", -14)
+    for line in ("", "    const left = this.items.filter((i) => i.count > 0);", "    return left.length === 0;"):
+        rows = [p for p in d.places() if p[0] == "PerchDiffRow" and p[6] == line]
+        _, x, y, w, h, *_ = rows[-1]
+        d.x.click((x + 90) * d.scale, (y + h // 2) * d.scale)
+        time.sleep(0.2)
+    d.click("Summary")
+    d.type("Empty the cart after an order")
+    d.x.move(620 * d.scale, 700 * d.scale)
+    time.sleep(0.6)
+
+
+def plain(d, root):
+    """Changes as they are at the start."""
+    sample.edits(root)
+    begin(d, root, "4 changed files")
+    time.sleep(0.5)
+
+
+def opened(d, root):
+    plain(d, root)
+    d.click("src/cart.ts")
+    time.sleep(0.6)
+
+
+def clean(d, root):
+    begin(d, root, "No changes")
+
+
+def long(d, root):
+    sample.edits(root)
+    deep = "packages/checkout-with-gift-cards/src/components/very-long-folder-name/PaymentMethodSelectionDialogue.test.tsx"
+    sample.write(root, deep, "export const x = 1;\n" + "const words = '" + "long line " * 60 + "';\n")
+    d.git("switch", "-qc", "feature/a-branch-name-that-says-everything-about-the-change-inside", cwd=root)
+    begin(d, root, "5 changed files")
+    d.click("PaymentMethod")
+    time.sleep(0.6)
+
+
+def conflict(d, root):
+    d.git("switch", "-qc", "cheaper", "HEAD~2", cwd=root)
+    p = root / "src/cart.ts"
+    p.write_text(p.read_text().replace("item.price.times(item.count)", "item.price.times(item.count * 0.9)"))
+    d.git("commit", "-qam", "Ten percent off", cwd=root)
+    d.git("switch", "-q", "main", cwd=root)
+    p.write_text(p.read_text().replace("item.price.times(item.count)", "item.price.times(Math.max(0, item.count))"))
+    d.git("commit", "-qam", "Never count below zero", cwd=root)
+    subprocess.run(["git", "merge", "-q", "cheaper"], cwd=root, env=d.env, capture_output=True)
+    begin(d, root, "src/cart.ts")
+    d.click("src/cart.ts")
+    time.sleep(0.6)
+
+
+def review(d, root):
+    sample.agent(root)
+    # The checkpoint is from before the agent, so take its work away again first.
+    d.git("stash", "-q", "-u", cwd=root)
+    begin(d, root, "No changes")
+    d.do("checkpoint")
+    d.see("Nothing has changed since the checkpoint")
+    d.git("stash", "pop", "-q", cwd=root)
+    d.see("0 of 4 reviewed")
+    back = lambda: d.size[0] < 860 * d.scale and (d.press("Back to the list (Esc)"), time.sleep(0.3))
+    d.click("package.json", exact=True)
+    d.see("Adds zod")
+    d.click("Mark reviewed", exact=True)
+    time.sleep(0.4)
+    back()
+    d.see("1 of 4 reviewed")
+    d.click("tests/cart.test.ts")
+    d.see("is gone. A missing test")
+    d.x.move(620 * d.scale, 700 * d.scale)
+    time.sleep(0.6)
+
+
+def desk(name):
+    scheme = "light" if a.light else "dark"
+    d = Desk(size=size, scheme=scheme, scale=a.scale)
+    root = sample.shop(d)
+    return d, root
+
+
+out = pathlib.Path(a.folder)
+out.mkdir(parents=True, exist_ok=True)
+names = a.names or ["changes"]
+if len(names) > 1:
+    # The accessibility library can follow only one display in a process.
+    me = [sys.executable, __file__, a.folder, "--size", a.size, "--scale", str(a.scale)] + ["--light"] * a.light
+    jobs = [subprocess.Popen([*me, n]) for n in names]
+    sys.exit(max(j.wait() for j in jobs))
+d, root = desk(names[0])
+with d:
+    globals()[names[0]](d, root)
+    d.shot(out / f"{names[0]}{'-light' if a.light else ''}{'' if a.size == '1440x900' else '-' + a.size}.png")

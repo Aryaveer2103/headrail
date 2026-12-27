@@ -67,7 +67,7 @@ impl Default for Settings {
             width: 1180,
             height: 760,
             maximized: false,
-            sidebar: 320,
+            sidebar: crate::shell::SIDE,
             theme: Theme::System,
             side_by_side: false,
             other_colors: false,

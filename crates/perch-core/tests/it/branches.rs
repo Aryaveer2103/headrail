@@ -320,3 +320,63 @@ fn the_graph_joins_every_commit_to_its_parents() {
 fn tree_commit(t: &TestRepo, tree: &str) -> String {
     t.git(&["commit-tree", tree, "-m", "hidden"]).trim().to_owned()
 }
+
+#[test]
+fn recent_branches_know_how_far_the_server_is() {
+    let t = TestRepo::with(&[("a", "1\n")]);
+    let server = t.root.parent().unwrap().join("server.git");
+    t.git(&["init", "-q", "--bare", server.to_str().unwrap()]);
+    t.git(&["remote", "add", "origin", server.to_str().unwrap()]);
+    t.git(&["push", "-qu", "origin", "main"]);
+    t.git(&["branch", "plain", "--no-track"]);
+    t.git(&["switch", "-qc", "both", "--track", "origin/main"]);
+    t.write("a", "2\n");
+    t.commit_all("mine");
+    t.git(&["switch", "-q", "main"]);
+    for i in 0..2 {
+        t.write("b", format!("{i}\n"));
+        t.commit_all("more");
+    }
+    t.git(&["push", "-q"]);
+    let all = t.repo().recent_branches(9).unwrap();
+    let of = |name: &str| all.iter().find(|n| n.branch.name == name).unwrap();
+    assert_eq!((of("both").ahead, of("both").behind), (1, 2));
+    assert_eq!((of("main").ahead, of("main").behind, of("main").branch.current), (0, 0, true));
+    assert_eq!((of("plain").ahead, of("plain").behind, of("plain").branch.upstream.clone()), (0, 0, None));
+    assert_eq!(t.repo().recent_branches(2).unwrap().len(), 2);
+}
+
+#[test]
+fn one_side_for_one_place_leaves_the_rest_alone() {
+    let ten = |a: &str, b: &str| format!("{a}\n1\n2\n3\n4\n5\n6\n7\n8\n9\n{b}\n");
+    let t = TestRepo::with(&[("f", &ten("top", "end"))]);
+    t.git(&["switch", "-qc", "other"]);
+    t.write("f", ten("top other", "end other"));
+    t.commit_all("theirs");
+    t.git(&["switch", "-q", "main"]);
+    t.write("f", ten("top main", "end main"));
+    t.commit_all("ours");
+    assert_eq!(t.merge("other").unwrap(), Merged::Conflicts);
+    let (r, c) = (t.repo(), Cancel::new());
+    let before = t.read("f");
+    let diff = || r.diff_file(&t.file("f"), 1 << 20, &c).unwrap();
+    let d = diff();
+    let d = d.text().unwrap();
+    assert_eq!(d.hunks.len(), 2);
+    let (point, left) = r.choose_side_in(&t.file("f"), d, 1, Side::Second, &t.cache, &c).unwrap();
+    assert_eq!(left, 1);
+    let now = t.read("f");
+    assert!(now.starts_with("<<<<<<< ") && now.ends_with("9\nend other\n"), "{now}");
+    // What the user saw is old now, so nothing happens.
+    let e = r.choose_side_in(&t.file("f"), d, 1, Side::First, &t.cache, &c).unwrap_err();
+    assert_eq!((e.kind, t.read("f")), (Kind::ChangedMeanwhile, now));
+    // It can be undone, and the file is still a conflict.
+    r.restore(&point, Some(&["f".into()]), &t.cache, &c).unwrap();
+    assert_eq!(t.read("f"), before);
+    for left in [1, 0] {
+        let d = diff();
+        assert_eq!(r.choose_side_in(&t.file("f"), d.text().unwrap(), 0, Side::First, &t.cache, &c).unwrap().1, left);
+    }
+    assert_eq!(t.read("f"), ten("top main", "end main"));
+    assert!(matches!(t.file("f").change, perch_core::status::Change::Conflicted(_)));
+}

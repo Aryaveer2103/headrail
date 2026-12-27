@@ -1,13 +1,15 @@
 //! Files that were changed on both sides of a merge.
 
+use crate::diff::{LineKind, TextDiff};
 use crate::error::{Error, Kind, Result};
-use crate::files;
+use crate::files::{self, Replacement};
 use crate::git::{Cancel, OnLine};
 use crate::path::{RepoPath, nul_list};
 use crate::repo::{Operation, Repo};
 use crate::snapshot::{IdCache, Point};
 use crate::status::{Change, Conflict, FileChange};
 use std::io::Read;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -35,7 +37,122 @@ impl Side {
     }
 }
 
+/// One place in a file that git could not combine, with the marks around it.
+#[derive(Debug, PartialEq, Eq)]
+struct Part {
+    /// Counted from 1, like in a diff.
+    lines: Range<u32>,
+    whole: Range<usize>,
+    ours: Range<usize>,
+    theirs: Range<usize>,
+}
+
+/// Finds the conflicts in a file. One whose marks can be read in two ways,
+/// because the text itself has a line of seven "=", is left out.
+fn parts(text: &[u8]) -> Vec<Part> {
+    struct Open {
+        line: u32,
+        at: usize,
+        ours: usize,
+        /// Where "ours" ends: at the old version, if git wrote that too.
+        base: Option<usize>,
+        middle: Option<Range<usize>>,
+        clear: bool,
+    }
+    let mut found = Vec::new();
+    let mut open: Option<Open> = None;
+    let mut at = 0;
+    for (i, raw) in text.split_inclusive(|c| *c == b'\n').enumerate() {
+        let (from, number) = (at, i as u32 + 1);
+        at += raw.len();
+        let l = raw.strip_suffix(b"\n").unwrap_or(raw);
+        let l = l.strip_suffix(b"\r").unwrap_or(l);
+        let mark = |c: u8| l.len() >= 7 && l[..7].iter().all(|x| *x == c) && l.get(7).is_none_or(|x| *x == b' ');
+        if mark(b'<') {
+            let clear = open.is_none();
+            open = Some(Open { line: number, at: from, ours: at, base: None, middle: None, clear });
+        } else if let Some(o) = &mut open {
+            if mark(b'|') && o.middle.is_none() {
+                o.clear &= o.base.is_none();
+                o.base = Some(from);
+            } else if l == b"=======" {
+                o.clear &= o.middle.is_none();
+                o.middle = Some(from..at);
+            } else if mark(b'>')
+                && let Some(m) = o.middle.clone()
+            {
+                if o.clear {
+                    found.push(Part {
+                        lines: o.line..number + 1,
+                        whole: o.at..at,
+                        ours: o.ours..o.base.unwrap_or(m.start),
+                        theirs: m.end..from,
+                    });
+                }
+                open = None;
+            }
+        }
+    }
+    found
+}
+
 impl Repo {
+    /// Takes one side for the conflicts in one block of the diff, and leaves
+    /// the rest of the file as it is. Says how many conflicts are left.
+    pub fn choose_side_in(
+        &self,
+        f: &FileChange,
+        d: &TextDiff,
+        block: usize,
+        side: Side,
+        cache: &IdCache,
+        cancel: &Cancel,
+    ) -> Result<(Point, usize)> {
+        let changed = || Error::new(Kind::ChangedMeanwhile, "The file changed meanwhile. Look at it again first.");
+        if !matches!(f.change, Change::Conflicted(_)) {
+            return Err(Error::new(Kind::ChangedMeanwhile, "This file has no conflict any more."));
+        }
+        let h = d.hunks.get(block).ok_or_else(changed)?;
+        let (point, scan) = self.save_recovery(
+            &format!("Before choosing a version of {}", f.path.file_name()),
+            std::slice::from_ref(&f.path),
+            cache,
+            cancel,
+        )?;
+        let stat = *scan.stats.get(&f.path).filter(|s| s.is_file()).ok_or_else(changed)?;
+        let mut work = Vec::new();
+        files::open_file(self.root(), &f.path)
+            .and_then(|mut h| h.read_to_end(&mut work))
+            .map_err(|e| Error::io("The file could not be read", &e))?;
+        // It must still be what the user saw.
+        let lines: Vec<&[u8]> = work.split(|c| *c == b'\n').collect();
+        for i in h.lines.clone().filter(|i| d.lines[*i].kind != LineKind::Delete) {
+            let now = lines.get(d.lines[i].new as usize - 1).ok_or_else(changed)?;
+            if *now != d.bytes(i) && now.strip_suffix(b"\r") != Some(d.bytes(i)) {
+                return Err(changed());
+            }
+        }
+        let all = parts(&work);
+        let here = h.new_start..h.new_start + h.new_count;
+        let (take, left): (Vec<_>, Vec<_>) =
+            all.into_iter().partition(|p| p.lines.start < here.end && here.start < p.lines.end);
+        if take.is_empty() {
+            return Err(Error::unsupported(
+                "Perch cannot tell the two versions apart here. Open the file in your editor.",
+            ));
+        }
+        let mut r = Replacement::new(self.root(), &f.path, stat.git_mode())?;
+        let mut at = 0;
+        for p in take {
+            r.write(&work[at..p.whole.start])?;
+            r.write(&work[if side == Side::First { p.ours } else { p.theirs }])?;
+            at = p.whole.end;
+        }
+        r.write(&work[at..])?;
+        r.finish(Some(&stat))?;
+        Ok((point, left.len()))
+    }
+
     pub fn sides(&self) -> Sides {
         let read = |n: &str| std::fs::read_to_string(self.git_dir().join(n)).ok().map(|s| s.trim().to_owned());
         let name = |id: Option<String>| -> Option<String> {
@@ -201,5 +318,23 @@ impl Repo {
         let (point, _) = self.save_recovery(&format!("Before stopping the {name}"), &[], cache, cancel)?;
         self.git().user([name, "--abort"]).checked()?;
         Ok(point)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conflicts_are_found_with_their_two_versions() {
+        let text = b"a\n<<<<<<< HEAD\nours\n||||||| 123\nold\n=======\ntheirs\n>>>>>>> x\nb\r\n<<<<<<< HEAD\r\n=======\r\nt\r\n>>>>>>> x";
+        let p = parts(text);
+        let of = |r: &Range<usize>| std::str::from_utf8(&text[r.clone()]).unwrap();
+        assert_eq!(p.len(), 2);
+        assert_eq!((of(&p[0].ours), of(&p[0].theirs), p[0].lines.clone()), ("ours\n", "theirs\n", 2..9));
+        assert_eq!((of(&p[1].ours), of(&p[1].theirs), p[1].lines.clone()), ("", "t\r\n", 10..14));
+        // A heading underlined with seven "=" could be the middle as well.
+        assert_eq!(parts(b"<<<<<<< a\nTitle\n=======\n=======\nx\n>>>>>>> b\n"), []);
+        assert_eq!(parts(b"<<<<<<< a\nx\n=======\nno end\n"), []);
     }
 }
