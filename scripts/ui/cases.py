@@ -1823,7 +1823,8 @@ def test_agents_side_by_side():
 
 def test_agent_that_crashes_and_worktrees_of_others():
     with Desk() as d:
-        fake_agents(d, claude="echo half >half.txt; kill -SEGV $$")
+        # Killed by a signal, but without a core dump, which desktops report.
+        fake_agents(d, claude="echo half >half.txt; kill -KILL $$")
         r = demo.shop(d)
         other = d.dir / "home/other-tool"
         d.git("worktree", "add", "-q", "--detach", str(other), cwd=r)

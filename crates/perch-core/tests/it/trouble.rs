@@ -390,6 +390,32 @@ fn rejected_push_with_conflicts_or_own_old_commits() {
     assert_eq!(state(&t), before);
 }
 
+/// A rebase visits the commits of the server, and so does somebody who looks
+/// at them. That does not make them ours.
+#[test]
+fn rejected_push_again_after_visiting_the_commits_of_the_server() {
+    let t = repo();
+    work(&t);
+    t.git(&["config", "pull.rebase", "true"]);
+    somebody_pushes(&t, "e.txt", "e\n");
+    let before = state(&t);
+    let f = t.repo().combine_with_server(&t.cache, &Cancel::new(), &mut |_| {}).unwrap();
+    assert_eq!(log(&t, "HEAD"), ["mine 2", "mine 1", "by somebody", "second", "first"]);
+    undo(&t, &f).unwrap();
+    assert_eq!(state(&t).files, before.files);
+    t.git(&["switch", "-q", "--detach", "origin/main"]);
+    t.git(&["switch", "-q", "main"]);
+    let l = look(&t);
+    assert_eq!(fit(&l, Trouble::PushRejected), Fit::Likely, "{}", what(&l, Trouble::PushRejected));
+    t.repo().combine_with_server(&t.cache, &Cancel::new(), &mut |_| {}).unwrap();
+    t.repo().push(&Cancel::new(), &mut |_| {}).unwrap();
+    // What was ours and is on the server still counts, also after all that.
+    t.git(&["reset", "-q", "--hard", "HEAD~1"]);
+    let l = look(&t);
+    assert_eq!(fit(&l, Trouble::PushRejected), Fit::No);
+    assert!(t.repo().combine_with_server(&t.cache, &Cancel::new(), &mut |_| {}).is_err());
+}
+
 /// main and other change the same line in two files, and each has a file more.
 fn two_sides() -> TestRepo {
     let t = repo();

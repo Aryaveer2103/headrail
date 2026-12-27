@@ -368,7 +368,23 @@ impl Repo {
             Ok(o.text().lines().map(str::to_owned).collect())
         };
         let theirs = list(&["rev-list", "--max-count=1000", &format!("HEAD..{up}"), "--"])?;
-        let ours = list(&["reflog", "show", "--format=%H", "HEAD", "--"])?;
+        // A rebase first goes to the commits of the server. A visit does not
+        // make them ours.
+        let visit = |why: &str| {
+            why.starts_with("checkout: ")
+                || why.starts_with("rebase: checkout ")
+                || ((why.starts_with("rebase") || why.starts_with("pull")) && why.contains(" (start): checkout "))
+        };
+        let mut ours: Vec<String> = list(&["reflog", "show", "--format=%H%x00%gs", "HEAD", "--"])?
+            .iter()
+            .filter_map(|l| l.split_once('\0'))
+            .filter(|(_, why)| !visit(why))
+            .map(|(id, _)| id.to_owned())
+            .collect();
+        // The branch itself never visits: where it has been counts.
+        if let Ok(b) = self.branch_or_error() {
+            ours.extend(list(&["reflog", "show", "--format=%H", &format!("refs/heads/{b}"), "--"]).unwrap_or_default());
+        }
         let same = list(&["rev-list", "--cherry-mark", "--max-count=1000", &format!("HEAD...{up}"), "--"])?;
         if theirs.iter().any(|c| ours.contains(c)) || same.iter().any(|l| l.starts_with('=')) {
             return Ok(Some(
