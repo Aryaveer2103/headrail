@@ -112,6 +112,44 @@ fn a_copy_knows_its_task_and_where_it_started() {
     assert_eq!((other.task(), other.from()), (None, Some((None, head.trim()))));
 }
 
+/// The points of a removed copy stay, so that it can come back. A new copy in the same
+/// place has to start from its own.
+#[test]
+fn a_new_copy_in_the_place_of_a_removed_one() {
+    let t = repo();
+    let r = t.repo();
+    let make = |task: &str| {
+        r.make_workspaces(&folder(&t), &["a".into()], task, &[], &Cancel::new(), &mut |_| {}).unwrap().remove(0)
+    };
+    let old = make("Old task");
+    agent(&old, "echo old > old.txt");
+    let gone = r.remove_workspace(&old, &IdCache::default(), &Cancel::new()).unwrap();
+    t.write("later.txt", "later\n");
+    t.git(&["add", "-A"]);
+    t.git(&["commit", "-qm", "Later"]);
+
+    let new = make("New task");
+    let head = t.git(&["rev-parse", "HEAD"]);
+    assert_eq!((new.task(), new.from().unwrap().1), (Some("New task"), head.trim()));
+    let g = look(&r, &new);
+    assert_eq!((names(&g), g.commits), (vec![], 0));
+    agent(&new, "echo new > new.txt");
+    assert_eq!(names(&look(&r, &new)), ["new.txt"]);
+
+    // One that fails keeps what belongs to the removed one.
+    r.remove_workspace(&new, &IdCache::default(), &Cancel::new()).unwrap();
+    let points = |r: &Repo| r.points().unwrap().len();
+    let before = points(&r);
+    t.git(&["branch", "parallel/b"]);
+    assert!(try_make(&t, &["a", "b"], &[]).is_err());
+    assert_eq!(points(&r), before);
+    let last = r.removed_workspaces().unwrap().remove(0);
+    assert_ne!(last.saved.commit, gone.saved.commit);
+    r.bring_back_workspace(&last, &Cancel::new()).unwrap();
+    let back = r.workspaces().unwrap().remove(0);
+    assert_eq!((back.task(), names(&look(&r, &back))), (Some("New task"), vec!["new.txt".to_owned()]));
+}
+
 #[test]
 fn the_diff_of_a_copy_shows_what_is_around_a_change() {
     let t = repo();

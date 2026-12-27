@@ -1317,6 +1317,7 @@ impl App {
         let title = match &list[..] {
             [] => return,
             [(w, _)] => format!("Remove {}?", title_of(w)),
+            [_, _] => "Remove both agents?".to_owned(),
             many => format!("Remove all {} agents?", many.len()),
         };
         if !dialogs::confirm(self, &title, &body, "Remove", Tone::Danger).await {

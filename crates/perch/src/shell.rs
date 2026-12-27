@@ -427,6 +427,9 @@ pub struct Split {
     back: gtk::Button,
     narrow: Cell<bool>,
     inside: Cell<bool>,
+    /// The size of the list that the user chose, and the most that there was room for.
+    wanted: Cell<i32>,
+    room: Cell<i32>,
 }
 
 /// As wide as the lists were drawn.
@@ -444,7 +447,8 @@ impl Split {
             .build();
         side.as_ref().add_css_class("panel");
         main.as_ref().add_css_class("main");
-        side.as_ref().set_size_request(240, -1);
+        // Enough for "Amend last commit" beside "Commit 4 to main".
+        side.as_ref().set_size_request(274, -1);
         back.set_visible(false);
         let s = Rc::new(Self {
             paned,
@@ -453,7 +457,26 @@ impl Split {
             back: back.clone(),
             narrow: Cell::new(false),
             inside: Cell::new(false),
+            wanted: Cell::new(SIDE),
+            room: Cell::new(-1),
         });
+        s.paned.connect_position_notify(glib::clone!(
+            #[weak]
+            s,
+            // In a smaller window the list gives way, which is not a choice of the user.
+            move |p| {
+                if s.room.get() == p.max_position() && !s.narrow.get() {
+                    s.wanted.set(p.position());
+                }
+            }
+        ));
+        s.paned.connect_max_position_notify(glib::clone!(
+            #[weak]
+            s,
+            move |_| {
+                glib::idle_add_local_once(move || s.fit());
+            }
+        ));
         back.connect_clicked(glib::clone!(
             #[weak]
             s,
@@ -477,6 +500,26 @@ impl Split {
         s
     }
 
+    /// How much of the room the list gets, if there is enough.
+    pub fn set_wanted(&self, size: i32) {
+        self.wanted.set(size);
+        self.fit();
+    }
+
+    pub fn wanted(&self) -> i32 {
+        self.wanted.get()
+    }
+
+    /// After the window became wider or narrower.
+    fn fit(&self) {
+        let most = self.paned.max_position();
+        self.room.set(-1);
+        if self.paned.position() != self.wanted.get().min(most) {
+            self.paned.set_position(self.wanted.get().min(most));
+        }
+        self.room.set(most);
+    }
+
     /// The list above what it shows, and not beside it.
     pub fn stack_up(&self) {
         self.paned.set_orientation(gtk::Orientation::Vertical);
@@ -486,7 +529,7 @@ impl Split {
         self.side.remove_css_class("panel");
         self.side.add_css_class("main");
         // As it was drawn, until the user moves it.
-        self.paned.set_position(526);
+        self.set_wanted(526);
     }
 
     fn show(&self) {

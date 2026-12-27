@@ -452,7 +452,7 @@ const FLAGS: [&str; 8] = [
 ];
 
 fn patch_of(run: Run<'_>, limit: usize) -> Result<Diff> {
-    let o = match run.limit(limit).output() {
+    let o = match run.limit(limit).read_files() {
         Err(e) if e.kind == Kind::Unsupported => {
             return Ok(Diff { old_mode: 0, new_mode: 0, content: Content::TooLarge });
         }
@@ -514,16 +514,12 @@ impl Repo {
     ) -> Result<Vec<Option<(usize, usize)>>> {
         let mut known = std::collections::HashMap::new();
         if files.iter().any(|f| !f.untracked) {
-            let out = self
-                .git()
-                .quiet(["diff", "--numstat", "-z"])
-                .args(&FLAGS[1..])
-                .arg(self.head_tree()?)
-                .arg("--")
-                .cancel(cancel)
-                .checked()?
-                .stdout;
-            for line in out.split(|b| *b == 0) {
+            let run = self.git().quiet(["diff", "--numstat", "-z"]).args(&FLAGS[1..]).arg(self.head_tree()?).arg("--");
+            let o = run.cancel(cancel).read_files()?;
+            if o.code != 0 {
+                return Err(Error::from_git("git diff", &o.stderr, ""));
+            }
+            for line in o.stdout.split(|b| *b == 0) {
                 let mut part = line.splitn(3, |b| *b == b'\t');
                 let mut n = || std::str::from_utf8(part.next()?).ok()?.trim().parse::<usize>().ok();
                 let both = n().zip(n());

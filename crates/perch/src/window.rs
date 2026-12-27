@@ -308,7 +308,7 @@ impl App {
                 screens.add_named(&split.paned, Some(name));
                 continue;
             }
-            split.paned.set_position(settings.sidebar);
+            split.set_wanted(settings.sidebar);
             // Agents has a line above both panels.
             if *name == "agents" {
                 screens.add_named(&agents.root, Some(name));
@@ -545,7 +545,7 @@ impl App {
                     let mut s = app.settings.borrow_mut();
                     s.maximized = w.is_maximized();
                     (s.width, s.height) = w.default_size();
-                    s.sidebar = app.changes.split.paned.position();
+                    s.sidebar = app.changes.split.wanted();
                 }
                 if let Some(all) = app.windows() {
                     all.closing(&app);

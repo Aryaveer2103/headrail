@@ -905,6 +905,33 @@ def test_no_specks_of_old_text():
         assert n == "1", f"{n} colours where nothing should be"
 
 
+def test_the_list_keeps_its_width_through_a_small_window():
+    """A tiling desktop makes windows small all the time. That is not a choice of the user."""
+    import json
+    with Desk(size=(1200, 760)) as d:
+        r = demo.shop(d)
+        (r / "README.md").write_text("Something else\n")
+        d.start(r, wait="1 changed file")
+        wide = lambda: next((p[3] for p in d.places() if p[0].endswith("ListView") and p[3] > 100), 0)
+        want = wide()
+        # The end of the list, which can be dragged.
+        x, y, w, h = next(p[1:5] for p in d.places() if p[0].endswith("ListView") and p[3] > 100)
+        d.x.drag(x + w + 1, 400, x + w + 41, 400, lambda: None)
+        time.sleep(0.4)
+        assert wide() == want + 40, (wide(), want)
+        for size in ((880, 700), (480, 600)):
+            d.x.fill(*size)
+            time.sleep(0.6)
+        d.x.fill(1200, 760)
+        d.wait(lambda: wide() == want + 40, "the width from before")
+        d.x.fill(700, 600)
+        time.sleep(0.5)
+        d.key("ctrl+q")
+        d.app.wait(8)
+        size = json.loads((d.dir / "home/.config/perch/settings.json").read_text())["sidebar"]
+        assert size == 352, size
+
+
 def test_no_specks_in_a_narrow_window():
     """The same with letters that stand between two pixels, and lines that break."""
     with Desk(size=(480, 700)) as d:
@@ -2155,7 +2182,7 @@ def test_agents_side_by_side():
         files = lambda: {str(p.relative_to(top)): p.read_bytes() for p in top.glob("*/**/*") if p.is_file() and p.name != ".git"}
         had = files()
         d.press("Remove all", exact=True)
-        d.see("Remove all 2 agents?")
+        d.see("Remove both agents?")
         d.see("Claude Code: 2 changed files")
         d.answer("Remove")
         d.see("2 agents removed")
@@ -2295,6 +2322,6 @@ def test_agent_that_crashes_and_worktrees_of_others():
         d.do("settings", window=2)
         d.see("Settings")
         d.do("remove-agents", window=1)
-        d.see("Remove all 2 agents?")
+        d.see("Remove both agents?")
         d.answer("Remove")
         windows(d, "tea-shop")

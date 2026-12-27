@@ -126,6 +126,7 @@ pub type OnLine<'a> = &'a mut (dyn FnMut(&str) + Send);
 type Sink<'a> = &'a mut (dyn FnMut(&[u8]) -> bool + Send);
 
 /// One git command, ready to start.
+#[derive(Clone)]
 pub struct Run<'g> {
     git: &'g Git,
     mode: Mode,
@@ -286,6 +287,19 @@ impl Run<'_> {
     /// Runs and returns the output whatever the exit code was.
     pub fn output(self) -> Result<Output> {
         self.execute(None, None)
+    }
+
+    /// For commands that only read the working files. Git dies with a signal when another
+    /// program makes a file shorter just while git reads it, and then it works a moment later.
+    pub fn read_files(self) -> Result<Output> {
+        for wait in [5, 25, 100] {
+            let o = self.clone().output()?;
+            if o.code >= 0 {
+                return Ok(o);
+            }
+            std::thread::sleep(Duration::from_millis(wait));
+        }
+        self.output()
     }
 
     /// Runs and turns a non-zero exit code into an error.
@@ -527,6 +541,17 @@ mod tests {
         assert_eq!(o.text(), "done");
         assert_eq!(o.stderr.trim(), "note");
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    /// Git maps the files it compares, and gets SIGBUS when one becomes shorter meanwhile.
+    #[test]
+    fn a_reading_git_that_dies_is_started_again() {
+        let t = tempfile::tempdir().unwrap();
+        let g = fake(t.path(), "echo x >>n; [ $(wc -l <n) -gt 2 ] || kill -KILL $$; echo done");
+        assert_eq!(g.quiet(["diff"]).read_files().unwrap().text(), "done");
+        let g = fake(t.path(), "echo x >>m; kill -KILL $$");
+        assert!(g.quiet(["diff"]).read_files().unwrap().code < 0);
+        assert_eq!(std::fs::read_to_string(t.path().join("m")).unwrap().lines().count(), 4);
     }
 
     #[test]

@@ -206,7 +206,8 @@ impl Repo {
             }
             w.missing = !w.path.is_dir();
             let here = encode_path(&w.path);
-            w.start = points.iter().rfind(|p| p.meta.worktree == here && p.title == START).cloned();
+            // The newest, as a removed copy in the same place leaves its own behind.
+            w.start = points.iter().find(|p| p.meta.worktree == here && p.title == START).cloned();
             v.push(w);
         }
         Ok(v)
@@ -296,6 +297,7 @@ impl Repo {
         }
         fs::create_dir_all(folder).map_err(|e| Error::io("The folder for the workspaces could not be made", &e))?;
         let folder = folder.canonicalize().map_err(|e| Error::io("The folder could not be read", &e))?;
+        let old: BTreeSet<String> = self.all_points()?.into_iter().map(|p| p.reference).collect();
         let mut made: Vec<(PathBuf, String)> = Vec::new();
         for (path, branch) in plan {
             let path = folder.join(path.file_name().unwrap_or_default());
@@ -307,7 +309,7 @@ impl Repo {
                 if ours || !path.exists() {
                     made.push((path, branch));
                 }
-                self.unmake(&made, &start.head);
+                self.unmake(&made, &start.head, &old);
                 return Err(e);
             }
             made.push((path, branch));
@@ -358,8 +360,9 @@ impl Repo {
         Ok(())
     }
 
-    /// Only for copies that were made a moment ago and that nobody has seen.
-    fn unmake(&self, made: &[(PathBuf, String)], head: &str) {
+    /// Only for copies that were made a moment ago and that nobody has seen. The `old`
+    /// points belong to copies that were removed and can come back.
+    fn unmake(&self, made: &[(PathBuf, String)], head: &str, old: &BTreeSet<String>) {
         for (path, branch) in made {
             let ours = self.workspaces().unwrap_or_default().iter().any(|w| w.path == *path);
             if ours {
@@ -367,7 +370,7 @@ impl Repo {
             }
             let _ = self.git().quiet(["update-ref", "-d", "--", &format!("refs/heads/{branch}"), head]).output();
             for p in self.all_points().unwrap_or_default() {
-                if p.meta.worktree == encode_path(path) && p.title == START {
+                if p.meta.worktree == encode_path(path) && p.title == START && !old.contains(&p.reference) {
                     let _ = self.delete_point(&p);
                 }
             }
