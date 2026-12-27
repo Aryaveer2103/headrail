@@ -14,7 +14,7 @@ use crate::history::{Commit, CommitFile, FileKind};
 use crate::path::{RepoPath, nul_list};
 use crate::repo::Repo;
 use crate::snapshot::{Entries, Entry, IdCache, Point, Scan, crash_point, temp_index};
-use crate::status::Change;
+use crate::status::{Change, FileChange};
 use std::collections::{BTreeSet, HashMap};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,8 +75,26 @@ impl Repo {
         Ok(o.ok().then(|| o.text()))
     }
 
+    /// Git deletes the files without looking at them again. If another program writes
+    /// meanwhile, that is lost. So Perch does it, except for the few things it cannot do.
+    fn can_stash_itself(&self, cancel: &Cancel) -> Result<Option<Vec<FileChange>>> {
+        let files = self.status(cancel)?.files;
+        let plain =
+            |f: &FileChange| f.unsupported.is_none() && !matches!(f.change, Change::Submodule | Change::Conflicted(_));
+        Ok((self.head()?.is_some() && !files.is_empty() && files.iter().all(plain)).then_some(files))
+    }
+
+    fn stash_all(&self, files: &[FileChange], name: &str, cache: &IdCache, cancel: &Cancel) -> Result<Point> {
+        let picks: Vec<Pick<'_>> = files.iter().map(|file| Pick { file, lines: None }).collect();
+        self.stash_some(&picks, name, cache, cancel)
+    }
+
     /// Puts all changes aside, including new files. `None` if there were none.
-    pub(crate) fn stash_changes(&self, name: &str) -> Result<Option<String>> {
+    pub(crate) fn stash_changes(&self, name: &str, cache: &IdCache, cancel: &Cancel) -> Result<Option<String>> {
+        if let Some(files) = self.can_stash_itself(cancel)? {
+            self.stash_all(&files, name, cache, cancel)?;
+            return self.newest_stash();
+        }
         let title = self.stash_title(name)?;
         let before = self.newest_stash()?;
         self.git().user(["stash", "push", "--include-untracked", "--message", &title]).checked()?;
@@ -84,9 +102,12 @@ impl Repo {
     }
 
     pub fn stash(&self, name: &str, cache: &IdCache, cancel: &Cancel) -> Result<Option<Point>> {
+        if let Some(files) = self.can_stash_itself(cancel)? {
+            return self.stash_all(&files, name, cache, cancel).map(Some);
+        }
         let point = self.recovery_if_changed("Before stashing", cache, cancel)?;
         if point.is_some() {
-            self.stash_changes(name)?;
+            self.stash_changes(name, cache, cancel)?;
         }
         Ok(point)
     }
@@ -413,6 +434,23 @@ impl Repo {
         Err(Error { message: format!("{}{end}", e.message), ..e })
     }
 
+    /// The content of a blob as git would write it to this path.
+    pub(crate) fn write_filtered(&self, r: &mut Replacement, p: &RepoPath, oid: &str) -> Result<()> {
+        let mut problem = None;
+        let mut path = std::ffi::OsString::from("--path=");
+        path.push(p.as_os_str());
+        let done = self
+            .git()
+            .user(["cat-file", "--filters"])
+            .arg(path)
+            .arg(oid)
+            .stream(&mut |b| r.write(b).map_err(|e| problem = Some(e)).is_ok());
+        match problem {
+            Some(e) => Err(e),
+            None => done.map(|_| ()),
+        }
+    }
+
     /// Writes the outcome of `merge_into_files`.
     fn write_merged(
         &self,
@@ -451,19 +489,7 @@ impl Repo {
                 let target = self.git().quiet(["cat-file", "blob", &e.oid]).checked()?.stdout;
                 r.finish_symlink(&target, saved)?;
             } else {
-                let mut problem = None;
-                let mut path = std::ffi::OsString::from("--path=");
-                path.push(p.as_os_str());
-                let done = self
-                    .git()
-                    .user(["cat-file", "--filters"])
-                    .arg(path)
-                    .arg(&e.oid)
-                    .stream(&mut |b| r.write(b).map_err(|e| problem = Some(e)).is_ok());
-                if let Some(e) = problem {
-                    return Err(e);
-                }
-                done?;
+                self.write_filtered(&mut r, p, &e.oid)?;
                 r.finish(saved)?;
             }
             touched.push(p.clone());

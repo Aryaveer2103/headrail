@@ -12,9 +12,10 @@ use crate::status::{Change, FileChange};
 use crate::warnings::{self, Warning};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReviewFile {
@@ -45,6 +46,15 @@ pub struct Summary {
 /// the last call.
 #[derive(Default)]
 pub struct SummaryCache(HashMap<RepoPath, (String, Summary)>);
+
+impl SummaryCache {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
 
 /// Text up to this size is read for summaries.
 const SUMMARY_LIMIT: usize = 2 * 1024 * 1024;
@@ -223,19 +233,41 @@ impl Repo {
 
     /// Counts, warnings and marks for each file, reading only what changed.
     pub fn summaries(&self, list: &[ReviewFile], cache: &mut SummaryCache, cancel: &Cancel) -> Result<Vec<Summary>> {
-        let mut old = std::mem::take(&mut cache.0);
-        let mut out = Vec::with_capacity(list.len());
-        for f in list {
-            cancel.check()?;
-            let sig = f.signature(self.root());
-            let s = match old.remove(&f.path) {
-                Some((same, s)) if same == sig => s,
-                _ => self.summary(f, &sig, cancel)?,
-            };
-            cache.0.insert(f.path.clone(), (sig, s.clone()));
-            out.push(s);
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 6).min(list.len());
+        let (next, known) = (AtomicUsize::new(0), &cache.0);
+        let work = || {
+            let mut done = Vec::new();
+            while !cancel.is_cancelled()
+                && let Some(f) = list.get(next.fetch_add(1, Ordering::Relaxed))
+            {
+                let sig = f.signature(self.root());
+                if known.get(&f.path).is_none_or(|(same, _)| *same != sig) {
+                    match self.summary(f, &sig, cancel) {
+                        Ok(s) => done.push((f.path.clone(), (sig, s))),
+                        Err(e) => return (done, Some(e)),
+                    }
+                }
+            }
+            (done, None)
+        };
+        let parts: Vec<_> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
+            all.into_iter().map(|t| t.join().unwrap_or_else(|p| std::panic::resume_unwind(p))).collect()
+        });
+        // What is done stays known, also when it was stopped. While an agent writes all
+        // the time, a long list would never get to its end otherwise.
+        let mut failed = None;
+        for (done, e) in parts {
+            cache.0.extend(done);
+            failed = failed.or(e);
         }
-        Ok(out)
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        cancel.check()?;
+        let now: HashSet<&RepoPath> = list.iter().map(|f| &f.path).collect();
+        cache.0.retain(|p, _| now.contains(p));
+        Ok(list.iter().filter_map(|f| cache.0.get(&f.path).map(|(_, s)| s.clone())).collect())
     }
 
     fn summary(&self, f: &ReviewFile, sig: &str, cancel: &Cancel) -> Result<Summary> {

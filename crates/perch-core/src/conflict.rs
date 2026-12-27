@@ -209,11 +209,19 @@ impl Repo {
             files::remove(self.root(), &f.path, scan.stats.get(&f.path))?;
         } else {
             files::expect_unchanged(self.root(), &f.path, scan.stats.get(&f.path))?;
-            let stage = if side == Side::First { "--stage=2" } else { "--stage=3" };
-            self.git()
-                .quiet(["checkout-index", "--force", stage, "-z", "--stdin"])
-                .stdin(nul_list([&f.path]))
-                .checked()?;
+            let stage = if side == Side::First { 2 } else { 3 };
+            let list = self.index_entries_of(None)?;
+            let e = list.iter().find(|e| e.path == f.path && e.stage == stage).ok_or_else(|| {
+                Error::new(Kind::ChangedMeanwhile, "This version of the file is no longer there. Nothing was done.")
+            })?;
+            let mut r = Replacement::new(self.root(), &f.path, e.mode)?;
+            let saved = scan.stats.get(&f.path);
+            if e.mode == 0o120000 {
+                r.finish_symlink(&self.git().quiet(["cat-file", "blob", &e.oid]).checked()?.stdout, saved)?;
+            } else {
+                self.write_filtered(&mut r, &f.path, &e.oid)?;
+                r.finish(saved)?;
+            }
         }
         self.mark_solved(f)?;
         Ok(point)

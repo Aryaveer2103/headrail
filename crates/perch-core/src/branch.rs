@@ -210,7 +210,8 @@ impl Repo {
             ));
         }
         let point = self.recovery_if_changed(&format!("Before switching to {}", to.name), cache, cancel)?;
-        let stashed = if changes == Changes::Stash && point.is_some() { self.stash_changes("")? } else { None };
+        let stashed =
+            if changes == Changes::Stash && point.is_some() { self.stash_changes("", cache, cancel)? } else { None };
         let short = to.remote.as_ref().and_then(|r| to.name.strip_prefix(r.as_str())?.strip_prefix('/'));
         let base = ["switch", "--progress", "--no-overwrite-ignore", "--no-recurse-submodules", "--no-guess"];
         let run = self.git().user(base);

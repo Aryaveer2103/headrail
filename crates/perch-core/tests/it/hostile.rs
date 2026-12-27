@@ -542,3 +542,92 @@ fn an_agent_that_writes_meanwhile_loses_nothing() {
     }
     assert_eq!((t.git(&["rev-parse", "HEAD"]), t.read("a.txt").as_str()), (head, "a\n"));
 }
+
+/// Another program writes to files at the very moment when Perch replaces and deletes them.
+/// Its last version must be in the folder, or in what Perch saved.
+#[test]
+fn a_write_at_the_same_moment_is_never_lost() {
+    use std::collections::HashMap;
+    const FILES: usize = 40;
+    let rounds: u64 = std::env::var("PERCH_TEST_ROUNDS").ok().and_then(|n| n.parse().ok()).unwrap_or(12);
+    let t = TestRepo::with(&[("start", "1\n")]);
+    // The first half is known to git, the rest is new.
+    let name = |i: usize| format!("d{}/f{i}", i % 5);
+    for i in 0..FILES / 2 {
+        t.write(name(i), "committed\n");
+    }
+    t.commit_all("files");
+    let (r, c) = (t.repo(), Cancel::new());
+    let id = |b: &[u8]| {
+        use sha1::Digest;
+        let mut h = sha1::Sha1::new();
+        h.update(format!("blob {}\0", b.len()));
+        h.update(b);
+        h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    let mut worked = 0;
+    for round in 0..rounds {
+        for i in 0..FILES {
+            t.write(name(i), format!("mine {round} {i}\n"));
+        }
+        let files = r.status(&c).unwrap().files;
+        assert_eq!(files.len(), FILES);
+        let root = t.root.clone();
+        let written = std::thread::scope(|s| {
+            let writer = s.spawn(move || {
+                let mut last = HashMap::new();
+                // From before the recovery point until after the last file.
+                std::thread::sleep(std::time::Duration::from_millis(round * 7 % 60));
+                for n in 0..120 {
+                    let i = (n * 17 + round as usize) % FILES;
+                    let (p, b) = (root.join(name(i)), format!("other {round} {n}\n").into_bytes());
+                    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                    let done = if n % 2 == 0 {
+                        std::fs::write(&p, &b)
+                    } else {
+                        let new = root.join(format!("d{}/.new", i % 5));
+                        std::fs::write(&new, &b).and_then(|()| std::fs::rename(&new, &p))
+                    };
+                    // Perch may just have deleted the empty folder.
+                    if done.is_ok() {
+                        last.insert(name(i), b);
+                    }
+                    std::thread::sleep(std::time::Duration::from_micros(900));
+                }
+                last
+            });
+            // Often it is refused, as it should be. Then it is tried again, while the other one still writes.
+            for _ in 0..6 {
+                let now = r.status(&c).unwrap().files;
+                let done = match round % 3 {
+                    0 => r.discard_files(&now, &t.cache, &c).map(|_| ()),
+                    1 => r.stash("", &t.cache, &c).map(|_| ()),
+                    _ => {
+                        let first = r.points().unwrap().pop();
+                        first.map_or(Ok(()), |p| r.restore(&p, None, &t.cache, &c).map(|_| ()))
+                    }
+                };
+                match done {
+                    Ok(()) => worked += 1,
+                    Err(e) => assert!(matches!(e.kind, Kind::RecoveryFailed | Kind::ChangedMeanwhile), "{e}"),
+                }
+            }
+            writer.join().unwrap()
+        });
+        let saved = t.git(&["rev-list", "--objects", "--glob=refs/perch", "--glob=refs/stash"]);
+        let saved: std::collections::HashSet<&str> = saved.lines().map(|l| l.split(' ').next().unwrap()).collect();
+        for (p, b) in &written {
+            let there = std::fs::read(t.path(p)).is_ok_and(|now| now == *b);
+            assert!(
+                there || saved.contains(id(b).as_str()),
+                "round {round}: {p} is lost: {}",
+                String::from_utf8_lossy(b)
+            );
+        }
+        let left: Vec<_> = t.names().into_iter().filter(|n| n.contains(".perch-")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        t.git(&["reset", "-q", "--hard"]);
+        t.git(&["clean", "-qfd"]);
+    }
+    assert!(worked > 0);
+}

@@ -8,7 +8,9 @@ use crate::path::{RepoPath, nul_list};
 use crate::repo::Repo;
 use crate::snapshot::{IdCache, Point, Scan, crash_point};
 use crate::status::{Change, FileChange};
+use std::collections::BTreeSet;
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
 
 impl Repo {
     /// Takes whole files back to the last commit. New files are deleted.
@@ -46,30 +48,86 @@ impl Repo {
     /// The part after the recovery point. `scan` is what that point holds.
     pub(crate) fn discard_scanned(&self, chosen: &[FileChange], scan: &Scan) -> Result<()> {
         let (new, old): (Vec<_>, Vec<_>) = chosen.iter().partition(|f| f.head_mode == 0);
-        for f in &new {
-            files::remove(self.root(), &f.path, scan.stats.get(&f.path))?;
-            crash_point();
+        for f in chosen {
+            files::expect_unchanged(self.root(), &f.path, scan.stats.get(&f.path))?;
         }
+        // The index first. If another git has locked it, no file was touched yet.
         let tracked: Vec<&RepoPath> = new.iter().filter(|f| !f.untracked).map(|f| &f.path).collect();
         if !tracked.is_empty() {
             self.git().quiet(["update-index", "--force-remove", "-z", "--stdin"]).stdin(nul_list(tracked)).checked()?;
         }
         if !old.is_empty() {
-            for f in &old {
-                files::expect_unchanged(self.root(), &f.path, scan.stats.get(&f.path))?;
-            }
             self.git()
-                .quiet([
-                    "restore",
-                    "--source=HEAD",
-                    "--staged",
-                    "--worktree",
-                    "--no-recurse-submodules",
-                    "--pathspec-from-file=-",
-                    "--pathspec-file-nul",
-                ])
+                .quiet(["restore", "--source=HEAD", "--staged", "--no-recurse-submodules"])
+                .args(["--pathspec-from-file=-", "--pathspec-file-nul"])
                 .stdin(nul_list(old.iter().map(|f| &f.path)))
                 .checked()?;
+        }
+        // New files first, so that a folder can take a file's place.
+        for f in &new {
+            files::remove(self.root(), &f.path, scan.stats.get(&f.path))?;
+            crash_point();
+        }
+        if !old.is_empty() {
+            self.put_committed(&old, scan)?;
+            // Now git knows that these files are clean and need not be read again. Its
+            // answer is about all the other files.
+            let _ = self.git().quiet(["update-index", "-q", "--refresh"]).output();
+        }
+        Ok(())
+    }
+
+    /// Writes the versions of the last commit. Git would do that without looking at the
+    /// files again, and what another program writes meanwhile would be lost. So git writes
+    /// them into a folder of its own, and from there each one goes to its place.
+    fn put_committed(&self, old: &[&FileChange], scan: &Scan) -> Result<()> {
+        let no_temp = |e| Error::io("A temporary folder could not be made", &e);
+        let dir = tempfile::Builder::new().prefix("perch-").tempdir_in(self.git_dir()).map_err(no_temp)?;
+        let (index, files) = (dir.path().join("index"), dir.path().join("files"));
+        std::fs::create_dir(&files).map_err(no_temp)?;
+        // The rules for line endings and filters are those of the index, or else of the folder.
+        match std::fs::copy(self.git_dir().join("index"), &index) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(no_temp(e)),
+            _ => {}
+        }
+        let mut folders = BTreeSet::new();
+        for f in old {
+            folders.extend(f.path.as_path().ancestors().skip(1));
+        }
+        for d in folders {
+            let rules = d.join(".gitattributes");
+            if let Ok(mut from) = files::open_file(self.root(), &RepoPath::new(rules.as_os_str().as_bytes())) {
+                std::fs::create_dir_all(files.join(d)).map_err(no_temp)?;
+                let mut to = std::fs::File::create(files.join(&rules)).map_err(no_temp)?;
+                std::io::copy(&mut from, &mut to).map_err(no_temp)?;
+            }
+        }
+        self.git()
+            .quiet(["restore", "--source=HEAD", "--worktree", "--no-recurse-submodules"])
+            .args(["--pathspec-from-file=-", "--pathspec-file-nul"])
+            .index(&index)
+            .env("GIT_DIR", self.git_dir())
+            .env("GIT_WORK_TREE", &files)
+            .stdin(nul_list(old.iter().map(|f| &f.path)))
+            .checked()?;
+        for f in old {
+            let (from, saved) = (f.path.on_disk(&files), scan.stats.get(&f.path));
+            let lost = |e| Error::io(&format!("The old version of \u{201c}{}\u{201d} could not be read", f.path), &e);
+            let mut r = Replacement::new(self.root(), &f.path, f.head_mode)?;
+            if f.head_mode == 0o120000 {
+                r.finish_symlink(std::fs::read_link(from).map_err(lost)?.as_os_str().as_bytes(), saved)?;
+            } else {
+                let mut from = files::open_file(&files, &f.path).map_err(lost)?;
+                let mut b = vec![0; 128 * 1024];
+                loop {
+                    match from.read(&mut b).map_err(lost)? {
+                        0 => break,
+                        n => r.write(&b[..n])?,
+                    }
+                }
+                r.finish_committed(saved)?;
+            }
+            crash_point();
         }
         Ok(())
     }

@@ -1,6 +1,6 @@
 """What a person does with Perch, step by step, and what must be true after."""
 
-import shutil, pathlib, subprocess, time
+import shutil, pathlib, subprocess, threading, time
 
 import demo
 import sample
@@ -1541,6 +1541,31 @@ def test_lists_stay_right_while_another_view_shows():
         time.sleep(1.5)
         d.do("show-changes")
         d.spot("+10 -0")
+
+
+def test_review_of_many_files_while_an_agent_writes():
+    """Each change starts the comparison again. It must still get to its end."""
+    with Desk() as d:
+        r = demo.shop(d)
+        for i in range(150):
+            demo.write(r, f"src/part{i}.ts", f"export const a = {i};\n" * 20)
+        d.start(r, wait="150 changed files")
+        stop = threading.Event()
+
+        def write():
+            n = 0
+            while not stop.wait(0.15):
+                n += 1
+                demo.write(r, "src/busy.ts", f"// {n}\n")
+
+        t = threading.Thread(target=write)
+        t.start()
+        try:
+            d.do("show-review")
+            d.see("0 of 151 reviewed")
+        finally:
+            stop.set()
+            t.join()
 
 
 def test_the_open_file_stays_open_when_others_arrive():

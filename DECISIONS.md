@@ -109,3 +109,6 @@ Newest last. Each entry: what, and why.
 - Pull requests: the state of the checks is a word. Only a failed one has a colour, amber, because green and red are for code.
 - Stashes: "Apply" keeps the stash and "Pop" removes it, as in git. Both have Undo, Delete too.
 - The icon is a line with a commit on it, which is also the letter P. Two shapes, so it stays readable at 16 px.
+- 2026-12-28: Replacing or deleting a file swaps it out in one step and then looks at what came out (renameat2). If another program wrote to it a moment before, it goes back and Perch stops. Before, `git restore`, `git stash` and `git checkout-index` did this without a second look, and a stress test lost a write. Git now writes old versions into a folder inside .git first. Switching, merging and `reset --keep` are still git's own work, with git's own checks.
+- Discard keeps the permissions that a file has, unless git's "can be run" must change. `git restore` made a new file with the usual ones.
+- Review compares up to six files at the same time, and a comparison that is stopped keeps what it finished.

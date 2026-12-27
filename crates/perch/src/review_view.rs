@@ -59,6 +59,8 @@ pub struct Review {
     huge: RefCell<Option<RepoPath>>,
     updating: Cell<bool>,
     loaded: Cell<bool>,
+    /// The first result has arrived. Large repos need a moment for it.
+    ready: Cell<bool>,
     /// The line to show as soon as the diff is there.
     go_to: Cell<Option<usize>>,
 }
@@ -178,7 +180,7 @@ impl Review {
         let mark = gtk::ToggleButton::builder().child(&line).valign(gtk::Align::Center).build();
         pane.tools.append(&mark);
         let split = Split::new(&side, &pane.root, &pane.back);
-        Self {
+        let me = Self {
             split,
             pane,
             list,
@@ -212,8 +214,11 @@ impl Review {
             huge: RefCell::default(),
             updating: Cell::new(false),
             loaded: Cell::new(false),
+            ready: Cell::new(false),
             go_to: Cell::default(),
-        }
+        };
+        me.wait();
+        me
     }
 
     /// What an empty view says.
@@ -225,9 +230,23 @@ impl Review {
         }
     }
 
+    /// Nothing is known yet, so nothing can be said or done.
+    fn wait(&self) {
+        self.ready.set(false);
+        self.progress_box.set_visible(false);
+        self.found.set_visible(false);
+        self.restore_all.set_sensitive(false);
+        self.stack.set_visible_child_name("empty");
+        self.set_narrow(self.split.is_narrow());
+    }
+
     /// With one panel at a time the list has to say it.
     pub fn set_narrow(&self, narrow: bool) {
-        self.empty.set_text(if narrow { self.hint() } else { "No changes." });
+        self.empty.set_text(match (self.ready.get(), narrow) {
+            (false, _) => "Comparing\u{2026}",
+            (true, true) => self.hint(),
+            (true, false) => "No changes.",
+        });
         self.label_mark();
     }
 
@@ -253,6 +272,7 @@ impl Review {
         self.list.set_rows(Vec::new());
         self.split.leave();
         self.pane.say("");
+        self.wait();
     }
 
     fn progress_of(&self, p: &RepoPath, blocks: &[String]) -> Progress {
@@ -626,6 +646,7 @@ impl App {
             }
         }
         v.files.replace(list);
+        v.ready.set(true);
         self.update_review();
         // First what was clicked. Its diff may still be on the way.
         let there = |p: &RepoPath| v.summary(p).is_some();

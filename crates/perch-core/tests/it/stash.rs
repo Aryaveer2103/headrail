@@ -303,8 +303,8 @@ fn a_crash_never_loses_what_was_put_aside() {
                 assert_eq!(t.names().is_empty(), !back);
             }
         }
-        // One after the stash is stored, one for each new file, or one for each file.
-        assert_eq!(crashes, if back { 5 } else { 3 });
+        // One for each file, and one after the stash is stored.
+        assert_eq!(crashes, if back { 5 } else { 6 });
     }
 }
 

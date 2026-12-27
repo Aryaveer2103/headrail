@@ -174,6 +174,8 @@ const COLUMNS: [i32; 3] = [110, 74, 96];
 
 pub struct History {
     pub split: Rc<Split>,
+    /// For the click tests.
+    #[cfg(debug_assertions)]
     pub side: gtk::Box,
     pub pane: DiffPane,
     pub search: gtk::SearchEntry,
@@ -547,6 +549,7 @@ impl History {
         split.stack_up();
         Self {
             split,
+            #[cfg(debug_assertions)]
             side,
             pane,
             search,

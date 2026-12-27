@@ -289,7 +289,8 @@ class Desk:
     def answer(self, text):
         """Presses a button of the question or form that is open."""
         def button():
-            asks = [n for n in self.all() if n.get_role_name() in ("alert", "dialog")]
+            # By role, as other nodes may be gone again by now.
+            asks = [n for r in ("alert", "dialog") for n in self.all(role=r)]
             for a in reversed(asks):
                 found = self._below(a, lambda n: n.get_role_name() in ("button", "push button") and n.get_name() == text and n.get_n_actions())
                 if found:

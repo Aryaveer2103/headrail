@@ -142,6 +142,30 @@ fn compared_with_the_last_commit_when_there_is_no_checkpoint() {
 }
 
 #[test]
+fn many_files_keep_their_order_and_a_stop_forgets_nothing() {
+    let t = TestRepo::with(&[("a", "1\n")]);
+    for i in 0..40 {
+        t.write(format!("f{i:02}"), "x\n".repeat(i + 1));
+    }
+    let f: Vec<_> = t.status().files.iter().map(ReviewFile::from_status).collect();
+    let mut c = SummaryCache::default();
+    let s = t.repo().summaries(&f, &mut c, &Cancel::new()).unwrap();
+    for (f, s) in f.iter().zip(&s) {
+        let i: usize = f.path.to_string()[1..].parse().unwrap();
+        assert_eq!(s.added, i + 1, "{}", f.path);
+    }
+    assert_eq!((s.len(), c.len()), (40, 40));
+    // Stopped, because a file changed again. The others need not be read again.
+    t.write("f07", "other\n");
+    let stop = Cancel::new();
+    stop.cancel();
+    assert!(t.repo().summaries(&f, &mut c, &stop).is_err());
+    assert_eq!(c.len(), 40);
+    let s = t.repo().summaries(&f[..8], &mut c, &Cancel::new()).unwrap();
+    assert_eq!((s[7].added, s.len(), c.len()), (1, 8, 8));
+}
+
+#[test]
 fn damaged_progress_is_ignored() {
     let t = TestRepo::with(&[("a", "1\n")]);
     let state = t.path("../state");
