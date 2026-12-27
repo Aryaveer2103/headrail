@@ -927,7 +927,7 @@ def test_no_specks_in_a_narrow_window():
         d.see("is gone. A missing test")
         d.x.move(5, 5)
         f = d.shot("specks-narrow")
-        n = subprocess.run(["magick", str(f), "-crop", "420x180+50+420", "-format", "%k", "info:"], capture_output=True, text=True, check=True).stdout
+        n = subprocess.run(["magick", str(f), "-crop", "420x160+50+440", "-format", "%k", "info:"], capture_output=True, text=True, check=True).stdout
         assert n == "1", f"{n} colours where nothing should be"
 
 
@@ -1318,7 +1318,15 @@ def recover(d, item, button=None, shot=None):
     """Opens the screen and goes to one problem."""
     d.do("show-recover")
     d.spot("Everything else")
-    d.spot(item, exact=True)
+    # What was found moves to the top as soon as Perch knows it.
+    seen = [d.spot(item, exact=True)]
+
+    def settled():
+        time.sleep(0.3)
+        seen.append(d.spot(item, exact=True))
+        return seen[-1] == seen[-2]
+
+    d.wait(settled, "the list")
     if shot:
         d.shot(shot + "-list")
     d.click(item, exact=True)

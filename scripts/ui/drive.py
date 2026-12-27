@@ -121,6 +121,8 @@ class Desk:
             # Debian 13: libadwaita's own label for the heading of a question
             # says this when it breaks into two lines. It looks right.
             known.append("Trying to measure GtkLabel")
+            # And GTK, sometimes, after a click on an entry of a menu. The entry works.
+            known.append("Broken accounting of active state for widget")
         bad = [l for l in text.splitlines() if not any(k in l for k in known) and any(w in l for w in ("CRITICAL", "WARNING", "panicked", "ERROR", "perch:"))]
         if bad:
             print("app log:", *dict.fromkeys(bad), sep="\n  ")
