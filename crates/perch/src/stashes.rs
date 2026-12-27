@@ -74,7 +74,7 @@ impl Stashes {
             head.append(w);
         }
         let files = FileList::new("Files in the stash", "");
-        files.root.set_size_request(200, 120);
+        files.root.set_size_request(170, 120);
         let pane = DiffPane::new(Purpose::Read);
         pane.make_slim();
         pane.root.set_size_request(240, 120);

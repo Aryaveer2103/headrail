@@ -3,10 +3,5 @@
   <gresource prefix="/perch/icons">
     <file>scalable/apps/perch.svg</file>
     <file>symbolic/apps/perch-symbolic.svg</file>
-    <file>symbolic/apps/branch-symbolic.svg</file>
-    <file>symbolic/apps/lifebuoy-symbolic.svg</file>
-    <file>symbolic/apps/check-passed-symbolic.svg</file>
-    <file>symbolic/apps/check-failed-symbolic.svg</file>
-    <file>symbolic/apps/check-running-symbolic.svg</file>
   </gresource>
 </gresources>

@@ -11,6 +11,7 @@ mod dialogs;
 mod diff_pane;
 mod diff_view;
 mod file_list;
+mod first_page;
 mod github_view;
 mod glyph;
 mod graph_view;

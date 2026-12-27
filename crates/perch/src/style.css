@@ -226,14 +226,14 @@ spinbutton.tall > button { min-width: 28px; min-height: 0; padding: 0; margin: 0
 .picks { border: 1px solid var(--line); border-radius: 4px; padding: 4px 0; }
 .picks > checkbutton { min-height: 26px; padding: 0 12px; border-spacing: 9px; border-radius: 0; }
 .picks > checkbutton:hover { background: var(--hover); }
-.picks .line { min-height: 26px; padding: 0 12px; border: none; border-radius: 0; font-weight: inherit; }
-.picks > button.line:hover { background: var(--hover); }
+.picks .line, button.line { min-height: 26px; padding: 0 12px; border: none; border-radius: 0; font-weight: inherit; }
+button.line:hover { background: var(--hover); }
 .trouble { padding: 10px 12px; }
 .picks > checkbutton:focus-visible { outline-offset: -1px; }
 
 /* ------------------------------------------------------------- lists to pick from */
 listview.picker > row { min-height: 26px; padding: 0 8px; border-radius: 3px; }
-listview.picker .first-action { min-height: 26px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+listview.picker .first-action { min-height: 26px; border-top: 1px solid var(--line); margin-top: 3px; padding-top: 3px; }
 listview.picker > row:selected { background: var(--sel); }
 
 /* ------------------------------------------------------------- messages */

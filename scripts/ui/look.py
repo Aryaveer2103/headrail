@@ -218,6 +218,37 @@ def stashes(d, root):
     time.sleep(0.8)
 
 
+def first(d, root):
+    """The first page with repos from before, and the page for one that is gone."""
+    import json
+    f = d.dir / "home/.config/perch/settings.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    more = []
+    for n in ("tea-shop", "notes", "website", "dotfiles"):
+        p = d.dir / "home/code" / n
+        p.mkdir(parents=True, exist_ok=True)
+        more.append(str(p))
+    f.write_text(json.dumps({"repos": more}))
+    d.start()
+    d.see("A folder on this computer")
+    time.sleep(0.6)
+
+
+def menus(d, root):
+    """The pickers and small dialogs."""
+    sample.edits(root)
+    begin(d, root, "4 changed files")
+    end = ("-light" if a.light else "") + ("" if a.size == "1440x900" else "-" + a.size)
+    for name, see in [("switch-repo", "Find a repo"), ("switch-branch", "Find a branch"), ("palette", "Branch, repo, file or action"), ("settings", "Name and email"), ("shortcuts", "Commit, while"), ("new-branch", "It starts at"), ("clone-repo", "Paste the address"), ("discard-all", "Your files go back"), ("stash", "Stash changes"), ("saved-states", "Your own checkpoints"), ("about", "Details")]:
+        d.do(name)
+        d.see(see)
+        time.sleep(0.5)
+        d.shot(out / f"menu-{name}{end}.png")
+        d.key("esc")
+        d.key("esc")
+        time.sleep(0.4)
+
+
 def desk(name):
     scheme = "light" if a.light else "dark"
     d = Desk(size=size, scheme=scheme, scale=a.scale)

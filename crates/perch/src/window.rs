@@ -4,6 +4,7 @@ use crate::agents_view::Agents;
 use crate::branches::BranchPicker;
 use crate::changes::{self, Changes};
 use crate::dialogs::{self, Tone, short};
+use crate::first_page::FirstPage;
 use crate::history_view::History;
 use crate::messages::{Messages, Then};
 use crate::picker::{Item, Picker};
@@ -95,6 +96,7 @@ pub struct App {
     pub nav: Nav,
     pub stat: StatusBar,
     repo_picker: Picker,
+    pub first: FirstPage,
     go_to: Picker,
     /// What the rows of "Go to anything" do.
     pub places: RefCell<Vec<crate::app_dialogs::Place>>,
@@ -141,7 +143,7 @@ impl Problem {
 }
 
 /// A narrow column near the top, for the pages without a repo.
-fn page(child: &impl IsA<gtk::Widget>) -> gtk::Box {
+pub fn page(child: &impl IsA<gtk::Widget>) -> gtk::Box {
     let clamp = adw::Clamp::builder().maximum_size(520).child(child).build();
     clamp.set_margin_top(56);
     clamp.set_margin_bottom(24);
@@ -343,7 +345,8 @@ impl App {
 
         let problem = Problem::new();
         let pages = gtk::Stack::builder().vhomogeneous(false).vexpand(true).build();
-        pages.add_named(&welcome(), Some("welcome"));
+        let first = FirstPage::new();
+        pages.add_named(&first.root, Some("welcome"));
         pages.add_named(&problem.root, Some("problem"));
         pages.add_named(&repo, Some("repo"));
         pages.add_named(&gtk::Box::new(gtk::Orientation::Vertical, 0), Some("opening"));
@@ -365,6 +368,7 @@ impl App {
             messages,
             repo_messages,
             pages,
+            first,
             problem,
             bar,
             nav,
@@ -453,7 +457,10 @@ impl App {
     }
 
     /// Keys go nowhere while the focus is on a page that does not show.
-    fn show_page(&self, name: &str) {
+    fn show_page(self: &Rc<Self>, name: &str) {
+        if name == "welcome" {
+            self.fill_first_page();
+        }
         self.pages.set_visible_child_name(name);
         let focus = gtk::prelude::RootExt::focus(&self.window);
         if name == "repo" {
@@ -1488,20 +1495,4 @@ impl App {
             }
         ));
     }
-}
-
-/// Before a repo is open.
-fn welcome() -> gtk::Box {
-    let list = ui::column(0);
-    for (title, text, action) in [
-        ("Open\u{2026}", "A folder on this computer", "win.add-repo"),
-        ("Clone\u{2026}", "A link from GitHub or another server", "win.clone-repo"),
-        ("Create\u{2026}", "A new repo", "win.new-repo"),
-    ] {
-        let line = ui::row(10);
-        line.append(&ui::label(title, &[]));
-        line.append(&ui::label(text, &["faint"]));
-        list.append(&gtk::Button::builder().child(&line).action_name(action).css_classes(["txt"]).build());
-    }
-    page(&list)
 }

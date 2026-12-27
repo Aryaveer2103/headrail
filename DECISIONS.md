@@ -108,3 +108,4 @@ Newest last. Each entry: what, and why.
 - Pull requests: Perch asks GitHub when the screen is opened, at most once a minute, and when "Refresh" is pressed. Saving a file never asks. The files of a pull request are read when it is chosen.
 - Pull requests: the state of the checks is a word. Only a failed one has a colour, amber, because green and red are for code.
 - Stashes: "Apply" keeps the stash and "Pop" removes it, as in git. Both have Undo, Delete too.
+- The icon is a line with a commit on it, which is also the letter P. Two shapes, so it stays readable at 16 px.
