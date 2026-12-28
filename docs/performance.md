@@ -17,26 +17,26 @@ These numbers come from `scripts/bench.py`, which runs the release build on a pr
 
 ## On a real screen
 
-Measured by hand on 2026-12-23 with the same computer, scrolling and memory again with the last build, on Hyprland (Wayland) with its own 1920x1080 screen at 144 Hz, scaled to 150%, drawn by the graphics chip in the processor.
+Measured on 2026-12-28 with the same computer, on Hyprland (Wayland) with its own 1920x1080 screen at 144 Hz, scaled to 150%, the window filling the screen, drawn by the graphics chip in the processor.
 
 | What | Result |
 |---|---|
-| repo open with its changes listed, warm start, 7 runs | 354 to 406 ms, middle 375 ms |
-| the same with the big repo, 3 runs | 447 to 576 ms |
-| memory with a small repo (PSS) | 70 MB |
-| memory with the big repo, after scrolling diff, history and graph (PSS) | 91 MB |
-| refresh in the app, 10,000 files | 28 to 37 ms |
+| repo open with its changes listed, warm start, 7 runs | 310 to 357 ms, middle 315 ms |
+| the same with the big repo, 4 runs | 440 to 483 ms, middle 464 ms |
+| memory with a small repo (PSS) | 69 MB |
+| memory with the big repo, after scrolling diff, history and graph (PSS) | 97 MB |
+| refresh in the app, 10,000 files | 28 to 39 ms, the first two 174 and 71 ms |
 | processor time when idle | 0.0 % |
-| 10,000-line diff, scrolling without a pause | 148 fps, 95% of frames within 3.1 ms |
-| the same side by side | 143 fps, 95% within 3.8 ms (was 69 fps) |
-| history of 50,000, scrolling without a pause | 146 fps, 95% within 3.6 ms, slowest 11 ms (was 76 fps) |
-| graph of 50,000 commits with 4,166 merges, the same way | 134 fps, 95% within 5.5 ms, slowest 8.3 ms |
+| 10,000-line diff, scrolling without a pause | 148 fps, 95% of frames within 2.7 ms, slowest 3.1 ms |
+| the same as a split diff | 145 fps, 95% within 3.6 ms, slowest 5.0 ms |
+| history of 50,000, scrolling without a pause | 143 fps, 95% within 5.2 ms, slowest 11 ms |
+| graph of 50,000 commits with 4,166 merges, the same way | 142 fps, 95% within 4.8 ms, slowest 11 ms |
 
-So the lists keep up with a 144 Hz screen, and the graph nearly does. Side by side and the history did not at first. GTK worked out the style of every `box` in every recycled row again, because the theme has rules that depend on the neighbours of a `box`. The boxes in our rows now have another name, so the rows share one style.
+So the lists keep up with a 144 Hz screen.
 
-## The one target that is missed
+## What got slower
 
-On the virtual display the big repo needs 162 MB after scrolling, and the target is 150. That display has no graphics card, so all drawing happens in Perch's own memory. On the real screen the same steps need 91 MB. The other number to know: while the 10,000-line diff opens on the virtual display, one frame took 307 ms. On the real screen the slowest frame was 4 ms while scrolling.
+Opening the big repo inside a running Perch takes about 0.33 s. With the interface before this one it took 0.19 s. The data is there after 0.12 s in both. The rest is GTK making the first 200 rows of the 10,000-line diff, which is now open at once and was not before. While that diff opens on the virtual display, one frame takes about 0.2 s.
 
 ## How it stays small
 
@@ -47,7 +47,7 @@ On the virtual display the big repo needs 162 MB after scrolling, and the target
 - Caches have a size limit.
 
 ## Checkpoints when an agent starts
-`perch checkpoint` as the agent sees it, 15 times each, on 2026-12-23. The target is 300 ms on a normal repo.
+`perch-git checkpoint` as the agent sees it, 15 times each, on 2026-12-23. The target is 300 ms on a normal repo.
 
 | Repo | Something changed | Nothing changed |
 |---|---|---|
@@ -60,36 +60,36 @@ All windows live in one process, so they share almost everything. Measured on 20
 Closing a window frees everything that Perch made for it; a test checks that. About 0.4 MB per window stays with GTK, seen by opening and closing one 32 times. Someone who opens 50 windows a day would keep about 20 MB until Perch is closed.
 
 <!-- numbers -->
-Measured on 2026-12-23 with 12th Gen Intel(R) Core(TM) i5-12450H, Linux 7.3.6-17-omarchy, git version 2.56.1, drawing with `gl` on a virtual display.
+Measured on 2026-12-28 with 12th Gen Intel(R) Core(TM) i5-12450H, Linux 7.3.6-17-omarchy, git version 2.56.1, drawing with `gl` on a virtual display.
 
 | What | Result | Target | Met |
 |---|---|---|---|
-| window on the screen, warm start | 308 ms | 500 ms | yes |
-| repo open with its changes listed, warm start | 380 ms | 500 ms | yes |
-| memory with a normal repo (PSS) | 130 MB | 150 MB | yes |
-| memory after 500 switches and refreshes | 130 MB | 150 MB | yes |
-| growth between switch 100 and 500 | 1.0 MB | 5 MB | yes |
-| processor time when idle | 0.0 % | 1 % | yes |
-| open the repo with 10,000 files and 50,000 commits | 186 ms |  |  |
-| refresh in the app, 10,000 files | 128 ms | 200 ms | yes |
-| 10,000-line diff: frames per second while scrolling | 49 fps |  |  |
-| 10,000-line diff: time per frame, 95% of frames | 6.0 ms | 16 ms | yes |
-| 10,000-line diff: slowest frame | 307 ms |  |  |
-| history of 50,000: frames per second while scrolling | 53 fps |  |  |
+| window on the screen, warm start | 329 ms | 500 ms | yes |
+| repo open with its changes listed, warm start | 374 ms | 500 ms | yes |
+| memory with a normal repo (PSS) | 125 MB | 150 MB | yes |
+| memory after 500 switches and refreshes | 122 MB | 150 MB | yes |
+| growth between switch 100 and 500 | 1.8 MB | 5 MB | yes |
+| processor time when idle | 0.1 % | 1 % | yes |
+| open the repo with 10,000 files and 50,000 commits | 339 ms |  |  |
+| refresh in the app, 10,000 files | 137 ms | 200 ms | yes |
+| 10,000-line diff: frames per second while scrolling | 51 fps |  |  |
+| 10,000-line diff: time per frame, 95% of frames | 5.2 ms | 16 ms | yes |
+| 10,000-line diff: slowest frame | 198 ms |  |  |
+| history of 50,000: frames per second while scrolling | 52 fps |  |  |
 | history of 50,000: time per frame, 95% of frames | 5.4 ms | 16 ms | yes |
-| history of 50,000: slowest frame | 46 ms |  |  |
+| history of 50,000: slowest frame | 6.2 ms |  |  |
 | graph of 50,000: frames per second while scrolling | 52 fps |  |  |
-| graph of 50,000: time per frame, 95% of frames | 8.1 ms | 16 ms | yes |
-| graph of 50,000: slowest frame | 16 ms |  |  |
-| memory with the big repo, after scrolling (PSS) | 162 MB | 150 MB | NO |
-| engine: status | 75 ms | 200 ms | yes |
+| graph of 50,000: time per frame, 95% of frames | 5.3 ms | 16 ms | yes |
+| graph of 50,000: slowest frame | 7.6 ms |  |  |
+| memory with the big repo, after scrolling (PSS) | 141 MB | 150 MB | yes |
+| engine: status | 79 ms | 200 ms | yes |
 | engine: history: first page of 300 | 7.7 ms |  |  |
-| engine: history: page at commit 40000 | 30 ms |  |  |
-| engine: history: search everything | 450 ms |  |  |
-| engine: graph: all branches and tags | 5.4 ms |  |  |
-| engine: graph: first page of 300 | 4.7 ms |  |  |
-| engine: graph: page at commit 40000 | 26 ms |  |  |
-| engine: diff of 10000 lines | 9.9 ms |  |  |
-| engine: checkpoint, first one | 130 ms |  |  |
-| engine: checkpoint, later ones | 105 ms |  |  |
-| engine: what changed since a checkpoint | 68 ms |  |  |
+| engine: history: page at commit 40000 | 27 ms |  |  |
+| engine: history: search everything | 381 ms |  |  |
+| engine: graph: all branches and tags | 4.8 ms |  |  |
+| engine: graph: first page of 300 | 4.6 ms |  |  |
+| engine: graph: page at commit 40000 | 31 ms |  |  |
+| engine: diff of 10000 lines | 11 ms |  |  |
+| engine: checkpoint, first one | 131 ms |  |  |
+| engine: checkpoint, later ones | 102 ms |  |  |
+| engine: what changed since a checkpoint | 62 ms |  |  |

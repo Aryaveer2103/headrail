@@ -1,22 +1,16 @@
 # Changelog
 
-## 0.1.0-alpha
+## 0.1.0-alpha (2026-12-28)
 
 First public test version.
 
-- Open, clone and create repos. Drop a folder on the window to open it.
-- See what changed with syntax colours, in one column or side by side. Pictures too.
-- Commit all files, some files, blocks or single lines. Amend, undo the last commit, discard with a way back.
+- **Changes:** see what changed with syntax colours, unified or split, pictures too. Commit files, hunks or single lines. Amend, undo the last commit, discard with a way back. Settle conflicts for each hunk.
+- **Review:** checkpoints, live changes, reviewed marks, warnings, restore. A checkpoint can be saved by itself whenever Claude Code or Codex starts, with `perch-git checkpoint --agent NAME` for others.
+- **Agents:** two to four copies of one repo with an agent in each, on one screen. Compare the same file side by side and keep the better result, with undo.
+- **History:** a table with a graph of one or all branches, search by message, author, hash or file. Revert, cherry-pick, tags. Reorder, squash, reword and split commits that are not pushed, with undo.
+- **Recover:** thirteen kinds of mistakes, what fits the repo first. Shows now, after and the git commands. With undo.
+- **Pull requests** through GitHub's `gh` tool, with their checks.
+- **Stashes** with a name, of only some files, hunks or lines. Look inside, apply or pop them on any branch.
 - Fetch, pull, push and publish, with progress, cancel, and errors in plain words.
-- Create, rename, delete, merge and switch branches. Bring your changes along or leave them behind.
-- Review mode: checkpoints, live changes, reviewed marks, warnings, restore.
-- History with search, revert, cherry-pick and tags.
-- Clean up commits that are not on a server yet: drag to reorder, drop one onto another to combine, change a message, split one into two. With undo.
-- Try it in parallel: two to four workspaces of one repo, an agent in each, all on one screen. Compare them file by file and keep the better one.
-- Commit graph: "All branches" in History shows how all branches came together, with branch and tag names.
-- "Oh no": a button for when something went wrong. It looks at the repo, explains the fix, and can undo it.
-- Settle merge conflicts.
-- Put chosen files, blocks or lines aside with a name, look inside, and bring them back on any branch.
-- Save a checkpoint by itself whenever Claude Code or Codex starts, with `perch checkpoint --agent NAME` for others.
-- Several repos at once, each in its own window.
-- Pull requests through GitHub's `gh` tool.
+- Create, rename, delete, merge and switch branches. Bring your changes along or stash them.
+- Open, clone and create repos. Several repos at once, each in its own window. `Ctrl+K` finds everything.

@@ -1,159 +1,29 @@
 #!/usr/bin/python3
-"""Makes the pictures and the demo video in docs/launch.  Usage: launch.py [pictures] [video]
+"""Makes the pictures and films in docs/launch.  Usage: launch.py [pictures] [films] [name...]
 
-Everything runs on a private virtual display with a made-up repo. The "agent" is
-demo.agent_steps, a script that edits four files, so the video is the same each time."""
+Everything runs on a private virtual display with a made-up shop. The agents are
+scripts, so a film is the same each time, and the films say so."""
 
-import concurrent.futures, math, pathlib, re, shutil, signal, subprocess, sys, time
+import concurrent.futures, math, pathlib, shutil, signal, subprocess, sys, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import cases, demo
+import sample
 from drive import ROOT, Desk
+from sample import begin
 
 OUT = ROOT / "docs/launch"
-FONT = "Adwaita Sans"
+WORK = ROOT / ".scratch/launch"
+PICTURES = {"changes": [], "changes-light": ["--light"], "review": [], "agents": [], "history": [], "recover": []}
 
-
-def save(d, name):
-    raw = d.shot(str(ROOT / f".scratch/launch/{name}.png"))
-    subprocess.run(["magick", str(raw), "-shave", "10x10", "-strip", "-colors", "255", "-define", "png:compression-level=9", str(OUT / f"{name}.png")], check=True)
-
-
-def away(d):
-    """Takes the pointer off everything, so that no hint covers the picture."""
-    d.x.move(d.size[0] - 4, d.size[1] - 4)
-    time.sleep(0.6)
-
-
-def review(name="review", scheme="light"):
-    with Desk(size=(2400, 1500), scale=2, scheme=scheme) as d:
-        r = demo.shop(d)
-        d.start(r, wait="Everything is committed")
-        d.do("checkpoint")
-        d.do("show-review")
-        demo.agent(r)
-        d.see("0 of 4 reviewed")
-        d.click("package.json")
-        d.do("mark-reviewed")
-        d.see("1 of 4 reviewed")
-        d.click("cart.test.ts")
-        d.see("1 test was removed")
-        time.sleep(4)
-        away(d)
-        save(d, name)
-
-
-def changes():
-    with Desk(size=(2400, 1500), scale=2) as d:
-        r = demo.shop(d)
-        demo.edit(r)
-        d.start(r, wait="cart.ts")
-        d.click("cart.ts")
-        d.see("Removes everything")
-        cases.tick(d, "coupon.ts")
-        d.see("Commit 2 files to main")
-        # The first block and one changed line stay out of this commit.
-        d.click("Lines 5", dx=-20)
-        for line in ("let sum = Money.zero(this.currency);", 'let sum = Money.zero("EUR");'):
-            d.click(line, "Row", dx=8)
-        d.do("commit-message")
-        d.type("Empty the cart after an order")
-        away(d)
-        save(d, "changes")
-
-
-def busy_shop(d):
-    """The shop with three more branches, two of them merged."""
-    r = demo.shop(d)
-    work = {
-        "gift-wrap": ("main~2", ["Wrap a gift", "Choose the paper"]),
-        "search": ("main~1", ["Search by name", "Search by price"]),
-        "faster-start": ("main", ["Load pictures later"]),
-    }
-    for n, (start, subjects) in work.items():
-        d.git("switch", "-qc", n, start, cwd=r)
-        for i, subject in enumerate(subjects):
-            demo.write(r, f"src/{n}-{i}.ts", f"export const {n.replace('-', '_')}{i} = true;\n")
-            d.git("add", "-A", cwd=r)
-            d.git("commit", "-qm", subject, cwd=r)
-    d.git("switch", "-q", "main", cwd=r)
-    for n in ("gift-wrap", "search"):
-        d.git("merge", "-q", "--no-ff", "-m", f"Merge {n}", n, cwd=r)
-    return r
-
-
-def graph():
-    with Desk(size=(2400, 1500), scale=2, scheme="dark") as d:
-        r = busy_shop(d)
-        d.start(r, wait="Everything is committed")
-        d.do("show-history")
-        d.see("All branches")
-        d.do("all-branches")
-        d.click("Merge gift-wrap", exact=True)
-        d.see("joins two branches")
-        away(d)
-        save(d, "graph-dark")
-
-
-def two_commits(d, r):
-    """On main, where they do not belong."""
-    demo.write(r, "src/gift.ts", "export const giftCard = { value: 2500 };\n")
-    d.git("add", "-A", cwd=r)
-    d.git("commit", "-qm", "Add gift cards", cwd=r)
-    demo.write(r, "src/gift.test.ts", 'test("a gift card has a value", () => {});\n')
-    d.git("add", "-A", cwd=r)
-    d.git("commit", "-qm", "Test gift cards", cwd=r)
-
-
-def oh_no():
-    with Desk(size=(2400, 1500), scale=2) as d:
-        r = demo.shop(d)
-        two_commits(d, r)
-        d.start(r, wait="Everything is committed")
-        d.do("oh-no")
-        d.click("I committed to the wrong branch")
-        d.see("What Perch will do")
-        time.sleep(0.6)
-        d.type("gift-vouchers")
-        away(d)
-        save(d, "oh-no")
-
-
-CLAUDE = """sleep 1.2
-printf '\\nexport function empty(cart) {\\n  cart.lines = [];\\n}\\n' >>src/cart.ts
-sleep 1.4; printf 'test("an empty cart costs nothing", () => {});\\n' >>tests/cart.test.ts
-sleep 1.2; printf '\\nThe cart is empty after an order.\\n' >>README.md
-sleep 600"""
-CODEX = """sleep 1.8
-printf '\\nexport const empty = () => new Cart();\\n' >>src/cart.ts
-sleep 1.6; printf 'export const API_KEY = "sk-KEY";\\n' >src/checkout.ts
-sleep 600""".replace("KEY", "live4f9a2c7be81d4e60" * 2)
-
-
-def parallel():
-    with Desk(size=(2100, 1240), scale=2) as d:
-        cases.fake_agents(d, claude=CLAUDE, codex=CODEX)
-        r = demo.shop(d)
-        d.start(r, wait="Everything is committed")
-        d.do("parallel")
-        d.see("New workspaces")
-        time.sleep(0.6)
-        d.press("Make them", exact=True)
-        d.see("3 files changed")
-        d.see("1 warning")
-        away(d)
-        save(d, "parallel")
-        d.press("Compare\u2026", exact=True)
-        d.see("Both changed this file")
-        away(d)
-        save(d, "compare")
-
-
-def dark():
-    review("review-dark", "dark")
-
-
+# The app gets 1280 x 648, and one line of text goes below it.
 W, H, BAR = 2560, 1296, 144
+FONT, BACK = "Adwaita Sans", "0x0b0c0e"
+
+
+def picture(name):
+    scene = name.removesuffix("-light")
+    subprocess.run([sys.executable, str(ROOT / "scripts/ui/look.py"), str(WORK), scene, *PICTURES[name]], check=True)
+    subprocess.run(["magick", str(WORK / f"{name}.png"), "-strip", "-colors", "255", "-define", "png:compression-level=9", str(OUT / f"{name}.png")], check=True)
 
 
 class Film:
@@ -161,18 +31,16 @@ class Film:
 
     def __init__(self, d, name, repo):
         self.d, self.name, self.repo, self.says = d, name, repo, []
-        self.at = [W * 0.62, H * 0.8]
-        # Draws the way a normal desktop does. The simple renderer leaves specks behind.
-        d.env |= {"XCURSOR_THEME": "Adwaita", "XCURSOR_SIZE": "32", "GSK_RENDERER": "gl"}
+        self.at = [W * 0.62, H * 0.86]
 
     def __enter__(self):
         d = self.d
         d.x.arrow(64)
         d.x.move(*map(int, self.at))
         time.sleep(0.5)
-        work = ROOT / ".scratch/launch" / self.name
-        work.mkdir(parents=True, exist_ok=True)
-        self.work, self.raw = work, work / "raw.mkv"
+        self.work = WORK / self.name
+        self.work.mkdir(parents=True, exist_ok=True)
+        self.raw = self.work / "raw.mkv"
         self.raw.unlink(missing_ok=True)
         self.ff = subprocess.Popen(
             ["ffmpeg", "-y", "-loglevel", "error", "-use_wallclock_as_timestamps", "1", "-f", "x11grab", "-framerate", "30", "-video_size", f"{W}x{H}", "-i", d.display]
@@ -189,7 +57,7 @@ class Film:
         self.ff.send_signal(signal.SIGINT)
         self.ff.wait()
         if not kind:
-            finish(self.work, self.raw, self.says, self.start, end, self.name)
+            finish(self, end)
 
     def glide(self, x, y, seconds=0.45):
         steps = int(seconds * 60)
@@ -201,256 +69,322 @@ class Film:
             time.sleep(max(0, begin + seconds * i / steps - time.time()))
         self.at[:] = x, y
 
-    def to(self, text, kind=None, dy=0.5, seconds=0.45, **k):
+    def tap(self):
+        time.sleep(0.12)
+        self.d.x.click(int(self.at[0]), int(self.at[1]))
+
+    def to(self, text, kind=None, dx=None, seconds=0.45, **k):
         x, y, w, h = self.d.spot(text, kind, **k)
-        self.glide((x + w // 2) * 2, (y + h * dy) * 2, seconds)
+        self.glide((x + (w // 2 if dx is None else dx)) * 2, (y + h // 2) * 2, seconds)
 
     def click(self, text, kind=None, **k):
         self.to(text, kind, **k)
-        time.sleep(0.15)
-        self.d.x.click(int(self.at[0]), int(self.at[1]))
+        self.tap()
 
-    def press(self, name):
-        """A button without a text of its own."""
-        n = self.d.wait(lambda: self.d.find(name, role="button"), name)
-        e = n.get_extents(self.d.Atspi.CoordType.WINDOW)
-        self.glide((e.x + e.width / 2) * 2, (e.y + e.height / 2) * 2)
-        time.sleep(0.15)
-        self.d.x.click(int(self.at[0]), int(self.at[1]))
+    def button(self, name, last=False):
+        """The button with this text, not a label that says the same."""
 
-    def type(self, text):
+        def look():
+            v = self.d.places()
+            boxes = [b[1:5] for b in v if b[0] == "GtkButton" and b[5]]
+            inside = lambda p: any(x <= p[1] and y <= p[2] and p[1] + p[3] <= x + w and p[2] + p[4] <= y + h for x, y, w, h in boxes)
+            return [p for p in v if p[6] == name and p[3] > 0 and inside(p)]
+
+        p = self.d.wait(look, name)[-1 if last else 0]
+        self.glide((p[1] + p[3] / 2) * 2, (p[2] + p[4] / 2) * 2)
+        self.tap()
+
+    def type(self, text, pause=0.022):
         for c in text:
             self.d.x.char(c)
-            time.sleep(0.05)
+            time.sleep(pause)
+        time.sleep(0.15)
 
     def say(self, text):
         self.says.append((time.time() - self.start, text))
 
-    def rest(self):
-        self.glide(W * 0.6, H * 0.93)
-
-
-def wrong_branch(f, slow=True):
-    d = f.d
-    f.say("Oh no: two commits on main. They belong on a branch")
-    if slow:
-        f.to("Send 2 commits (push)")
-    time.sleep(1.0 if slow else 0.3)
-    f.click_help()
-    d.see("This fits what Perch sees here")
-    f.say("Perch looks at the repo and puts what fits at the top")
-    time.sleep(1.3)
-    f.click("I committed to the wrong branch")
-    d.see("What Perch will do")
-    f.say("It says what it will do, and what it leaves alone")
-    time.sleep(0.8)
-    f.type("gift-vouchers")
-    time.sleep(0.5)
-    f.click("Move the commits", exact=True)
-    d.gone("What Perch will do")
-    d.wait(lambda: d.git("branch", "--show-current", cwd=f.repo).strip() == "gift-vouchers", "the new branch")
-    f.say("Done. Main is clean, and there is an Undo")
-    if slow:
-        f.rest()
-    time.sleep(1.6)
-
-
-def help_button(self):
-    x, y, w, h = next(p[1:5] for p in self.d.places() if p[0] == "Button" and "lifebuoy" in p[6].lower() or p[6].startswith("Oh no! Something"))
-    self.glide((x + w / 2) * 2, (y + h / 2) * 2)
-    time.sleep(0.15)
-    self.d.x.click(int(self.at[0]), int(self.at[1]))
-
-
-Film.click_help = help_button
-
-
-def two_agents(f, compare=True):
-    d = f.d
-    d.do("parallel", pause=0)
-    f.say("Give two agents the same task, each in a copy of the repo")
-    d.see("New workspaces")
-    time.sleep(0.9)
-    f.click("Make them", exact=True)
-    d.see("Claude Code is running")
-    f.say("One screen shows what each of them does")
-    d.see("3 files changed")
-    d.see("1 warning")
-    time.sleep(1.0)
-    if compare:
-        f.click("Compare\u2026", exact=True)
-        d.see("Both changed this file")
-        f.say("Compare them file by file")
-        time.sleep(1.8)
-        d.key("esc")
+    def drag(self, text, onto, at):
+        x, y, w, h = self.d.spot(onto, exact=True)
+        self.to(text, exact=True, dx=60)
+        time.sleep(0.25)
+        self.d.x.hold(True)
+        self.glide((x + 60) * 2, (y + h * at) * 2, 0.9)
         time.sleep(0.5)
-    f.say("Keep the better one")
-    # The first card is the first agent.
-    f.click("Keep this one", exact=True)
-    d.see("Keep it already?")
-    time.sleep(0.4)
-    f.click("Keep it", exact=True, last=True)
-    d.see("Nothing is committed yet")
-    f.say("Its work is in your folder now, as changes to read. Nothing is committed")
-    f.rest()
-    time.sleep(1.8 if compare else 1.0)
+        self.d.x.hold(False)
 
 
-def film_oh_no():
-    with Desk(size=(W, H), scale=2) as d:
-        r = demo.shop(d)
-        two_commits(d, r)
-        f = Film(d, "oh-no", r)
-        d.start(r, wait="Everything is committed")
-        with f:
-            wrong_branch(f)
+def desk(**k):
+    d = Desk(size=(W, H), scale=2, scheme="dark")
+    # Draws the way a normal desktop does. The simple renderer leaves specks behind.
+    d.env |= {"XCURSOR_THEME": "Adwaita", "XCURSOR_SIZE": "32", "GSK_RENDERER": "gl"}
+    return d, sample.shop(d, **k)
+
+
+def off_main(f, branch="gift-cards"):
+    """Recover moves what is on main by mistake to a branch."""
+    d = f.d
+    f.click("Recover", exact=True)
+    x, y, w, h = d.spot("New branch", exact=True)
+    f.glide((x + 60) * 2, (y + h + 20) * 2)
+    f.tap()
+    f.type(branch)
+
+
+def moved(f, branch="gift-cards"):
+    d = f.d
+    d.wait(lambda: d.git("branch", "--show-current", cwd=f.repo).strip() == branch, "the new branch")
+
+
+def two(f, task="Add gift cards to the checkout"):
+    """Two agents get the same task. They stop when a file says so."""
+    d = f.d
+    f.type(task)
+    f.button("Add")
+    d.see("No changes yet")
+    top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
+    d.wait(lambda: (top / "codex/src").exists() and (top / "claude/src").exists(), "the copies")
+    f.say("Each works in its own copy. You see both, live")
+    sample.codex(top / "codex")
+    time.sleep(0.7)
+    sample.claude(top / "claude")
+    d.see("3 of 4 files differ")
+    return top
+
+
+WAIT = 'while [ -e "$HOME" ] && [ ! -e "$HOME/enough" ]; do sleep 0.1; done'
+
+
+def demo():
+    """The main one: two agents, one deleted a test, keep the other, and off main again."""
+    d, r = desk(gifts=False)
+    with d:
+        sample.fake_agents(d, claude=WAIT, codex=WAIT)
+        begin(d, r, "No changes")
+        d.do("add-agent")
+        d.see("Each agent gets its own copy")
+        with Film(d, "demo", r) as f:
+            f.say("Give two coding agents the same task")
+            two(f)
+            time.sleep(1.0)
+            f.say("One of them deleted a test")
+            (d.dir / "home/enough").touch()
+            f.click("tests/cart.test.ts")
+            time.sleep(1.9)
+            d.see("not running")
+            f.say("Keep the other one")
+            f.button("Keep")
+            d.see("4 changed files")
+            f.say("Its work is in your folder now. You read it, you commit it")
+            time.sleep(0.6)
+            f.click("Summary")
+            f.type("Add gift cards")
+            f.button("Commit 4 to main")
+            d.see("Everything is committed.")
+            f.say("Wrong branch? Recover shows now, after, and the git commands")
+            off_main(f)
+            time.sleep(0.9)
+            f.button("Move 1 commit")
+            moved(f)
+            d.see("1 commit moved")
+            f.say("Fixed. And there is an Undo")
+            f.glide(W * 0.5, H * 0.9)
+            time.sleep(1.0)
+
+
+def film_changes():
+    d, r = desk()
+    with d:
+        sample.edits(r)
+        begin(d, r, "4 changed files")
+        with Film(d, "film-changes", r) as f:
+            f.say("Everything you changed. The ticks are what goes into the commit")
+            time.sleep(1.2)
+            f.click("src/coupon.ts", dx=-14)
+            time.sleep(0.4)
+            f.click("src/cart.ts")
+            d.see("@@ -5,6 +5,8 @@")
+            time.sleep(0.6)
+            f.say("Leave out a hunk, or single lines")
+            f.click("@@ -5,6 +5,8 @@", dx=-14)
+            time.sleep(0.6)
+            for line in ('    let sum = Money.zero("EUR");', "    let sum = Money.zero(this.currency);"):
+                row = [p for p in d.places() if p[0] == "PerchDiffRow" and p[6] == line][-1]
+                f.glide((row[1] + 90) * 2, (row[2] + row[4] // 2) * 2, 0.35)
+                f.tap()
+            time.sleep(0.6)
+            f.click("Summary")
+            f.type("Empty the cart after an order")
+            f.say("Commit. The rest stays in your files, untouched")
+            d.key("ctrl+enter")
+            d.see("Committed", exact=True)
+            f.glide(W * 0.5, H * 0.9)
+            time.sleep(2)
+
+
+def film_review():
+    d, r = desk()
+    with d:
+        begin(d, r, "No changes")
+        d.do("show-review")
+        time.sleep(0.5)
+        with Film(d, "film-review", r) as f:
+            f.say("Save a checkpoint before an agent starts")
+            d.do("checkpoint")
+            d.see("Nothing has changed since the checkpoint")
+            time.sleep(1.4)
+            f.say("Then see what it changed, while it works")
+            sample.agent(r)
+            d.see("0 of 4 reviewed")
+            time.sleep(1.6)
+            f.click("tests/cart.test.ts")
+            d.see("is gone. A missing test")
+            f.say("Simple rules point at what is easy to miss: a deleted test")
+            time.sleep(2.2)
+            f.click("Restore file")
+            d.see("Restored 1 file")
+            f.say("Put one file back, or everything")
+            time.sleep(1.3)
+            f.click("src/discount.ts")
+            f.say("Or a key in the code")
+            f.glide(W * 0.6, H * 0.9)
+            time.sleep(2)
 
 
 def film_agents():
-    with Desk(size=(W, H), scale=2) as d:
-        cases.fake_agents(d, claude=CLAUDE, codex=CODEX)
-        r = demo.shop(d)
-        f = Film(d, "two-agents", r)
-        d.start(r, wait="Everything is committed")
-        with f:
-            two_agents(f)
+    d, r = desk(gifts=False)
+    with d:
+        sample.fake_agents(d, claude=WAIT, codex=WAIT)
+        begin(d, r, "No changes")
+        d.do("add-agent")
+        d.see("Each agent gets its own copy")
+        with Film(d, "film-agents", r) as f:
+            f.say("Two agents, the same task, each in a copy of the repo")
+            two(f)
+            time.sleep(1.0)
+            f.say("The same file, side by side")
+            time.sleep(1.8)
+            f.click("src/gift.ts")
+            time.sleep(1.0)
+            f.click("tests/cart.test.ts")
+            f.say("One of them deleted a test")
+            time.sleep(2.0)
+            (d.dir / "home/enough").touch()
+            d.see("not running")
+            f.button("Keep")
+            d.see("4 changed files")
+            f.say("Keep the better one. It arrives as changes, nothing is committed")
+            f.glide(W * 0.6, H * 0.9)
+            time.sleep(2.2)
 
 
-def three_commits(d):
-    r = demo.shop(d)
-    for n, subject in (("wrap", "Add gift wrap"), ("cards", "Add gift cards"), ("typo", "Fix a typo in gift wrap")):
-        demo.write(r, f"src/{n}.ts", f"export const {n} = true;\n")
-        d.git("add", "-A", cwd=r)
-        d.git("commit", "-qm", subject, cwd=r)
-    return r
-
-
-def clean_up():
-    with Desk(size=(2400, 1500), scale=2) as d:
-        r = three_commits(d)
-        d.start(r, wait="Everything is committed")
+def film_history():
+    d, r = desk(gifts=False)
+    with d:
+        for n, subject in (("wrap", "Add gift bags"), ("cards", "Add gift cards"), ("typo", "Fix a typo in gift bags")):
+            sample.write(r, f"src/{n}-new.ts", f"export const {n} = true;\n")
+            d.git("add", "-A", cwd=r)
+            d.git("commit", "-qm", subject, cwd=r)
+        begin(d, r, "No changes")
         d.do("show-history")
-        d.see("Fix a typo in gift wrap")
-        d.drag("Fix a typo in gift wrap", "Add gift wrap", at=0.5)
-        d.see("Make one commit of two")
-        away(d)
-        save(d, "clean-up")
-
-
-def film_clean_up():
-    with Desk(size=(W, H), scale=2) as d:
-        r = three_commits(d)
-        f = Film(d, "clean-up", r)
-        d.start(r, wait="Everything is committed")
-        d.do("show-history")
-        d.see("Fix a typo in gift wrap")
-        with f:
-
-            def drag(text, onto, dy):
-                x, y, w, h = d.spot(onto, exact=True)
-                f.to(text, exact=True)
-                time.sleep(0.3)
-                d.x.hold(True)
-                f.glide((x + 40) * 2, (y + h * dy) * 2, 0.9)
-                time.sleep(0.5)
-                d.x.hold(False)
-
-            f.say("Three commits that nobody has seen yet")
+        d.see("Fix a typo in gift bags")
+        with Film(d, "film-history", r) as f:
+            f.say("Three commits that are not pushed yet")
             time.sleep(1.3)
             f.say("Drag one to move it")
-            drag("Add gift cards", "Fix a typo in gift wrap", 0.15)
-            d.see("Your files are the same")
+            f.drag("Add gift cards", "Fix a typo in gift bags", 0.05)
+            d.see("Commit moved. Your files are the same.")
             time.sleep(1.2)
-            f.say("Drop one onto another to combine them")
-            drag("Fix a typo in gift wrap", "Add gift wrap", 0.9)
-            d.see("Make one commit of two")
-            time.sleep(1.2)
-            f.click("Combine", exact=True)
+            f.say("Drop one onto another to squash them")
+            f.drag("Fix a typo in gift bags", "Add gift bags", 0.5)
+            d.see("Squash two commits")
+            time.sleep(1.4)
+            f.button("Squash", last=True)
             d.wait(lambda: d.git("rev-list", "--count", "origin/main..", cwd=r).strip() == "2", "two commits")
             f.say("Two clean commits. The files are the same, and there is an Undo")
-            f.rest()
-            time.sleep(1.8)
+            f.glide(W * 0.5, H * 0.9)
+            time.sleep(2)
 
 
-def video():
-    """The long one: the button for trouble first, then the two agents."""
-    with Desk(size=(W, H), scale=2) as d:
-        # Twice as fast as in the clip of their own.
-        quick = lambda script: re.sub(r"sleep (\d\.\d)", lambda m: f"sleep {float(m[1]) / 2}", script)
-        cases.fake_agents(d, claude=quick(CLAUDE), codex=quick(CODEX))
-        r = demo.shop(d)
-        two_commits(d, r)
-        f = Film(d, "demo", r)
-        d.start(r, wait="Everything is committed")
-        with f:
-            wrong_branch(f, slow=False)
-            two_agents(f, compare=False)
+def film_recover():
+    d, r = desk()
+    with d:
+        begin(d, r, "No changes")
+        with Film(d, "film-recover", r) as f:
+            f.say("Two commits on main. They belong on a branch")
+            time.sleep(1.4)
+            f.say("Recover looks at the repo and lists what fits")
+            off_main(f)
+            f.say("Now, after, what stays the same, and the git commands")
+            time.sleep(2.4)
+            f.button("Move 2 commits")
+            moved(f)
+            f.say("Done. Main is clean, and there is an Undo")
+            f.glide(W * 0.5, H * 0.9)
+            time.sleep(2.2)
 
 
-def finish(work, raw, says, start, end, name):
+def finish(f, end):
     """Adds the line of text below the app and a last card."""
     stamp = lambda s: f"{int(s // 3600)}:{int(s // 60) % 60:02d}:{s % 60:05.2f}"
-    last = 1.4 if name == "demo" else 2.0
-    ass = work / "says.ass"
+    last = 1.4 if f.name == "demo" else 1.8
+    simulated = f.name in ("demo", "film-agents", "film-review")
     lines = [
         "[Script Info]", "PlayResX: 1920", "PlayResY: 1080", "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, BackColour, Bold, Alignment, MarginL, MarginR, MarginV, BorderStyle, Outline, Shadow",
-        f"Style: Say,{FONT},42,&H00FFFFFF,&H00000000,1,1,48,48,33,1,0,0",
-        f"Style: Note,{FONT},24,&H00D5E8E2,&H00000000,0,3,48,48,42,1,0,0",
-        f"Style: End,{FONT},84,&H00FFFFFF,&H00000000,1,5,48,48,0,1,0,0",
+        f"Style: Say,{FONT},42,&H00F2F2F2,&H00000000,1,1,36,48,33,1,0,0",
+        f"Style: Note,{FONT},23,&H009A948F,&H00000000,0,3,48,36,42,1,0,0",
+        f"Style: End,{FONT},84,&H00F2F2F2,&H00000000,1,5,48,48,0,1,0,0",
         "[Events]", "Format: Start, End, Style, Text",
     ]
-    for i, (t, text) in enumerate(says):
-        until = says[i + 1][0] if i + 1 < len(says) else end
+    for i, (t, text) in enumerate(f.says):
+        until = f.says[i + 1][0] if i + 1 < len(f.says) else end
         lines.append(f"Dialogue: {stamp(t)},{stamp(until)},Say,{text}")
-    if name in ("demo", "two-agents"):
-        lines.append(f"Dialogue: {stamp(0)},{stamp(end)},Note,The agents are simulated by scripts")
-    lines.append(f"Dialogue: {stamp(end)},{stamp(end + last)},End," + r"{\pos(960,600)}Perch{\fs42\b0}\N\NA native git app for Linux\N{\fs30}Early alpha, free software")
-    ass.write_text("\n".join(lines) + "\n")
-    icon = work / "icon.png"
-    subprocess.run(["rsvg-convert", "-w", "260", str(ROOT / "data/icons/scalable/apps/perch.svg"), "-o", str(icon)], check=True)
-    mp4 = OUT / f"{name}.mp4"
+    if simulated:
+        lines.append(f"Dialogue: {stamp(0)},{stamp(end)},Note,Agents simulated by scripts")
+    lines.append(f"Dialogue: {stamp(end)},{stamp(end + last)},End," + r"{\pos(960,610)}Perch{\fs40\b0}\N\NA native git app for Linux\N{\fs28\c&H9A948F&}Alpha, GPL")
+    (f.work / "says.ass").write_text("\n".join(lines) + "\n")
+    subprocess.run(["rsvg-convert", "-w", "220", str(ROOT / "data/icons/scalable/apps/perch.svg"), "-o", str(f.work / "icon.png")], check=True)
+    mp4 = OUT / f"{f.name}.mp4"
     # The recording has the time of day in it, so the texts can be put in the right place.
-    first = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", str(raw)], capture_output=True, text=True, check=True)
-    skip = max(0, start - float(first.stdout))
+    first = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", str(f.raw)], capture_output=True, text=True, check=True)
+    skip = max(0, f.start - float(first.stdout))
     graph = (
-        f"[0:v]setpts=PTS-STARTPTS,trim={skip:.2f}:{skip + end:.2f},setpts=PTS-STARTPTS,pad={W}:{H + BAR}:0:0:0x0b4f49,scale=1920:1080:flags=lanczos,fps=30,format=yuv420p[app];"
-        f"color=0x0b4f49:s=1920x1080:r=30:d={last}[card];[card][1:v]overlay=(W-w)/2:190:shortest=0,format=yuv420p[close];"
-        f"[app][close]concat=n=2:v=1[all];[all]ass={ass.name}[v]"
+        f"[0:v]setpts=PTS-STARTPTS,trim={skip:.2f}:{skip + end:.2f},setpts=PTS-STARTPTS,pad={W}:{H + BAR}:0:0:{BACK},scale=1920:1080:flags=lanczos,fps=30,format=yuv420p[app];"
+        f"color={BACK}:s=1920x1080:r=30:d={last}[card];[card][1:v]overlay=(W-w)/2:230:shortest=0,format=yuv420p[close];"
+        f"[app][close]concat=n=2:v=1[all];[all]ass=says.ass[v]"
     )
     subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", raw.name, "-i", icon.name, "-filter_complex", graph, "-map", "[v]"]
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", "raw.mkv", "-i", "icon.png", "-filter_complex", graph, "-map", "[v]"]
         + ["-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-t", f"{end + last:.2f}", str(mp4)],
-        cwd=work, check=True,
+        cwd=f.work, check=True,
     )
-    if name == "demo":
+    if f.name == "demo":
         subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(mp4), "-filter_complex", "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", str(OUT / "demo.gif")],
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(mp4), "-filter_complex", "fps=10,scale=1200:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", str(OUT / "demo.gif")],
             check=True,
         )
-    print(f"video: {end + last:.1f} s")
+    print(f"{end + last:.1f} s")
 
 
-PICTURES = {"review": review, "changes": changes, "graph": graph, "dark": dark, "oh-no": oh_no, "parallel": parallel, "clean-up": clean_up}
-VIDEOS = {"demo": video, "film-oh-no": film_oh_no, "film-agents": film_agents, "film-clean-up": film_clean_up}
-JOBS = PICTURES | VIDEOS
+FILMS = {"demo": demo, "film-changes": film_changes, "film-review": film_review, "film-agents": film_agents, "film-history": film_history, "film-recover": film_recover}
 
 if __name__ == "__main__":
-    want = sys.argv[1:] or ["pictures", "video"]
+    want = sys.argv[1:] or ["pictures", "films"]
     if want[:1] == ["--one"]:
-        JOBS[want[1]]()
+        FILMS[want[1]]() if want[1] in FILMS else picture(want[1])
         sys.exit()
     # The clicking needs a hook that only debug builds have.
     subprocess.run(["cargo", "build", "-q", "-p", "perch"], cwd=ROOT, check=True)
     assert shutil.which("ffmpeg"), "ffmpeg is needed"
     OUT.mkdir(exist_ok=True)
-    names = [n for w in want for n in {"pictures": PICTURES, "video": VIDEOS}.get(w, [w])]
+    WORK.mkdir(parents=True, exist_ok=True)
+    names = [n for w in want for n in {"pictures": PICTURES, "films": FILMS}.get(w, [w])]
+    run = lambda n: subprocess.run([sys.executable, __file__, "--one", n], capture_output=True, text=True)
     bad = 0
-    # The videos last and one at a time, so that they do not stutter.
-    with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        run = lambda n: subprocess.run([sys.executable, __file__, "--one", n], capture_output=True, text=True)
+    # The films last and one at a time, so that they do not stutter.
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
         pictures = [n for n in names if n in PICTURES]
-        for n, r in [*zip(pictures, pool.map(run, pictures)), *((n, run(n)) for n in names if n in VIDEOS)]:
-            print(n, "ok" if r.returncode == 0 else "FAILED", (r.stdout + r.stderr)[-1500:] if r.returncode or n in VIDEOS else "")
+        for n, r in [*zip(pictures, pool.map(run, pictures)), *((n, run(n)) for n in names if n in FILMS)]:
+            print(n, "ok" if r.returncode == 0 else "FAILED", (r.stdout + r.stderr)[-1500:] if r.returncode or n in FILMS else "", flush=True)
             bad += r.returncode != 0
     sys.exit(bad > 0)

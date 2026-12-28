@@ -79,6 +79,7 @@ struct Panel {
     direct: Cell<bool>,
     showing: RefCell<Option<Showing>>,
     working: RefCell<Cancel>,
+    loading: Cell<bool>,
 }
 
 impl Panel {
@@ -155,6 +156,7 @@ impl Panel {
             direct: Cell::default(),
             showing: RefCell::default(),
             working: RefCell::default(),
+            loading: Cell::default(),
         }
     }
 
@@ -194,6 +196,9 @@ pub struct Agents {
     memory: RefCell<HashMap<PathBuf, Arc<Memory>>>,
     gone: Cell<usize>,
     chosen: RefCell<Option<RepoPath>>,
+    /// The file that was opened at its first change. Later news about it must
+    /// not move what the user reads.
+    opened: RefCell<Option<RepoPath>>,
     /// The user chose it, so it stays.
     by_hand: Cell<bool>,
     /// Copies that belong to Perch.
@@ -332,6 +337,7 @@ impl Agents {
             memory: RefCell::default(),
             gone: Cell::default(),
             chosen: RefCell::default(),
+            opened: RefCell::default(),
             by_hand: Cell::default(),
             ours: Cell::default(),
             running: Cell::default(),
@@ -344,6 +350,20 @@ impl Agents {
         [&self.panels[0].pane, &self.panels[1].pane]
     }
 
+    /// Both panels scroll together, so the change that comes first decides.
+    fn open_at_change(&self) {
+        let path = self.chosen.borrow().clone();
+        let same = |p: &&Panel| match p.showing.borrow().as_ref() {
+            Some(Showing::Own(_, f)) => Some(&f.path) == path.as_ref(),
+            Some(Showing::Direct(_, _, c)) => Some(&c.path) == path.as_ref(),
+            _ => false,
+        };
+        let first = |p: &Panel| p.pane.view.first_change().map(|row| (row, p.pane.view.clone()));
+        if let Some((row, view)) = self.panels.iter().filter(same).filter_map(first).min_by_key(|v| v.0) {
+            view.open_at(row);
+        }
+    }
+
     pub fn reset(&self) {
         // Looks that are under way belong to the old repo.
         let (started, _) = self.turn.get();
@@ -351,6 +371,7 @@ impl Agents {
         self.memory.borrow_mut().clear();
         self.seen.borrow_mut().clear();
         self.chosen.replace(None);
+        self.opened.replace(None);
         self.by_hand.set(false);
         self.ours.set(0);
         self.gone.set(0);
@@ -520,8 +541,12 @@ fn short_count(c: Option<(usize, usize)>) -> String {
     }
 }
 
+/// Another app called Perch installs itself as `~/.local/share/perch` and
+/// deletes that folder at each update, so the copies must never be in there.
+const DATA: &str = "perch-git";
+
 fn data_dir() -> PathBuf {
-    glib::user_data_dir().join("perch")
+    glib::user_data_dir().join(DATA)
 }
 
 /// One agent twice gets two names.
@@ -1077,6 +1102,8 @@ impl App {
     fn show_agent_diffs(self: &Rc<Self>) {
         let a = &self.agents;
         let Some(s) = self.session() else { return };
+        let new = *a.opened.borrow() != *a.chosen.borrow();
+        a.opened.replace(a.chosen.borrow().clone());
         for (i, p) in a.panels.iter().enumerate() {
             let Some((w, g)) = p.at().and_then(|at| a.find(&at)) else { continue };
             let g = match g {
@@ -1109,6 +1136,7 @@ impl App {
             p.showing.replace(Some(want));
             let cancel = Cancel::new();
             p.working.replace(cancel.clone()).cancel();
+            p.loading.set(direct.is_some() || own.is_some());
             let same = direct.as_ref().is_some_and(|d| d.1.sides == Sides::Same);
             let about = direct.as_ref().map(|(o, _)| format!("compared with {}", o.name())).unwrap_or_default();
             if direct.is_none() && own.is_none() {
@@ -1126,6 +1154,7 @@ impl App {
                 .await;
                 let Some(app) = app.upgrade().filter(|_| !cancel.is_cancelled()) else { return };
                 let p = &app.agents.panels[i];
+                p.loading.set(false);
                 match r {
                     Ok(_) if same => p.pane.show_text(&name, "The same in both."),
                     Ok(d) => p.pane.show(&name, d),
@@ -1137,6 +1166,9 @@ impl App {
                     }
                 }
                 p.pane.about.set_text(&about);
+                if new && !app.agents.panels[1 - i].loading.get() {
+                    app.agents.open_at_change();
+                }
             });
         }
     }

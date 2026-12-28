@@ -34,7 +34,7 @@ check() {
 package() {
     cd "perch-${_tag#v}"
     local id=io.github.perch_git.Perch
-    install -Dm755 target/release/perch -t "$pkgdir/usr/bin"
+    install -Dm755 target/release/perch "$pkgdir/usr/bin/perch-git"
     install -Dm644 "data/$id.desktop" -t "$pkgdir/usr/share/applications"
     install -Dm644 "data/$id.metainfo.xml" -t "$pkgdir/usr/share/metainfo"
     install -Dm644 data/icons/scalable/apps/perch.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"

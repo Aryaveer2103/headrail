@@ -1109,6 +1109,49 @@ impl DiffView {
         }
     }
 
+    /// The first row that was added or removed.
+    pub fn first_change(&self) -> Option<usize> {
+        let shown = self.shown.borrow();
+        let s = shown.as_ref()?;
+        let changed = |i: &u32| s.diff.lines.get(*i as usize).is_some_and(|l| l.kind != LineKind::Context);
+        s.rows.iter().position(|r| match r {
+            RowKind::Block(_) => false,
+            RowKind::Line(i) => changed(i),
+            RowKind::Pair(a, b) => changed(a) || changed(b),
+        })
+    }
+
+    /// Goes to a row, with a few lines above it. A new list knows its height
+    /// only after it was laid out, so this happens a moment later.
+    pub fn open_at(&self, row: usize) {
+        let (view, frames) = (self.downgrade(), Cell::new(0));
+        self.root.add_tick_callback(move |_, _| {
+            let Some(v) = view.0.upgrade() else { return glib::ControlFlow::Break };
+            let total = v.shown.borrow().as_ref().map_or(0, |s| s.rows.len());
+            if row >= total {
+                return glib::ControlFlow::Break;
+            }
+            frames.set(frames.get() + 1);
+            match frames.get() {
+                1 => glib::ControlFlow::Continue,
+                2 => {
+                    let a = v.root.vadjustment();
+                    // Long lines take more room, so this is only nearly right.
+                    a.set_value(a.upper() * row.saturating_sub(4) as f64 / total as f64);
+                    glib::ControlFlow::Continue
+                }
+                3 => {
+                    v.list.scroll_to(row as u32, gtk::ListScrollFlags::NONE, None);
+                    glib::ControlFlow::Continue
+                }
+                _ => {
+                    v.list.scroll_to(row.saturating_sub(4) as u32, gtk::ListScrollFlags::NONE, None);
+                    glib::ControlFlow::Break
+                }
+            }
+        });
+    }
+
     /// How far down the list is.
     pub fn scroll(&self) -> gtk::Adjustment {
         self.root.vadjustment()

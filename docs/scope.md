@@ -28,6 +28,7 @@ Perch aims to be **the simplest native git app on Linux for someone who already 
 | [Gitnuro](https://github.com/JetpackDuba/Gitnuro) | Kotlin, Compose | Broad feature list | Needs a Java runtime |
 | [lazygit](https://github.com/jesseduffield/lazygit) | Go, terminal | Fast for keyboard users | Terminal only |
 | [GitDesktop](https://github.com/theBGuy/GitDesktop) | TypeScript, Tauri | Runs agents in worktrees with a checkpoint per turn, AI review, pull requests | Web view. Checkpoints belong to agent sessions it starts |
+| [perch-code/perch](https://github.com/perch-code/perch) | Rust | The same name, a different app: GitHub, GitLab and Bitbucket reviews, a code browser, agents in worktrees | Built around reviewing pull requests. Found on 2026-12-28, after this app had its name |
 | [GitButler](https://github.com/gitbutlerapp/gitbutler) | Rust, Svelte, Tauri | Undo timeline with snapshots, parallel and stacked branches | Web view. A new way of working with branches, not GitHub Desktop's |
 | [revu](https://github.com/eddmann/revu) | TypeScript, Tauri | Comment on a diff and export the notes for an agent | Reviewer first, not a full git client |
 | [Diffo](https://github.com/DiffoHQ/diffo) | TypeScript, browser | Talk to the agent on a line. Marks blocks that changed since you read them | Needs Node and an agent. Opens in a browser |
@@ -44,10 +45,10 @@ Perch aims to be **the simplest native git app on Linux for someone who already 
 
 ## Where Perch should be better
 
-1. **Familiar in a minute.** Same layout, words and shortcuts as GitHub Desktop, on native GTK.
+1. **Familiar in a minute.** Ticks instead of a staging area, as in GitHub Desktop, and the normal git words, on native GTK.
 2. **Fewer things to learn.** No staging area and no new branch model. The graph is there only if you switch it on.
 3. **Review built in, for any agent or none.** Checkpoint, live view, reviewed marks and plain warnings. No AI calls, keys or accounts.
-4. **Help when something went wrong.** "Oh no" looks at the repo, explains the fix, and can undo it.
+4. **Help when something went wrong.** Recover looks at the repo, shows the state now and after the fix with the git commands, and can undo it.
 5. **Recovery you can see.** Every risky action saves a recovery point first, or does not run.
 
 ## Rules for choosing

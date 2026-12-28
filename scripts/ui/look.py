@@ -8,6 +8,7 @@ import argparse, pathlib, subprocess, sys, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import sample
+from sample import begin
 from drive import Desk
 
 ap = argparse.ArgumentParser()
@@ -18,20 +19,6 @@ ap.add_argument("--scale", type=int, default=2)
 ap.add_argument("--light", action="store_true")
 a = ap.parse_args()
 size = tuple(int(n) * a.scale for n in a.size.split("x"))
-
-
-# The frame that GTK draws when there is no compositor.
-FRAME = 5
-
-
-def begin(d, root, wait):
-    # Like a tiled window: no frame, and only the button to close it.
-    f = d.dir / "home/.config/gtk-4.0/settings.ini"
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text("[Settings]\ngtk-decoration-layout=:close\ngtk-font-rendering=manual\ngtk-hint-font-metrics=false\n")
-    d.start(root, wait=wait)
-    d.x.fill(*d.size, edge=FRAME * d.scale)
-    time.sleep(0.5)
 
 
 def left(d, text, dx):
@@ -137,7 +124,7 @@ def agents(d, root):
     d.type("Add gift cards to the checkout")
     d.answer("Add")
     d.see("No changes yet")
-    top = next((d.dir / "home/.local/share/perch/workspaces").iterdir())
+    top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
     d.wait(lambda: (top / "codex/src").exists(), "the copies")
     time.sleep(1)
     sample.codex(top / "codex")

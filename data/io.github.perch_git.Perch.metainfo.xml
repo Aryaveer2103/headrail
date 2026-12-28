@@ -9,13 +9,12 @@
     <name>The Perch contributors</name>
   </developer>
   <description>
-    <p>Perch is a simple git app for people who know GitHub Desktop and moved to Linux. You see what changed, tick what you want, and commit it.</p>
-    <p>Its Review mode is for changes made by a coding agent, or by anyone else:</p>
+    <p>Perch is a native git app. You see what changed, tick the files, hunks or lines you want, and commit them. There is no staging area to learn.</p>
     <ul>
-      <li>Save a checkpoint before the agent starts, without touching your branch or files</li>
-      <li>Watch the changes arrive and mark what you have read</li>
-      <li>Get plain warnings about deleted tests, possible secrets, new dependencies and more</li>
-      <li>Put one file or everything back</li>
+      <li>Review: save a checkpoint before a coding agent starts, watch its changes arrive, and get simple warnings about deleted tests, possible secrets and new dependencies</li>
+      <li>Agents: give two to four of them the same task, compare the results file by file and keep one</li>
+      <li>History: a graph of all branches, and commits that you can reorder, squash, reword and split before you push</li>
+      <li>Recover: help with a commit on the wrong branch, lost changes, a deleted branch and more, with the git commands and an undo</li>
     </ul>
     <p>Perch uses the git program on your computer. It has no accounts, no telemetry and no AI. It is not made by or connected with GitHub.</p>
   </description>
@@ -30,26 +29,30 @@
   <url type="vcs-browser">https://github.com/perch-git/perch</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/review.png</image>
-      <caption>Review mode warns about a deleted test</caption>
-    </screenshot>
-    <screenshot>
       <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/changes.png</image>
-      <caption>Commit whole files or single lines</caption>
+      <caption>Commit files, hunks or single lines</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/oh-no.png</image>
-      <caption>Help when something went wrong</caption>
+      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/review.png</image>
+      <caption>Review warns about a deleted test</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/compare.png</image>
-      <caption>Compare the work of two coding agents</caption>
+      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/agents.png</image>
+      <caption>The same file from two coding agents</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/history.png</image>
+      <caption>All branches as a graph</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/recover.png</image>
+      <caption>Moving commits off the wrong branch</caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <branding>
-    <color type="primary" scheme_preference="light">#9fd3cc</color>
-    <color type="primary" scheme_preference="dark">#0f5f57</color>
+    <color type="primary" scheme_preference="light">#a9c9e8</color>
+    <color type="primary" scheme_preference="dark">#1d3b57</color>
   </branding>
   <requires>
     <display_length compare="ge">480</display_length>
@@ -59,10 +62,10 @@
     <control>keyboard</control>
   </supports>
   <provides>
-    <binary>perch</binary>
+    <binary>perch-git</binary>
   </provides>
   <releases>
-    <release version="0.1.0~alpha" date="2026-12-27" type="development">
+    <release version="0.1.0~alpha" date="2026-12-28" type="development">
       <description>
         <p>First public test version.</p>
       </description>

@@ -918,18 +918,20 @@ def test_the_list_keeps_its_width_through_a_small_window():
         x, y, w, h = next(p[1:5] for p in d.places() if p[0].endswith("ListView") and p[3] > 100)
         d.x.drag(x + w + 1, 400, x + w + 41, 400, lambda: None)
         time.sleep(0.4)
-        assert wide() == want + 40, (wide(), want)
+        # The pointer may land one pixel further.
+        mine = wide()
+        assert 40 <= mine - want <= 41, (mine, want)
         for size in ((880, 700), (480, 600)):
             d.x.fill(*size)
             time.sleep(0.6)
         d.x.fill(1200, 760)
-        d.wait(lambda: wide() == want + 40, "the width from before")
+        d.wait(lambda: wide() == mine, "the width from before")
         d.x.fill(700, 600)
         time.sleep(0.5)
         d.key("ctrl+q")
         d.app.wait(8)
         size = json.loads((d.dir / "home/.config/perch/settings.json").read_text())["sidebar"]
-        assert size == 352, size
+        assert size == mine, (size, mine)
 
 
 def test_no_specks_in_a_narrow_window():
@@ -2083,6 +2085,43 @@ def own_state(d, r):
     return [l for l in refs if "/parallel/" not in l], *rest
 
 
+def test_agents_open_a_file_at_its_change():
+    with Desk() as d:
+        sample.fake_agents(d)
+        r = demo.shop(d)
+        lines = [f"line {i}" for i in range(1, 301)]
+        demo.write(r, "long.txt", "\n".join(lines) + "\n")
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "A long file", cwd=r)
+        d.start(r, wait="No changes")
+        d.do("add-agent")
+        d.see("Each agent gets its own copy")
+        d.answer("Add")
+        d.see("No changes yet")
+        top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
+        change = lambda who, n, text: demo.write(top / who, "long.txt", "\n".join(text if i == n else l for i, l in enumerate(lines, 1)) + "\n")
+        d.wait(lambda: (top / "codex/long.txt").exists() and (top / "claude/long.txt").exists(), "the copies")
+        change("claude", 200, "from claude")
+        change("codex", 180, "from codex")
+        demo.write(top / "claude", "a.txt", "1\n")
+        d.see("a.txt")
+        d.click("long.txt", exact=True)
+        # Each panel has its own hunk, and stands at the change with some lines above it.
+        rows = lambda text: [p for p in d.places() if p[0] == "PerchDiffRow" and p[6] == text]
+        for change_at, above in (("from codex", "line 178"), ("from claude", "line 198")):
+            d.wait(lambda: rows(change_at) and rows(change_at)[0][2] < 400, change_at)
+            time.sleep(0.3)
+            assert rows(above) and rows(above)[0][2] < rows(change_at)[0][2], "the lines above it"
+        # What an agent writes now does not move the page.
+        d.x.scroll(900, 400, 1)
+        time.sleep(0.6)
+        place = rows("line 185")[-1][2]
+        change("claude", 195, "from claude again")
+        d.see("from claude again")
+        time.sleep(1)
+        assert abs(rows("line 185")[-1][2] - place) <= 20, "the page moved"
+
+
 def test_agents_side_by_side():
     """Small scripts play the agents. Their "terminal" runs them in the folder."""
     with Desk() as d:
@@ -2114,7 +2153,7 @@ def test_agents_side_by_side():
         d.see("1 commit", exact=True)
         head = d.git("rev-parse", "HEAD", cwd=r)[:7]
         d.see(f"main@{head}")
-        top = next((d.dir / "home/.local/share/perch/workspaces").iterdir())
+        top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
         assert sorted(p.name for p in top.iterdir()) == ["claude", "codex"]
         assert not (top / "claude/.env").exists()
         started = (d.dir / "home/started").read_text().splitlines()
@@ -2222,7 +2261,7 @@ def test_agents_scroll_together():
         time.sleep(0.4)
         d.answer("Add")
         d.see("2 agents", exact=True)
-        top = next((d.dir / "home/.local/share/perch/workspaces").iterdir())
+        top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
         for name, at in (("claude", 60), ("codex", 80)):
             text = "".join(f"{name if n % at == 0 else 'line'} {n}\n" for n in range(1, 400))
             (top / name / "long.txt").write_text(text)

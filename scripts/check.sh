@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 cargo fmt --all --check
 cargo clippy -q --workspace --all-targets -- -D warnings
 cargo build -q -p perch
+scripts/test-install.sh
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 (set +e; scripts/test-core.sh >"$out/core" 2>&1 && cargo test -q -p perch >>"$out/core" 2>&1; echo $? >"$out/core.code") &

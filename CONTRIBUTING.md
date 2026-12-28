@@ -31,7 +31,7 @@ It runs the formatter, clippy, all tests, and then uses the real app on virtual 
 2. **Every action that changes a repo has a test**, including what happens when it fails or is cancelled.
 3. **No shell.** Programs are started with a list of arguments, and `--` stands before paths.
 4. **The interface never waits for git.** Slow work goes through `ui::blocking`.
-5. **Plain words.** Write for someone who has used git for a week. The git word can follow in brackets.
+5. **Plain words.** Buttons use the normal git words: Fetch, Stash, Squash. Dialogs, hints and errors explain them for someone who has used git for a week.
 6. **Simple beats powerful.** `docs/scope.md` lists what we leave out on purpose.
 
 You may use AI tools. Read what they wrote, run the checks, and be ready to explain your change. Most of Perch was written with Claude Code, and the same rules apply to it.

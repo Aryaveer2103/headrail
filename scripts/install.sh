@@ -7,7 +7,8 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 prefix=${PREFIX:-$HOME/.local}
 id=io.github.perch_git.Perch
-bin=$prefix/bin/perch
+# Not "perch", because another app has a command with that name.
+bin=$prefix/bin/perch-git
 share=$prefix/share
 desktop=$share/applications/$id.desktop
 icons=$share/icons/hicolor
@@ -43,10 +44,10 @@ install -Dm644 "$here/data/perch-symbolic.svg" "$icons/symbolic/apps/$id-symboli
 install -Dm644 "$here/data/$id.metainfo.xml" "$share/metainfo/$id.metainfo.xml"
 mkdir -p "$share/applications"
 # The full path, so it starts even if ~/.local/bin is not in PATH.
-sed "s|^Exec=perch |Exec=\"$bin\" |" "$here/data/$id.desktop" >"$desktop"
+sed "s|^Exec=perch-git |Exec=\"$bin\" |" "$here/data/$id.desktop" >"$desktop"
 refresh
 echo "Perch is installed. Look for it in your app menu, or run: $bin"
 case ":$PATH:" in
     *":$prefix/bin:"*) ;;
-    *) echo "To start it by typing \"perch\", add $prefix/bin to your PATH." ;;
+    *) echo "To start it by typing \"perch-git\", add $prefix/bin to your PATH." ;;
 esac

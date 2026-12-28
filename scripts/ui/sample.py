@@ -1,7 +1,7 @@
 """The tea shop: one made-up project for all pictures, with a history of
 several people. Nothing in it is a real project."""
 
-import os, datetime, pathlib, textwrap
+import os, datetime, pathlib, textwrap, time
 
 
 def write(root, name, text):
@@ -209,6 +209,21 @@ PACKAGE = """
 """
 
 SAM, LEA, MIA = ("Sam Doe", "sam@example.com"), ("Lea Tran", "lea@example.com"), ("Mia Kern", "mia@example.com")
+
+
+# The frame that GTK draws when there is no compositor.
+FRAME = 5
+
+
+def begin(d, root, wait):
+    """Opens the shop in a window that fills the whole display."""
+    # Like a tiled window: no frame, and only the button to close it.
+    f = d.dir / "home/.config/gtk-4.0/settings.ini"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("[Settings]\ngtk-decoration-layout=:close\ngtk-font-rendering=manual\ngtk-hint-font-metrics=false\n")
+    d.start(root, wait=wait)
+    d.x.fill(*d.size, edge=FRAME * d.scale)
+    time.sleep(0.5)
 
 
 AGENTS = ("claude", "codex", "gemini", "opencode", "cursor-agent", "copilot", "aider", "amp")

@@ -117,3 +117,5 @@ Newest last. Each entry: what, and why.
 - The list beside a diff is at least 300 px wide, so that "Commit 4 to main" fits. A small window makes it smaller for a while and does not change the width that the user chose.
 - Review keeps comparing with what the user chose, also when an agent's checkpoint is new. Changing it by itself would take away the place in a running review.
 - A diff is asked for again, up to three times, when git is ended by a signal. Git maps the files that it reads, and dies when another program makes one shorter in that moment.
+- 2026-12-28: The command is `perch-git` and the agents' copies are in `~/.local/share/perch-git`. Another app called Perch (perch-code/perch) installs itself as `~/.local/share/perch` and deletes that folder at each update, so copies in there would have been lost. The name of the app stays.
+- Agents: a file opens at its first change. What an agent writes later does not move the page.

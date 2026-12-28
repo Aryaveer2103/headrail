@@ -22,9 +22,9 @@ The diff shows three lines around each change. Let people click to see ten more 
 Add a rule to `crates/perch-core/src/warnings.rs` for changed files in `migrations/` folders. Changing an old migration is worse than adding a new one, so say which it is.
 **Done when:** both cases have a test, and the explanation fits in two sentences.
 
-### 6. Remember the size of the History file list
-The divider between the files and the diff in History goes back to its default each time.
-**Done when:** its position is saved in `settings.rs` like the sidebar's.
+### 6. Remember the height of the details in History
+The divider between the list of commits and the details below goes back to its default each time.
+**Done when:** its position is saved in `settings.rs` like the width of the file list.
 
 ### 7. Show who wrote a commit with a small coloured circle
 Two letters on a colour made from the name. No pictures from the internet, because Perch asks no server for them.

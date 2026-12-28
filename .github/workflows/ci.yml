@@ -29,6 +29,7 @@ jobs:
       - run: |
           desktop-file-validate data/*.desktop
           appstreamcli validate --no-net data/*.metainfo.xml
+      - run: scripts/test-install.sh
 
   # Uses the app like a person would, on virtual displays.
   click-through:
