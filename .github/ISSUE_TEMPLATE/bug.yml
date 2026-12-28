@@ -6,7 +6,7 @@ body:
     attributes:
       label: Did you lose files or commits?
       options:
-        - label: Yes. (Look at "Checkpoints and recovery" in the menu first. These reports come before all others.)
+        - label: Yes. (Look at "Checkpoints and recovery points" in the menu first. These reports come before all others.)
   - type: textarea
     attributes:
       label: What happened, and what did you expect?
@@ -26,6 +26,6 @@ body:
   - type: input
     attributes:
       label: Versions
-      description: "Output of: perch --version && git --version, and your Linux distribution"
+      description: "Output of: perch-git --version && git --version, and your Linux distribution"
     validations:
       required: true
