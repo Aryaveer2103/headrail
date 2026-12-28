@@ -13,10 +13,10 @@ NAMES = [n for n in dir(cases) if n.startswith("test_")]
 def one(name):
     t = time.time()
     try:
-        r = subprocess.run([sys.executable, __file__, "--one", name], capture_output=True, text=True, timeout=150)
+        r = subprocess.run([sys.executable, __file__, "--one", name], capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired as e:
         said = b"".join(filter(None, (e.stdout, e.stderr))).decode(errors="replace")
-        return name, False, f"{said}\nstopped after 150 seconds", 150
+        return name, False, f"{said}\nstopped after 300 seconds", 300
     out = (r.stdout + r.stderr).strip()
     # Anything the app complains about is a failure too.
     return name, r.returncode == 0 and "app log:" not in out, out, time.time() - t

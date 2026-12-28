@@ -9,7 +9,7 @@ scripts/test-install.sh
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 (set +e; scripts/test-core.sh >"$out/core" 2>&1 && cargo test -q -p perch >>"$out/core" 2>&1; echo $? >"$out/core.code") &
-(set +e; JOBS="${JOBS:-9}" scripts/ui/run.py >"$out/ui" 2>&1; echo $? >"$out/ui.code") &
+(set +e; JOBS="${JOBS:-6}" scripts/ui/run.py >"$out/ui" 2>&1; echo $? >"$out/ui.code") &
 wait
 grep -E 'test result|panicked|FAILED|error' "$out/core" || true
 cat "$out/ui"

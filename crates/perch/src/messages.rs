@@ -5,11 +5,16 @@
 use crate::ui;
 use gtk::glib;
 use gtk::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub type Then = Box<dyn Fn()>;
+
+/// How long the mouse cannot press the button of a message that is the answer
+/// to the button before it. The second click of a double click on *Undo* would
+/// hit the next *Undo*, and what came back would be gone again.
+const STILL: Duration = Duration::from_millis(700);
 
 pub struct Messages {
     pub root: gtk::Box,
@@ -19,6 +24,7 @@ pub struct Messages {
     button: gtk::Button,
     then: RefCell<Option<Then>>,
     timer: RefCell<Option<glib::SourceId>>,
+    pressed: Cell<Option<Instant>>,
 }
 
 impl Messages {
@@ -54,7 +60,16 @@ impl Messages {
         over.add_overlay(&shown);
         let root = ui::column(0);
         root.append(&over);
-        let m = Rc::new(Self { root, over, shown, text, button, then: RefCell::default(), timer: RefCell::default() });
+        let m = Rc::new(Self {
+            root,
+            over,
+            shown,
+            text,
+            button,
+            then: RefCell::default(),
+            timer: RefCell::default(),
+            pressed: Cell::default(),
+        });
         m.shown.connect_child_revealed_notify(|r| {
             if !r.reveals_child() {
                 r.set_visible(false);
@@ -71,6 +86,7 @@ impl Messages {
             move |_| {
                 // Only once, also when it is clicked again while it fades away.
                 let then = m.then.take();
+                m.pressed.set(Some(Instant::now()));
                 m.hide();
                 if let Some(then) = then {
                     then();
@@ -119,6 +135,16 @@ impl Messages {
             self.button.set_label(label);
         }
         self.then.replace(button.map(|(_, then)| then));
+        if self.pressed.take().is_some_and(|at| at.elapsed() < Duration::from_secs(5)) {
+            // Only for the mouse. The message itself still takes the click, so it hits nothing below.
+            self.button.set_can_target(false);
+            let button = self.button.downgrade();
+            glib::timeout_add_local_once(STILL, move || {
+                if let Some(b) = button.upgrade() {
+                    b.set_can_target(true);
+                }
+            });
+        }
         self.shown.set_visible(true);
         self.shown.set_reveal_child(true);
         self.shown.announce(text, gtk::AccessibleAnnouncementPriority::Medium);

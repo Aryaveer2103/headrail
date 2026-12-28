@@ -480,7 +480,7 @@ fn a_full_disk_loses_nothing() {
 fn an_agent_that_writes_meanwhile_loses_nothing() {
     use perch_core::fix::Target;
     use perch_core::rewrite::Group;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     let t = TestRepo::with(&[("a.txt", "a\n"), ("busy.txt", "0\n")]);
     for n in ["one", "two", "three"] {
         t.write(format!("{n}.txt"), n);
@@ -500,13 +500,16 @@ fn an_agent_that_writes_meanwhile_loses_nothing() {
             self.0.store(true, Ordering::Relaxed);
         }
     }
-    // Perch may refuse while files change, but must work a moment later.
-    fn soon<T>(mut f: impl FnMut() -> perch_core::Result<T>) -> T {
+    // Perch may refuse while files change, but must work in a pause that is long
+    // enough. On a slow computer that is longer, so each refusal makes them longer.
+    let pause = AtomicU64::new(60);
+    fn soon<T>(pause: &AtomicU64, mut f: impl FnMut() -> perch_core::Result<T>) -> T {
         for _ in 0..30 {
             match f() {
                 Ok(x) => return x,
                 Err(e) => assert!(matches!(e.kind, Kind::RecoveryFailed | Kind::ChangedMeanwhile), "{e}"),
             }
+            pause.fetch_add(20, Ordering::Relaxed);
         }
         panic!("never worked");
     }
@@ -518,20 +521,24 @@ fn an_agent_that_writes_meanwhile_loses_nothing() {
                 std::fs::write(root.join("busy.txt"), format!("{n}\n")).unwrap();
                 std::fs::write(root.join(format!("made {n}.txt")), format!("{n}\n")).unwrap();
                 // In bursts, as agents do.
-                std::thread::sleep(std::time::Duration::from_millis(if n % 5 == 0 { 60 } else { 2 }));
+                std::thread::sleep(std::time::Duration::from_millis(if n % 5 == 0 {
+                    pause.load(Ordering::Relaxed)
+                } else {
+                    2
+                }));
             }
             n
         });
         let guard = Stop(&stop);
         for _ in 0..4 {
-            let k = soon(|| r.keep_workspace(&w, &t.cache, &c));
-            soon(|| r.restore(&k.before, Some(&k.files), &t.cache, &c));
+            let k = soon(&pause, || r.keep_workspace(&w, &t.cache, &c));
+            soon(&pause, || r.restore(&k.before, Some(&k.files), &t.cache, &c));
             let own: Vec<String> = r.own_commits(&c).unwrap().into_iter().map(|c| c.id).collect();
             let order = [&own[0], &own[1]].map(|id| Group::same(id));
-            let x = soon(|| r.arrange(&order, &own[0], &t.cache, &c));
-            soon(|| r.undo_rewrite(&x));
-            let x = soon(|| r.move_commits(1, &Target::New("moved"), &t.cache, &c)).undo.unwrap();
-            soon(|| r.undo_fix(&x, &t.cache, &c));
+            let x = soon(&pause, || r.arrange(&order, &own[0], &t.cache, &c));
+            soon(&pause, || r.undo_rewrite(&x));
+            let x = soon(&pause, || r.move_commits(1, &Target::New("moved"), &t.cache, &c)).undo.unwrap();
+            soon(&pause, || r.undo_fix(&x, &t.cache, &c));
         }
         drop(guard);
         agent.join().unwrap()

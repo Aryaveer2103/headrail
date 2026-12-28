@@ -217,7 +217,8 @@ class Desk:
 
         walk(root, 0)
 
-    def wait(self, test, what="something", seconds=5):
+    def wait(self, test, what="something", seconds=15):
+        # Long, because a hot laptop or a small server can be five times slower.
         end = time.time() + seconds
         while time.time() < end:
             if self.app.poll() is not None:

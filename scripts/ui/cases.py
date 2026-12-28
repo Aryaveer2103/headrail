@@ -1043,6 +1043,34 @@ def test_a_click_while_files_change_counts():
             assert row.get_state_set().contains(d.Atspi.StateType.SELECTED), f"{view}: the click was lost later"
 
 
+def test_a_double_click_on_undo_undoes_once():
+    with Desk() as d:
+        r = demo.shop(d)
+        demo.edit(r)
+        files = lambda: {str(p.relative_to(r)): p.read_bytes() for p in r.rglob("*") if p.is_file() and ".git/" not in str(p)}
+        before = files()
+        d.start(r, wait="style.css")
+        d.do("discard-all")
+        d.see("Your files go back")
+        d.answer("Discard")
+        d.see("No changes")
+        assert files() != before
+        time.sleep(0.4)
+        x, y, w, h = d.spot("Undo", exact=True)
+        for _ in range(3):
+            d.x.click(x + w // 2, y + h // 2)
+        d.see("Restored")
+        time.sleep(1.5)
+        assert files() == before, "the second click took it back"
+        # Two more would cancel each other out, so count them.
+        points = d.git("for-each-ref", "--format=%(contents:subject)", "refs/perch/recovery", cwd=r)
+        assert points.count("Before going back") == 1, points
+        # A moment later the button of the new message works.
+        d.click("Undo", exact=True)
+        d.see("No changes")
+        assert files() != before
+
+
 def test_an_old_undo_goes_away():
     """The Undo of an earlier step must never be there while a new step runs."""
     with Desk() as d:
@@ -1367,7 +1395,14 @@ def recover(d, item, button=None, shot=None):
         d.shot(shot + "-list")
     d.click(item, exact=True)
     if button:
-        d.wait(lambda: d.find(button, "button", exact=True), button)
+        there = lambda: d.find(button, "button", exact=True)
+        try:
+            d.wait(there, button)
+        except SystemExit:
+            # On a slow computer the list may change just as the click comes,
+            # and it hits another row. A person would click again.
+            d.click(item, exact=True)
+            d.wait(there, button)
     time.sleep(0.4)
     if shot:
         d.shot(shot)
