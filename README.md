@@ -2,7 +2,7 @@
 
 **A native git app for Linux that shows what changed, compares the work of coding agents, and helps when a git command went wrong.**
 
-[![CI](https://github.com/perch-git/perch/actions/workflows/ci.yml/badge.svg)](https://github.com/perch-git/perch/actions/workflows/ci.yml) [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+[![CI](https://github.com/Aryaveer2103/perch/actions/workflows/ci.yml/badge.svg)](https://github.com/Aryaveer2103/perch/actions/workflows/ci.yml) [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
 ![Two simulated agents get the same task. One of them deleted a test, so the other one is kept and committed. The commit landed on main by mistake, and Recover moves it to a branch](docs/launch/demo.gif)
 
@@ -21,7 +21,7 @@ Written in Rust with GTK 4 and libadwaita. No web view, no account, no telemetry
 
 You need git, GTK 4.16 and libadwaita 1.6 or newer: Debian 13, Fedora 41, Ubuntu 24.10, Arch, or anything newer.
 
-**Tarball**, for x86_64, without root. Get it from the [releases](https://github.com/perch-git/perch/releases):
+**Tarball**, for x86_64, without root. Get it from the [releases](https://github.com/Aryaveer2103/perch/releases):
 
 ```sh
 tar xf perch-0.1.0-alpha-x86_64-linux.tar.gz
@@ -37,7 +37,7 @@ It goes into `~/.local`, and `./install.sh --uninstall` removes it again. The co
 # Arch: sudo pacman -S --needed git gcc gtk4 libadwaita
 # Fedora: sudo dnf install git gcc gtk4-devel libadwaita-devel
 # Debian, Ubuntu: sudo apt install git gcc libgtk-4-dev libadwaita-1-dev
-git clone https://github.com/perch-git/perch
+git clone https://github.com/Aryaveer2103/perch
 cd perch
 cargo run --release -p perch
 ```
@@ -148,6 +148,6 @@ I am a student. I decided what Perch should be and which rules it must keep. Cla
 
 ## Contributing
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](https://github.com/perch-git/perch/labels/good%20first%20issue). If Perch ever loses your work, please open an issue: that comes before everything else.
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](https://github.com/Aryaveer2103/perch/labels/good%20first%20issue). If Perch ever loses your work, please open an issue: that comes before everything else.
 
 [GPL-3.0-or-later](LICENSE). Perch is not made by or connected with GitHub, Anthropic or OpenAI.

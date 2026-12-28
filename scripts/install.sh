@@ -6,7 +6,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 prefix=${PREFIX:-$HOME/.local}
-id=io.github.perch_git.Perch
+id=io.github.aryaveer2103.Perch
 # Not "perch", because another app has a command with that name.
 bin=$prefix/bin/perch-git
 share=$prefix/share

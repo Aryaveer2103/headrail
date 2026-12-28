@@ -5,7 +5,7 @@ person would: through the screen, the keyboard and the accessibility tree."""
 import ctypes, fcntl, os, pathlib, shutil, signal, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-APP_ID = "io.github.perch_git.Perch"
+APP_ID = "io.github.aryaveer2103.Perch"
 
 
 class Desk:

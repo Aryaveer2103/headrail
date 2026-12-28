@@ -3,8 +3,8 @@
 #
 # Before building, make the list of crates with flatpak-cargo-generator:
 #   python3 flatpak-cargo-generator.py ../Cargo.lock -o cargo-sources.json
-#   flatpak-builder --user --install --force-clean build io.github.perch_git.Perch.yml
-id: io.github.perch_git.Perch
+#   flatpak-builder --user --install --force-clean build io.github.aryaveer2103.Perch.yml
+id: io.github.aryaveer2103.Perch
 runtime: org.gnome.Platform
 runtime-version: "50"
 sdk: org.gnome.Sdk

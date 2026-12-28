@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.perch_git.Perch</id>
+  <id>io.github.aryaveer2103.Perch</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Perch</name>
   <summary>See every change before you commit it</summary>
-  <developer id="io.github.perch_git">
+  <developer id="io.github.aryaveer2103">
     <name>The Perch contributors</name>
   </developer>
   <description>
@@ -18,34 +18,34 @@
     </ul>
     <p>Perch uses the git program on your computer. It has no accounts, no telemetry and no AI. It is not made by or connected with GitHub.</p>
   </description>
-  <launchable type="desktop-id">io.github.perch_git.Perch.desktop</launchable>
+  <launchable type="desktop-id">io.github.aryaveer2103.Perch.desktop</launchable>
     <categories>
     <category>Development</category>
     <category>RevisionControl</category>
   </categories>
-  <icon type="stock">io.github.perch_git.Perch</icon>
-  <url type="homepage">https://github.com/perch-git/perch</url>
-  <url type="bugtracker">https://github.com/perch-git/perch/issues</url>
-  <url type="vcs-browser">https://github.com/perch-git/perch</url>
+  <icon type="stock">io.github.aryaveer2103.Perch</icon>
+  <url type="homepage">https://github.com/Aryaveer2103/perch</url>
+  <url type="bugtracker">https://github.com/Aryaveer2103/perch/issues</url>
+  <url type="vcs-browser">https://github.com/Aryaveer2103/perch</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/changes.png</image>
+      <image>https://raw.githubusercontent.com/Aryaveer2103/perch/v0.1.0-alpha/docs/launch/changes.png</image>
       <caption>Commit files, hunks or single lines</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/review.png</image>
+      <image>https://raw.githubusercontent.com/Aryaveer2103/perch/v0.1.0-alpha/docs/launch/review.png</image>
       <caption>Review warns about a deleted test</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/agents.png</image>
+      <image>https://raw.githubusercontent.com/Aryaveer2103/perch/v0.1.0-alpha/docs/launch/agents.png</image>
       <caption>The same file from two coding agents</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/history.png</image>
+      <image>https://raw.githubusercontent.com/Aryaveer2103/perch/v0.1.0-alpha/docs/launch/history.png</image>
       <caption>All branches as a graph</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/perch-git/perch/v0.1.0-alpha/docs/launch/recover.png</image>
+      <image>https://raw.githubusercontent.com/Aryaveer2103/perch/v0.1.0-alpha/docs/launch/recover.png</image>
       <caption>Moving commits off the wrong branch</caption>
     </screenshot>
   </screenshots>

@@ -7,7 +7,7 @@ Perch only knows the editors in `EDITORS` in `crates/perch/src/tools.rs`. Add a 
 **Done when:** an app that is not in the list can be chosen, is remembered, and opens a file whose name has spaces and quotes.
 
 ### 2. Build and test the Flatpak
-`packaging/io.github.perch_git.Perch.yml` was written but never built. Build it, fix what is wrong, and write down what does not work inside the sandbox, such as hooks.
+`packaging/io.github.aryaveer2103.Perch.yml` was written but never built. Build it, fix what is wrong, and write down what does not work inside the sandbox, such as hooks.
 **Done when:** the README can list the build steps, with their limits.
 
 ### 3. More languages in the syntax colours

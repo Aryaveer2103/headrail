@@ -44,7 +44,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 /// Change this together with the files in data/ if the project moves.
-pub const APP_ID: &str = "io.github.perch_git.Perch";
+pub const APP_ID: &str = "io.github.aryaveer2103.Perch";
 
 fn main() -> glib::ExitCode {
     let started = Instant::now();
