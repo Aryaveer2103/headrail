@@ -146,7 +146,7 @@ More in [docs/scope.md](docs/scope.md).
 
 ## Built with Claude Code
 
-I am a student. I decided what Headrail should be and which rules it must keep. Claude Code wrote most of the code and the tests. Please judge it by the tests and by trying it, and tell me when something is wrong.
+I set the scope and the rules Headrail must keep. Claude Code wrote most of the code and the tests. Judge it by the tests and by trying it, and please report anything that is wrong.
 
 ## Contributing
 
