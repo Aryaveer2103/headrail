@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 pub type Then = Box<dyn Fn()>;
 
-/// How long the mouse cannot press the button of a message that is the answer
+/// How long the button of a message does nothing when the message is the answer
 /// to the button before it. The second click of a double click on *Undo* would
 /// hit the next *Undo*, and what came back would be gone again.
 const STILL: Duration = Duration::from_millis(700);
@@ -25,6 +25,7 @@ pub struct Messages {
     then: RefCell<Option<Then>>,
     timer: RefCell<Option<glib::SourceId>>,
     pressed: Cell<Option<Instant>>,
+    still_until: Cell<Option<Instant>>,
 }
 
 impl Messages {
@@ -69,6 +70,7 @@ impl Messages {
             then: RefCell::default(),
             timer: RefCell::default(),
             pressed: Cell::default(),
+            still_until: Cell::default(),
         });
         m.shown.connect_child_revealed_notify(|r| {
             if !r.reveals_child() {
@@ -84,6 +86,11 @@ impl Messages {
             #[weak]
             m,
             move |_| {
+                // Asked here and not with `can-target`: GTK 4.18 and 4.22 still give
+                // a click to a button that the pointer was already on.
+                if m.still_until.get().is_some_and(|t| Instant::now() < t) {
+                    return;
+                }
                 // Only once, also when it is clicked again while it fades away.
                 let then = m.then.take();
                 m.pressed.set(Some(Instant::now()));
@@ -135,16 +142,8 @@ impl Messages {
             self.button.set_label(label);
         }
         self.then.replace(button.map(|(_, then)| then));
-        if self.pressed.take().is_some_and(|at| at.elapsed() < Duration::from_secs(5)) {
-            // Only for the mouse. The message itself still takes the click, so it hits nothing below.
-            self.button.set_can_target(false);
-            let button = self.button.downgrade();
-            glib::timeout_add_local_once(STILL, move || {
-                if let Some(b) = button.upgrade() {
-                    b.set_can_target(true);
-                }
-            });
-        }
+        let answer = self.pressed.get().is_some_and(|at| at.elapsed() < Duration::from_secs(5));
+        self.still_until.set(answer.then(|| Instant::now() + STILL));
         self.shown.set_visible(true);
         self.shown.set_reveal_child(true);
         self.shown.announce(text, gtk::AccessibleAnnouncementPriority::Medium);
