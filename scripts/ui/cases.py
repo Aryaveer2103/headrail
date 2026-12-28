@@ -1700,8 +1700,9 @@ def test_recover_does_only_what_it_showed():
         subprocess.run("echo 2 >two.txt; git add -A; git commit -qm Two", shell=True, cwd=r, env=d.env, check=True)
         button.do_action(0)
         d.wait(lambda: d.all("The repo changed in the meantime", None) or d.find("Move 2 commits", "button", exact=True) or [p for p in d.places() if "changed in the meantime" in p[6]], "a no")
-        assert d.git("log", "-1", "--format=%s", "main", cwd=r) == "Two\n"
-        assert d.git("branch", "--list", "other", cwd=r) == ""
+        now = d.git("log", "--all", "--oneline", "--decorate", cwd=r) + d.git("reflog", cwd=r)
+        assert d.git("log", "-1", "--format=%s", "main", cwd=r) == "Two\n", now
+        assert d.git("branch", "--list", "other", cwd=r) == "", now
 
 
 def test_recover_with_a_server():
@@ -1761,7 +1762,8 @@ def test_recover_passwords():
         recover(d, "Password or big file in a commit", "Take them out", "recover-password")
         d.spot("a file that usually holds secrets")
         d.press("Take them out", exact=True)
-        d.see("out of your commits")
+        # Not "out of your commits": the heading says that before anything is done.
+        d.see("In your folder nothing was deleted")
         assert ".env" not in d.git("ls-files", cwd=r) and (r / ".env").read_text() == "PAYMENT_KEY=1\n"
         assert "Add tax" in d.git("log", "-1", "--format=%s", cwd=r)
         undone(d, r, before)
@@ -2155,6 +2157,40 @@ def test_agents_open_a_file_at_its_change():
         d.see("from claude again")
         time.sleep(1)
         assert abs(rows("line 185")[-1][2] - place) <= 20, "the page moved"
+
+
+def test_agents_later_change_joins_the_other():
+    """The second agent changes the same file only when the first one's diff shows."""
+    with Desk() as d:
+        sample.fake_agents(d)
+        r = demo.shop(d)
+        lines = [f"line {i}" for i in range(1, 301)]
+        demo.write(r, "long.txt", "\n".join(lines) + "\n")
+        d.git("add", "-A", cwd=r)
+        d.git("commit", "-qm", "A long file", cwd=r)
+        d.start(r, wait="No changes")
+        d.do("add-agent")
+        d.see("Each agent gets its own copy")
+        d.answer("Add")
+        d.see("No changes yet")
+        top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
+        change = lambda who, n, text: demo.write(top / who, "long.txt", "\n".join(text if i == n else l for i, l in enumerate(lines, 1)) + "\n")
+        d.wait(lambda: (top / "codex/long.txt").exists() and (top / "claude/long.txt").exists(), "the copies")
+        change("codex", 180, "from codex")
+        rows = lambda text: [p for p in d.places() if p[0] == "PerchDiffRow" and p[6] == text]
+        d.see("long.txt")
+        d.wait(lambda: rows("from codex") and rows("from codex")[0][2] < 400, "from codex")
+        time.sleep(0.6)
+        # Somebody reads there.
+        d.x.scroll(1000, 400, 1)
+        time.sleep(0.6)
+        place = rows("from codex")[0][2]
+        change("claude", 200, "from claude")
+        d.wait(lambda: rows("from claude"), "from claude")
+        time.sleep(1)
+        assert abs(rows("from codex")[0][2] - place) <= 2, "the page moved"
+        # Both have 25 lines before their change, so it is at the same height.
+        assert abs(rows("from claude")[0][2] - place) <= 2, "not next to the other one"
 
 
 def test_agents_side_by_side():

@@ -115,6 +115,8 @@ class Desk:
         return self
 
     def __exit__(self, *e):
+        if e and e[0] and issubclass(e[0], AssertionError) and self.app and self.app.poll() is None:
+            self.shot("fail-" + sys.argv[-1])
         text = self.stop()
         known = ["gdk_frame_timings_submitted"]
         if subprocess.run(["pkg-config", "--modversion", "gtk4"], capture_output=True, text=True).stdout.startswith("4.18."):

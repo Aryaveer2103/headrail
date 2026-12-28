@@ -142,7 +142,7 @@ impl Messages {
             self.button.set_label(label);
         }
         self.then.replace(button.map(|(_, then)| then));
-        let answer = self.pressed.get().is_some_and(|at| at.elapsed() < Duration::from_secs(5));
+        let answer = self.pressed.take().is_some_and(|at| at.elapsed() < Duration::from_secs(5));
         self.still_until.set(answer.then(|| Instant::now() + STILL));
         self.shown.set_visible(true);
         self.shown.set_reveal_child(true);

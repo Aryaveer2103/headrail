@@ -4,6 +4,7 @@
 
 use crate::dialogs::{self, Form, Tone};
 use crate::diff_pane::DiffPane;
+use crate::diff_view::DiffView;
 use crate::diff_view::Purpose;
 use crate::file_list::{show_counts, show_path};
 use crate::glyph;
@@ -80,6 +81,19 @@ struct Panel {
     showing: RefCell<Option<Showing>>,
     working: RefCell<Cancel>,
     loading: Cell<bool>,
+    /// Its diff is new here, so it has no place yet to stay at.
+    fresh: Cell<bool>,
+}
+
+impl Panel {
+    /// Whether it shows what was done to this file.
+    fn has_diff_of(&self, path: &RepoPath) -> bool {
+        match self.showing.borrow().as_ref() {
+            Some(Showing::Own(_, f)) => f.path == *path,
+            Some(Showing::Direct(_, _, c)) => c.path == *path,
+            _ => false,
+        }
+    }
 }
 
 impl Panel {
@@ -157,6 +171,7 @@ impl Panel {
             showing: RefCell::default(),
             working: RefCell::default(),
             loading: Cell::default(),
+            fresh: Cell::default(),
         }
     }
 
@@ -352,15 +367,32 @@ impl Agents {
 
     /// Both panels scroll together, so the change that comes first decides.
     fn open_at_change(&self) {
-        let path = self.chosen.borrow().clone();
-        let same = |p: &&Panel| match p.showing.borrow().as_ref() {
-            Some(Showing::Own(_, f)) => Some(&f.path) == path.as_ref(),
-            Some(Showing::Direct(_, _, c)) => Some(&c.path) == path.as_ref(),
-            _ => false,
-        };
+        let Some(path) = self.chosen.borrow().clone() else { return };
+        let same = |p: &&Panel| p.has_diff_of(&path);
         let first = |p: &Panel| p.pane.view.first_change().map(|row| (row, p.pane.view.clone()));
         if let Some((row, view)) = self.panels.iter().filter(same).filter_map(first).min_by_key(|v| v.0) {
             view.open_at(row);
+        }
+    }
+
+    /// A panel got a diff. `place` is where the other one was before that.
+    fn give_place(&self, i: usize, place: f64) {
+        if self.panels.iter().any(|p| p.loading.get()) {
+            return; // The last one does it for both.
+        }
+        let fresh = [0, 1].map(|n| self.panels[n].fresh.take());
+        let path = self.chosen.borrow().clone();
+        let other = &self.panels[1 - i];
+        if !fresh[i] && !fresh[1 - i] {
+            return;
+        }
+        if fresh[i] && !fresh[1 - i] && path.is_some_and(|p| other.has_diff_of(&p)) {
+            // The second agent changed this file later. Its diff comes to where
+            // the other one is, as somebody may be reading there.
+            let views = [other, &self.panels[i]].map(|p| p.pane.view.clone());
+            DiffView::put_at(views, place, &self.scrolling);
+        } else {
+            self.open_at_change();
         }
     }
 
@@ -381,6 +413,8 @@ impl Agents {
             p.path.replace(None);
             p.showing.replace(None);
             p.direct.set(false);
+            p.loading.set(false);
+            p.fresh.set(false);
             p.pane.say("");
         }
         self.split.leave();
@@ -1133,6 +1167,9 @@ impl App {
             if p.showing.borrow().as_ref() == Some(&want) {
                 continue;
             }
+            if new || !p.has_diff_of(&path) {
+                p.fresh.set(true);
+            }
             p.showing.replace(Some(want));
             let cancel = Cancel::new();
             p.working.replace(cancel.clone()).cancel();
@@ -1155,6 +1192,7 @@ impl App {
                 let Some(app) = app.upgrade().filter(|_| !cancel.is_cancelled()) else { return };
                 let p = &app.agents.panels[i];
                 p.loading.set(false);
+                let place = app.agents.panels[1 - i].pane.view.scroll().value();
                 match r {
                     Ok(_) if same => p.pane.show_text(&name, "The same in both."),
                     Ok(d) => p.pane.show(&name, d),
@@ -1166,9 +1204,7 @@ impl App {
                     }
                 }
                 p.pane.about.set_text(&about);
-                if new && !app.agents.panels[1 - i].loading.get() {
-                    app.agents.open_at_change();
-                }
+                app.agents.give_place(i, place);
             });
         }
     }

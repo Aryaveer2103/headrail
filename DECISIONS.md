@@ -119,4 +119,6 @@ Newest last. Each entry: what, and why.
 - A diff is asked for again, up to three times, when git is ended by a signal. Git maps the files that it reads, and dies when another program makes one shorter in that moment.
 - 2026-12-28: The command is `perch-git` and the agents' copies are in `~/.local/share/perch-git`. Another app called Perch (perch-code/perch) installs itself as `~/.local/share/perch` and deletes that folder at each update, so copies in there would have been lost. The name of the app stays.
 - Agents: a file opens at its first change. What an agent writes later does not move the page.
+- If the second agent changes a file only when the diff of the first one is already open, its diff comes to the height where the other one stands. Nobody loses their place, and the two stay together.
+- A fix in Recover checks the repo against the look that its own page was made from.
 - A double click on "Undo" undoes once. The message that answers it has an "Undo" at the same place, so that one does nothing for the first 0.7 seconds. The click handler checks the time, because `can-target` did not stop the click on GTK 4.18 and 4.22.

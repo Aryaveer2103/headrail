@@ -1152,6 +1152,21 @@ impl DiffView {
         });
     }
 
+    /// Puts several views at the same height. Like `open_at`, a moment later.
+    /// `moving` is set while it does that.
+    pub fn put_at(views: [Self; 2], place: f64, moving: &Rc<Cell<bool>>) {
+        let (weak, moving, frames) = (views.each_ref().map(Self::downgrade), moving.clone(), Cell::new(0));
+        views[1].root.add_tick_callback(move |_, _| {
+            let before = moving.replace(true);
+            for v in weak.iter().filter_map(|w| w.0.upgrade()) {
+                v.root.vadjustment().set_value(place);
+            }
+            moving.set(before);
+            frames.set(frames.get() + 1);
+            if frames.get() < 4 { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+        });
+    }
+
     /// How far down the list is.
     pub fn scroll(&self) -> gtk::Adjustment {
         self.root.vadjustment()

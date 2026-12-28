@@ -958,7 +958,7 @@ impl App {
             move |_| {
                 let make = p.make.borrow().clone();
                 let Some(action) = make.and_then(|m| m().action) else { return };
-                ui::spawn(app.clone().fix(p.clone(), f.trouble, action));
+                ui::spawn(app.clone().fix(p.clone(), found.clone(), f.trouble, action));
             }
         ));
         if let Some(e) = &*r.failed.borrow() {
@@ -987,8 +987,7 @@ impl App {
         r.page.replace(Some(p));
     }
 
-    async fn fix(self: Rc<Self>, p: Rc<Page>, trouble: Trouble, action: Action) {
-        let Some(found) = self.recover.found.borrow().clone() else { return };
+    async fn fix(self: Rc<Self>, p: Rc<Page>, found: Rc<Found>, trouble: Trouble, action: Action) {
         p.quiet();
         let job = match action {
             Action::Restore(point) => return self.restore(*point, None).await,
@@ -996,7 +995,8 @@ impl App {
         };
         p.yes.set_sensitive(false);
         // The page shows what it will do. If somebody commits or switches in
-        // the meantime, that would no longer be true.
+        // the meantime, that would no longer be true. `found` is what this page
+        // was made from, not what a newer look may have found by now.
         let seen = (found.look.status.commit.clone(), found.look.status.head.clone());
         let r = self
             .act("Working on it", move |r, cache, cancel, on_line| {
