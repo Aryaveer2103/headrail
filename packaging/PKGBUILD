@@ -1,11 +1,11 @@
 # Maintainer: put your name here
-pkgname=perch-git-client
-pkgver=0.1.0_alpha
-_tag=v0.1.0-alpha
+pkgname=headrail
+pkgver=0.1.1_alpha
+_tag=v0.1.1-alpha
 pkgrel=1
 pkgdesc="Simple native git app with a review mode for changes made by coding agents"
 arch=(x86_64 aarch64)
-url="https://github.com/Aryaveer2103/perch"
+url="https://github.com/Aryaveer2103/headrail"
 license=(GPL-3.0-or-later)
 depends=(git gtk4 libadwaita glibc libgcc)
 makedepends=(cargo)
@@ -14,29 +14,29 @@ source=("$pkgname-$_tag.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
 sha256sums=(SKIP) # run updpkgsums after the tag exists
 
 prepare() {
-    cd "perch-${_tag#v}"
+    cd "headrail-${_tag#v}"
     export CARGO_HOME="$srcdir/cargo"
     cargo fetch --locked --target "$(rustc --print host-tuple)"
 }
 
 build() {
-    cd "perch-${_tag#v}"
+    cd "headrail-${_tag#v}"
     export CARGO_HOME="$srcdir/cargo" CARGO_TARGET_DIR=target
-    cargo build --frozen --release -p perch
+    cargo build --frozen --release -p headrail
 }
 
 check() {
-    cd "perch-${_tag#v}"
+    cd "headrail-${_tag#v}"
     export CARGO_HOME="$srcdir/cargo" CARGO_TARGET_DIR=target
-    cargo test --frozen --release -p perch-core
+    cargo test --frozen --release -p headrail-core
 }
 
 package() {
-    cd "perch-${_tag#v}"
-    local id=io.github.aryaveer2103.Perch
-    install -Dm755 target/release/perch "$pkgdir/usr/bin/perch-git"
+    cd "headrail-${_tag#v}"
+    local id=io.github.aryaveer2103.Headrail
+    install -Dm755 target/release/headrail "$pkgdir/usr/bin/headrail"
     install -Dm644 "data/$id.desktop" -t "$pkgdir/usr/share/applications"
     install -Dm644 "data/$id.metainfo.xml" -t "$pkgdir/usr/share/metainfo"
-    install -Dm644 data/icons/scalable/apps/perch.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
-    install -Dm644 data/icons/symbolic/apps/perch-symbolic.svg "$pkgdir/usr/share/icons/hicolor/symbolic/apps/$id-symbolic.svg"
+    install -Dm644 data/icons/scalable/apps/headrail.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+    install -Dm644 data/icons/symbolic/apps/headrail-symbolic.svg "$pkgdir/usr/share/icons/hicolor/symbolic/apps/$id-symbolic.svg"
 }

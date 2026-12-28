@@ -4,64 +4,64 @@ Newest last. Each entry: what, and why.
 
 - 2026-12-23: Toolchain found: Rust 1.100.1, GTK 4.24.2, libadwaita 1.10.0, GtkSourceView 5.22.0, git 2.56.1, gh 2.106.0.
 - 2026-12-23: Missing: xdotool, flatpak-builder, valgrind, a window manager for Xvfb. So the app is driven under Xvfb by other means, and the Flatpak manifest cannot be built here. That must be stated wherever the manifest is mentioned.
-- 2026-12-23: Perch wants to be the simplest native git app on Linux for someone who knows GitHub Desktop, with review of AI changes built in. When simple and powerful conflict, simple wins. Undo and AI review already exist elsewhere, so we never claim to have invented them.
+- 2026-12-23: Headrail wants to be the simplest native git app on Linux for someone who knows GitHub Desktop, with review of AI changes built in. When simple and powerful conflict, simple wins. Undo and AI review already exist elsewhere, so we never claim to have invented them.
 - 2026-12-23: Research result: Gitust and Gitte already cover the everyday workflow natively. Focus goes to simplicity and Review mode. No tool called "diffie" was found in three tries; docs/scope.md says so.
-- 2026-12-23: No staging area in the UI, as in GitHub Desktop. Perch compares HEAD with the working files.
+- 2026-12-23: No staging area in the UI, as in GitHub Desktop. Headrail compares HEAD with the working files.
 - 2026-12-23: Commits are built in a temporary copy of the index and made with the normal `git commit`, so hooks and signing work and a failed commit leaves the real index alone.
 - 2026-12-23: Partial commits build the new file content from the old blob plus the chosen lines, instead of using `git apply`. The result is exact and never fuzzy.
-- 2026-12-23: Checkpoints and recovery points are commits under refs/perch/. They store raw file bytes with no filters, so mixed line endings come back exactly. The refs keep them safe from git gc.
+- 2026-12-23: Checkpoints and recovery points are commits under refs/headrail/. They store raw file bytes with no filters, so mixed line endings come back exactly. The refs keep them safe from git gc.
 - 2026-12-23: Background reads turn off hooks, fsmonitor, external diff and textconv. A repo whose own config defines filters or other programs is not opened until the user says they trust it.
-- 2026-12-23: Status does not look inside submodules, because that would use the submodule's own config. Perch shows that a submodule points at a new commit, and says it does not show edits inside it.
+- 2026-12-23: Status does not look inside submodules, because that would use the submodule's own config. Headrail shows that a submodule points at a new commit, and says it does not show edits inside it.
 - 2026-12-23: Syntax colours use a small line lexer of our own, not syntect or GtkSourceView. Less memory and start-up work, and it only runs on visible lines.
 - 2026-12-23: Diffs use a virtualised GtkListView, one accessible row per line. It keeps the scroll position when lines are inserted above.
 - 2026-12-23: Status shows a rename as one deleted and one new file until it is committed. History detects renames.
-- 2026-12-23: Test runs found and fixed three git traps: (1) `git switch`, `merge` and friends silently overwrite ignored files, so Perch passes --no-overwrite-ignore. (2) A copied index needs its old timestamp, or edits from the same clock tick are missed. (3) --literal-pathspecs is inherited by hooks and by `git stash`, so it is only used for Perch's own commands.
+- 2026-12-23: Test runs found and fixed three git traps: (1) `git switch`, `merge` and friends silently overwrite ignored files, so Headrail passes --no-overwrite-ignore. (2) A copied index needs its old timestamp, or edits from the same clock tick are missed. (3) --literal-pathspecs is inherited by hooks and by `git stash`, so it is only used for Headrail's own commands.
 - 2026-12-23: When neighbouring lines changed together, a partial choice puts the kept old lines before the new ones, exactly like `git add --patch`.
-- 2026-12-23: Deleted branches and dropped stashes are kept under refs/perch-deleted/ so they can come back.
+- 2026-12-23: Deleted branches and dropped stashes are kept under refs/headrail-deleted/ so they can come back.
 - 2026-12-23: Recovery points older than 60 days are removed, but the newest 20 always stay. Checkpoints are only deleted by the user.
 - 2026-12-23: Test programs run side by side with scripts/test-core.sh. It fails if no test program was built, because an empty list once looked like success.
 - 2026-12-23: Messages replace each other instead of queueing. Otherwise "Undo" could belong to an older action.
 - 2026-12-23: When a file changes while only some lines are ticked, the ticks move along and new lines stay out, because nobody has seen them yet.
 - 2026-12-23: Click-through tests run in the system temp folder and refuse to start inside any repo.
-- 2026-12-23: The app ID is io.github.aryaveer2103.Perch. scripts/set-id.sh changes it everywhere, for example in a fork.
+- 2026-12-23: The app ID is io.github.aryaveer2103.Headrail, the name of the GitHub account and the app.
 - 2026-12-23: Review marks are kept separately for each checkpoint. "Mark as reviewed" marks what is on the screen, never a newer version that arrived a moment ago.
 - 2026-12-23: Review compares with a checkpoint that the user picks, or with the last commit. Commits made by an agent do not hide anything.
 - 2026-12-23: Conflicts are settled inside the Changes view, not in a separate window. Choosing a version can be undone: git remembers the versions of a conflict until the merge is over.
 - 2026-12-23: Copying a commit (cherry-pick) starts from "Other branch" in History, because copying a commit that is already here does nothing.
-- 2026-12-23: Perch asks `gh` for pull requests and never touches its login. It fetches with git itself instead of `gh pr checkout`, so switching saves a recovery point like every other switch.
+- 2026-12-23: Headrail asks `gh` for pull requests and never touches its login. It fetches with git itself instead of `gh pr checkout`, so switching saves a recovery point like every other switch.
 - 2026-12-23: A pull request from a fork becomes the local branch `pr-<number>`. It only moves forwards, so own commits on it are never lost.
 - 2026-12-23: Pictures are opened only if their header says a sane size (at most 50 million pixels), because a tiny file can unpack to gigabytes.
 - 2026-12-23: Editors and terminals come from a fixed list and are started directly. There is no free text command, because that would need a shell or our own quoting rules.
 - 2026-12-23: "Put back" for one file in Review mode asks nothing. It saves a recovery point and offers Undo. "Restore all" still asks.
 - 2026-12-23: Below 860 px the layout gets narrow: smaller sidebar, history files above the diff.
-- 2026-12-23: The desktop file does not claim folders (inode/directory), because installing Perch could make it the program that opens all folders.
+- 2026-12-23: The desktop file does not claim folders (inode/directory), because installing Headrail could make it the program that opens all folders.
 - 2026-12-23: Launch pictures and video come from the debug build, because only that has the click positions for scripts. The interface is the same.
 - 2026-12-23: A repo whose core.worktree points somewhere that does not point back is refused. Discarding there could delete files outside the repo.
 - 2026-12-23: The last commit cannot be undone when it is a merge. Reverting works.
 - 2026-12-23: In a diff with more than 40 very long lines, only 300 letters of each line are shown. The list prepares 200 lines at a time, and 4000 letters in each took two seconds.
-- 2026-12-23: Perch limits the C allocator to two heaps and gives memory back after big jobs. That halved the memory in the worst case.
+- 2026-12-23: Headrail limits the C allocator to two heaps and gives memory back after big jobs. That halved the memory in the worst case.
 - 2026-12-23: The release tarball is built with remapped paths, because Rust writes source paths, and so the user name, into the program.
 - 2026-12-23: Checkpoints remember the exact permissions of files. Git only knows if a file can be run, so with umask 002 a script came back as 755 instead of 775. Restoring to what was there is the promise, so the code was fixed and not the tests. A file that git sees as unchanged is left alone, also its permissions.
 - 2026-12-23: Seven larger features come before the first release. Each one had to be solid before the next was begun.
 - 2026-12-23: The prompt that a hook receives is never stored or logged, not even its first words.
-- 2026-12-23: Our own Markdown reader (perch-core/src/markdown.rs) and no library, because a label needs Pango markup and pictures must never be loaded. Links that are not web pages stay plain text.
+- 2026-12-23: Our own Markdown reader (headrail-core/src/markdown.rs) and no library, because a label needs Pango markup and pictures must never be loaded. Links that are not web pages stay plain text.
 - 2026-12-23: A new repo on GitHub is private unless the user switches that off. Creating one cannot be cancelled halfway, because then nobody would know whether it exists.
 - 2026-12-23: Boxes inside list rows use `ui::cell`, never `gtk::Box::new`. The reason is written there. perf cannot run here without changing a system setting, so the cause was found with a small sampler and a debugger breakpoint.
 - 2026-12-23: Bringing a stash back is our own three-way merge (git merge-tree) into the working files, not `git stash pop`. Pop refuses as soon as a file has other changes, and that is normal after putting only some lines aside. Either everything fits or nothing changes. Only if no changed file is in the way may git leave conflicts to settle.
 - 2026-12-23: Single lines of a new file cannot be put aside, only the whole file. A stash has no place for half of a new file.
-- 2026-12-23: Helper commits made by Perch (stash, checkpoints) carry the name "Perch", so they work before git knows the user's name.
+- 2026-12-23: Helper commits made by Headrail (stash, checkpoints) carry the name "Headrail", so they work before git knows the user's name.
 - 2026-12-23: One process, one window per repo. "Quit" (Ctrl+Q) closes all windows and remembers them; "Close this window" is Ctrl+W. Windows closed within two seconds of each other count as one step, because logging out closes them one by one.
 - 2026-12-23: The Undo button of a message works only while the repo that it belongs to is still open in that window.
 - 2026-12-23: The menu got one new entry only, "Open in a new window", at the foot of the list of repos.
-- 2026-12-23: Automatic checkpoints for Codex go into the user's own hooks.json, because the file in the project is shared through git. The entry says --only-chosen, so Perch does nothing in repos where it is off, and Codex needs one approval for all repos.
-- 2026-12-23: The entry in the agent's settings is added as text and checked by reading the result, so the user's layout stays. Comments or an unknown form: Perch changes nothing and says so.
-- 2026-12-23: The hook runs before the agent goes on, not in the background, or the agent could change files first. Perch gives up after 5 seconds, and Review says that a checkpoint is missing.
+- 2026-12-23: Automatic checkpoints for Codex go into the user's own hooks.json, because the file in the project is shared through git. The entry says --only-chosen, so Headrail does nothing in repos where it is off, and Codex needs one approval for all repos.
+- 2026-12-23: The entry in the agent's settings is added as text and checked by reading the result, so the user's layout stays. Comments or an unknown form: Headrail changes nothing and says so.
+- 2026-12-23: The hook runs before the agent goes on, not in the background, or the agent could change files first. Headrail gives up after 5 seconds, and Review says that a checkpoint is missing.
 - 2026-12-23: The prompt that the agent sends is thrown away unread. A test searches the whole home folder and all git objects for it.
-- 2026-12-23: Claude Code's local settings file must be ignored by git. Perch offers a line for .gitignore, as it never edits files inside .git.
+- 2026-12-23: Claude Code's local settings file must be ignored by git. Headrail offers a line for .gitignore, as it never edits files inside .git.
 - 2026-12-23: Cleaning up commits does not use `git rebase`. New commits are built on the side with merge-tree and commit-tree, the final files are compared, and one update-ref moves the branch. So there is no half-done state, and the working files are never touched.
 - 2026-12-23: Cleaning up covers only commits that are on no server, have no tag and are no merge, and that sit on top of the branch. There is no "do it anyway".
 - 2026-12-23: Dropping one commit onto another always shows the combined message first, because a slip of the mouse should not combine anything. Moving asks nothing, as it has Undo.
-- 2026-12-23: "Oh no" lists all problems but puts those that fit first. For the others it says why it does nothing. If the server has older versions of the user's own commits, Perch does not guess.
+- 2026-12-23: "Oh no" lists all problems but puts those that fit first. For the others it says why it does nothing. If the server has older versions of the user's own commits, Headrail does not guess.
 - 2026-12-23: Taking a file out of commits works for the whole file, not for the line with the password. The file then shows up as a change, where the line can be removed. Commits that held nothing else go away.
 - 2026-12-23: For a password on the server there is no button that changes old commits. The first thing on that page is to change it at the service.
 - 2026-12-23: Undo refuses when the result was pushed meanwhile, also for cleaned up commits. Going back would leave two versions of the same work.
@@ -70,46 +70,46 @@ Newest last. Each entry: what, and why.
 - 2026-12-23: Dragging commits works only in "This branch". In the graph, rows next to each other often do not belong together.
 - 2026-12-23: Workspaces start from the last commit, not from uncommitted changes. The dialog says so. Mixing both would make "keep this one" hard to understand.
 - 2026-12-23: "Keep this one" brings everything over or nothing. If the same places changed in both, it names the files and explains the way over a commit and a merge, where conflicts can be settled one by one.
-- 2026-12-23: Perch cannot know if an agent is finished or crashed. It shows which programs run in the folder, and nothing more.
+- 2026-12-23: Headrail cannot know if an agent is finished or crashed. It shows which programs run in the folder, and nothing more.
 - 2026-12-23: Removing a workspace needs a saved copy of all files, and a second look right before, so an agent that still writes keeps its folder. Its branch stays if it has commits.
 - 2026-12-23: No field for the task. Passing a text to an agent would mean options, and a text that starts with "-" could turn into one.
 - 2026-12-23: The switch for the graph shows up only if there is another branch. The first look at History stays as simple as it was.
-- 2026-12-23: A recovery point is tried five times within a fraction of a second if files change while it is saved. After that Perch does nothing and says so.
+- 2026-12-23: A recovery point is tried five times within a fraction of a second if files change while it is saved. After that Headrail does nothing and says so.
 
 ## New interface (2026-12-28)
 - One set of colours at a time, at the root of the stylesheet, loaded again when dark, contrast or the other colours change. Tooltips and dragged rows are outside every window and need them too.
 - Views are in the side list and in Ctrl+1 to Ctrl+7 in the same order. The old extra shortcuts for agents, stashes and recovery still work.
 - The filled button at the top shows only what makes sense next: Pull, Push or Publish. Fetch is always there. All four are in the menu.
-- The number of pull requests shows only after that view was opened, because Perch asks the network for nothing that nobody asked for.
+- The number of pull requests shows only after that view was opened, because Headrail asks the network for nothing that nobody asked for.
 - "Use ours" always means the user's own work. Git swaps the two sides during a rebase, and nobody should have to know that. The buttons on a hunk settle only that hunk, with Undo. A file counts as resolved only when the user says so.
 - Stash on a hunk happens at once and has Undo. Discard asks, as before.
 - Review keeps a "Mark reviewed" on every hunk, though the drawing has none. It worked before, so it stays.
 - The title of a hunk is the line that git found. Import lines are left out, as they name no place. The drawing shows the nearest function, which git does not know for every language.
 - In a narrow window a message has its own line at the foot. Every corner has a button that it would cover.
-- Agents: the drawing has the task as its title. The user can write it down when adding agents. It is saved in Perch's own checkpoint of the copy, in no file, and no agent gets it.
+- Agents: the drawing has the task as its title. The user can write it down when adding agents. It is saved in Headrail's own checkpoint of the copy, in no file, and no agent gets it.
 - Agents: each panel shows what its agent did since the start, as drawn. "Compare with codex" in the menu of a panel shows one against the other, which the old window did.
 - Agents: the menu of a panel (three dots) is not in the drawing. It holds what the old cards had: terminal, own window, direct comparison, remove.
 - Agents: 25 unchanged lines around a change instead of 3, so that two versions stand next to each other for longer. There is no hunk line above the first one.
 - Branches that are open in another folder are not in the list at the side. Git cannot switch to them, and those of the agents have their own view.
 - Forms scroll when the window is too low, and grow otherwise.
 - History: commits that are on no server come first, as a group of their own. A commit on a server never has one of them as a parent, so the lines still go only down. Without a server, or if there are more of them than the page shows, there is one group.
-- History: the four colours of the graph in the drawing are not apart enough for people who see red and green alike (2.2 where 10 is needed). Perch uses the closest set of six that passes its own test.
+- History: the four colours of the graph in the drawing are not apart enough for people who see red and green alike (2.2 where 10 is needed). Headrail uses the closest set of six that passes its own test.
 - History: a branch keeps its lane down to the commit where it started, as drawn. From the seventh lane on it joins earlier, because there is no room.
 - History: a search looks at messages first and then at file names, which takes git longer. What it finds joins the list.
 - History: "Undo" is the git revert of the drawing. Its name for screen readers is "Undo this commit", as messages have an Undo too.
 - History: "Show another branch" next to the two switches is not in the drawing. It worked before.
 - Recover: the old list had fewer entries. "Forgot a file" and "Wrong message" are apart now, as drawn, and "Go back to an earlier state" is new in the list. That makes 13.
 - Recover: "Pushed something by mistake" never counts as found, because every pushed commit would look like it. A deleted branch counts only if no other branch or tag has its newest commit. Deleting a merged branch is normal.
-- Recover: no git commands are shown for taking files out of commits, for stopping to track a file and for bringing back what Perch saved. There is no short plain equivalent that gives the same result.
+- Recover: no git commands are shown for taking files out of commits, for stopping to track a file and for bringing back what Headrail saved. There is no short plain equivalent that gives the same result.
 - Recover: after moving commits the new branch is the marked one, because that is where the user is then. The drawing marks main.
 - Recover: the number field has buttons for less and more, and an existing branch can be chosen. The old window could do both.
 - Recover: a fix does nothing if the branch or its newest commit changed since the page was drawn. Otherwise it would do something other than what it shows.
 - Recover: the last fix stays at the top of the list with its Undo until the next fix or until the repo is closed.
-- Pull requests: Perch asks GitHub when the screen is opened, at most once a minute, and when "Refresh" is pressed. Saving a file never asks. The files of a pull request are read when it is chosen.
+- Pull requests: Headrail asks GitHub when the screen is opened, at most once a minute, and when "Refresh" is pressed. Saving a file never asks. The files of a pull request are read when it is chosen.
 - Pull requests: the state of the checks is a word. Only a failed one has a colour, amber, because green and red are for code.
 - Stashes: "Apply" keeps the stash and "Pop" removes it, as in git. Both have Undo, Delete too.
-- The icon is a line with a commit on it, which is also the letter P. Two shapes, so it stays readable at 16 px.
-- 2026-12-28: Replacing or deleting a file swaps it out in one step and then looks at what came out (renameat2). If another program wrote to it a moment before, it goes back and Perch stops. Before, `git restore`, `git stash` and `git checkout-index` did this without a second look, and a stress test lost a write. Git now writes old versions into a folder inside .git first. Switching, merging and `reset --keep` are still git's own work, with git's own checks.
+- The icon was a line with a commit on it, which is also the letter P. Since the new name it is two rails with a commit between them, which is also an H. Three shapes, so it stays readable at 16 px.
+- 2026-12-28: Replacing or deleting a file swaps it out in one step and then looks at what came out (renameat2). If another program wrote to it a moment before, it goes back and Headrail stops. Before, `git restore`, `git stash` and `git checkout-index` did this without a second look, and a stress test lost a write. Git now writes old versions into a folder inside .git first. Switching, merging and `reset --keep` are still git's own work, with git's own checks.
 - Discard keeps the permissions that a file has, unless git's "can be run" must change. `git restore` made a new file with the usual ones.
 - Review compares up to six files at the same time, and a comparison that is stopped keeps what it finished.
 - A dropped commit may also land on the headings of History: on "Not pushed" it becomes the newest, on the heading below it becomes the oldest that is not pushed.
@@ -117,8 +117,19 @@ Newest last. Each entry: what, and why.
 - The list beside a diff is at least 300 px wide, so that "Commit 4 to main" fits. A small window makes it smaller for a while and does not change the width that the user chose.
 - Review keeps comparing with what the user chose, also when an agent's checkpoint is new. Changing it by itself would take away the place in a running review.
 - A diff is asked for again, up to three times, when git is ended by a signal. Git maps the files that it reads, and dies when another program makes one shorter in that moment.
-- 2026-12-28: The command is `perch-git` and the agents' copies are in `~/.local/share/perch-git`. Another app called Perch (perch-code/perch) installs itself as `~/.local/share/perch` and deletes that folder at each update, so copies in there would have been lost. The name of the app stays.
 - Agents: a file opens at its first change. What an agent writes later does not move the page.
 - If the second agent changes a file only when the diff of the first one is already open, its diff comes to the height where the other one stands. Nobody loses their place, and the two stay together.
 - A fix in Recover checks the repo against the look that its own page was made from.
 - A double click on "Undo" undoes once. The message that answers it has an "Undo" at the same place, so that one does nothing for the first 0.7 seconds. The click handler checks the time, because `can-target` did not stop the click on GTK 4.18 and 4.22.
+
+## 2026-12-28: The new name
+- The app was called Perch until 0.1.0-alpha. Another git app had that name first, so it is Headrail now: HEAD and guardrail. No other developer tool or Linux app of that name was found on GitHub, AUR, Flathub, crates.io, npm or PyPI.
+- Old checkpoints, recovery points and deleted branches stay under `refs/perch` and `refs/perch-deleted`. Headrail reads both names and writes only its own. Renaming the refs would have broken a Perch that is still open, and could fail halfway.
+- The settings of Perch are read once, when there are none yet, and its file stays as it is. So the old program still works. A damaged old file is ignored and not renamed.
+- The copies for agents stay where they are. Git knows their folders. New ones go to `~/.local/share/headrail`.
+- An entry in an agent's settings is ours if it has the form that we write, whatever the program is called. So "off" removes the one of Perch, and "on" replaces it. Codex asks for its approval again, because the command is another one.
+- When an entry still starts `perch-git`, or a program that is gone, Review says so. Otherwise checkpoints would stop without a word after Perch is removed. Headrail does not change the agent's settings by itself.
+- Installing Headrail does not remove Perch. `install.sh --remove-perch` does, and only its own files.
+
+## 2026-12-28: A fix that checked the wrong thing
+- `test_recover_does_only_what_it_showed` failed once on GitHub. A click only puts the fix in line. If a newer look at the repo arrived before it ran, the fix was checked against that look and not against its page, so one commit too many moved to the other branch, with Undo. The check now uses the look of the page. `test_recover_checks_against_what_it_showed` holds that moment open: the old check fails there with the same message, the new one passes.

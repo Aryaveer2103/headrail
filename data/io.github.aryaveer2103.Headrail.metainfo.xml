@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.aryaveer2103.Headrail</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Headrail</name>
+  <summary>See every change before you commit it</summary>
+  <developer id="io.github.aryaveer2103">
+    <name>The Headrail contributors</name>
+  </developer>
+  <description>
+    <p>Headrail is a native git app. You see what changed, tick the files, hunks or lines you want, and commit them. There is no staging area to learn.</p>
+    <ul>
+      <li>Review: save a checkpoint before a coding agent starts, watch its changes arrive, and get simple warnings about deleted tests, possible secrets and new dependencies</li>
+      <li>Agents: give two to four of them the same task, compare the results file by file and keep one</li>
+      <li>History: a graph of all branches, and commits that you can reorder, squash, reword and split before you push</li>
+      <li>Recover: help with a commit on the wrong branch, lost changes, a deleted branch and more, with the git commands and an undo</li>
+    </ul>
+    <p>Headrail uses the git program on your computer. It has no accounts, no telemetry and no AI. It is not made by or connected with GitHub.</p>
+  </description>
+  <launchable type="desktop-id">io.github.aryaveer2103.Headrail.desktop</launchable>
+  <categories>
+    <category>Development</category>
+    <category>RevisionControl</category>
+  </categories>
+  <icon type="stock">io.github.aryaveer2103.Headrail</icon>
+  <url type="homepage">https://github.com/Aryaveer2103/headrail</url>
+  <url type="bugtracker">https://github.com/Aryaveer2103/headrail/issues</url>
+  <url type="vcs-browser">https://github.com/Aryaveer2103/headrail</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/Aryaveer2103/headrail/v0.1.1-alpha/docs/launch/changes.png</image>
+      <caption>Commit files, hunks or single lines</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Aryaveer2103/headrail/v0.1.1-alpha/docs/launch/review.png</image>
+      <caption>Review warns about a deleted test</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Aryaveer2103/headrail/v0.1.1-alpha/docs/launch/agents.png</image>
+      <caption>The same file from two coding agents</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Aryaveer2103/headrail/v0.1.1-alpha/docs/launch/history.png</image>
+      <caption>All branches as a graph</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Aryaveer2103/headrail/v0.1.1-alpha/docs/launch/recover.png</image>
+      <caption>Moving commits off the wrong branch</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <branding>
+    <color type="primary" scheme_preference="light">#a9c9e8</color>
+    <color type="primary" scheme_preference="dark">#1d3b57</color>
+  </branding>
+  <requires>
+    <display_length compare="ge">480</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <provides>
+    <binary>headrail</binary>
+  </provides>
+  <replaces>
+    <id>io.github.aryaveer2103.Perch</id>
+  </replaces>
+  <releases>
+    <release version="0.1.1~alpha" date="2026-12-28" type="development">
+      <description>
+        <p>New name: Perch is now Headrail. It takes over the settings, checkpoints, deleted branches and agents' copies of Perch.</p>
+      </description>
+    </release>
+    <release version="0.1.0~alpha" date="2026-12-28" type="development">
+      <description>
+        <p>First public test version, called Perch.</p>
+      </description>
+    </release>
+  </releases>
+</component>

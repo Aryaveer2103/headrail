@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- A line with a commit on it, which is also a P. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <rect x="8.500" y="8.500" width="111" height="111" rx="23.500" fill="#17191c" stroke="#3f444b"/>
-  <circle cx="70" cy="54" r="22" fill="none" stroke="#74afe0" stroke-width="14"/>
-  <path d="M33 25h15v79h-15z" fill="#eceef1"/>
-</svg>

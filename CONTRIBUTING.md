@@ -6,7 +6,7 @@ Thank you for looking. Small fixes are welcome without asking first. For somethi
 
 You need Rust 1.92 or newer, git, and the development files of GTK 4.16 and libadwaita 1.6 or newer.
 
-    cargo run -p perch
+    cargo run -p headrail
 
 Please do not test on a repo that you care about. This makes a harmless one:
 
@@ -16,12 +16,12 @@ Please do not test on a repo that you care about. This makes a harmless one:
 
     scripts/check.sh
 
-It runs the formatter, clippy, all tests, and then uses the real app on virtual displays. The last part needs `Xvfb`, `at-spi2-core`, `python-gobject` and ImageMagick. If you only touch the engine, `cargo test -p perch-core` is enough while you work.
+It runs the formatter, clippy, all tests, and then uses the real app on virtual displays. The last part needs `Xvfb`, `at-spi2-core`, `python-gobject` and ImageMagick. If you only touch the engine, `cargo test -p headrail-core` is enough while you work.
 
 ## Where things are
 
-- `crates/perch-core`: everything about git and reviewing. No interface code. Start with `git.rs`, which runs git, and `snapshot.rs`, which saves checkpoints.
-- `crates/perch`: the app. `window.rs` holds the open repo and the list of actions. Each view has its own file.
+- `crates/headrail-core`: everything about git and reviewing. No interface code. Start with `git.rs`, which runs git, and `snapshot.rs`, which saves checkpoints.
+- `crates/headrail`: the app. `window.rs` holds the open repo and the list of actions. Each view has its own file.
 - `scripts/ui`: click-through tests in Python. Each function in `cases.py` is one story.
 - `DECISIONS.md`: why things are the way they are.
 
@@ -34,6 +34,6 @@ It runs the formatter, clippy, all tests, and then uses the real app on virtual 
 5. **Plain words.** Buttons use the normal git words: Fetch, Stash, Squash. Dialogs, hints and errors explain them for someone who has used git for a week.
 6. **Simple beats powerful.** `docs/scope.md` lists what we leave out on purpose.
 
-You may use AI tools. Read what they wrote, run the checks, and be ready to explain your change. Most of Perch was written with Claude Code, and the same rules apply to it.
+You may use AI tools. Read what they wrote, run the checks, and be ready to explain your change. Most of Headrail was written with Claude Code, and the same rules apply to it.
 
-Perch is under the GPL, version 3 or later. By sending a change you agree to publish it under that licence.
+Headrail is under the GPL, version 3 or later. By sending a change you agree to publish it under that licence.

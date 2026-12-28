@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Measures the release build and compares it with the targets.
 
-    cargo build --release -p perch && cargo build --release -p perch-core --example bench
+    cargo build --release -p headrail && cargo build --release -p headrail-core --example bench
     scripts/bench.py [--quick] [--write]      # --write updates docs/performance.md
 
 Everything runs on a private virtual display with made-up repos."""
@@ -14,7 +14,7 @@ import demo
 from drive import APP_ID, Desk
 
 QUICK = "--quick" in sys.argv
-BIN = ROOT / "target/release/perch"
+BIN = ROOT / "target/release/headrail"
 CORE = ROOT / "target/release/examples/bench"
 results = []
 
@@ -136,11 +136,11 @@ def scroll(d, bus, x, y, seconds):
 
 def main():
         # What a normal desktop uses, though without a graphics card here.
-    renderer = os.environ.setdefault("PERCH_UI_RENDERER", "gl")
+    renderer = os.environ.setdefault("HEADRAIL_UI_RENDERER", "gl")
     print(f"drawing with {renderer}")
     with Desk(binary=BIN) as d:
         # Reading the screen for tests costs memory, so it is off here.
-        d.env |= {"PERCH_TIMING": "1", "GTK_A11Y": "none"}
+        d.env |= {"HEADRAIL_TIMING": "1", "GTK_A11Y": "none"}
         d.wait = lambda test, what="", seconds=5: time.sleep(0.3)
         code = d.dir / "home/code"
         small = [demo.shop(d, f"shop-{i}") for i in range(3)]

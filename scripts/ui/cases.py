@@ -1,4 +1,4 @@
-"""What a person does with Perch, step by step, and what must be true after."""
+"""What a person does with Headrail, step by step, and what must be true after."""
 
 import shutil, pathlib, subprocess, threading, time
 
@@ -455,7 +455,7 @@ def test_look_inside_one_file():
 
 
 def windows(d, *names):
-    want = sorted(f"{n} \u2013 Perch" for n in names)
+    want = sorted(f"{n} \u2013 Headrail" for n in names)
     d.wait(lambda: d.titles() == want, f"the windows {want}")
 
 
@@ -475,7 +475,7 @@ def test_several_windows():
         # Two actions at the same moment. Each one stays in its own repo.
         demo.write(a, "a.txt", "from one\n")
         demo.write(b, "b.txt", "from two\n")
-        points = lambda r: d.git("for-each-ref", "--format=%(refname)", "refs/perch/checkpoint", cwd=r).count("\n")
+        points = lambda r: d.git("for-each-ref", "--format=%(refname)", "refs/headrail/checkpoint", cwd=r).count("\n")
         for _ in range(3):
             d.do("checkpoint", pause=0, window=1)
             d.do("checkpoint", pause=0, window=2)
@@ -493,7 +493,7 @@ def test_several_windows():
         d.wait(lambda: not (a / "a.txt").exists(), "the change in one to go")
         assert d.git("stash", "list", cwd=a) and not d.git("stash", "list", cwd=b)
         # The list of repos for a new window.
-        d.config_file = d.dir / "home/.config/perch/settings.json"
+        d.config_file = d.dir / "home/.config/headrail/settings.json"
         d.again(c)
         windows(d, "one", "two", "three")
         d.do("close-window", window=2)
@@ -540,7 +540,7 @@ def test_quit_with_something_open():
         time.sleep(0.5)
         d.do("quit", window=2)
         d.wait_end()
-        file = d.dir / "home/.config/perch/settings.json"
+        file = d.dir / "home/.config/headrail/settings.json"
         assert {pathlib.Path(w["repo"]).name for w in json.loads(file.read_text())["windows"]} == {"one", "two"}
         d.start()
         windows(d, "one", "two")
@@ -563,7 +563,7 @@ def test_a_closed_window_leaves_nothing_behind():
             time.sleep(0.4)
             d.do("close-window", window=i + 2)
             windows(d, "one")
-            size = json.loads((d.dir / "home/.config/perch/settings.json").read_text())
+            size = json.loads((d.dir / "home/.config/headrail/settings.json").read_text())
             assert (size["width"], size["height"]) == d.size, "the next window has another size"
         time.sleep(1)
         alive = collections.Counter(p[6] for p in d.places() if p[0] == "Alive")
@@ -623,7 +623,7 @@ def test_checkpoints_when_an_agent_starts():
         codex, claude = home / ".codex/hooks.json", a / ".claude/settings.local.json"
         mine = '{\n    "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}\n}\n'
         codex.write_text(mine)
-        points = lambda r: d.git("for-each-ref", "--format=%(contents:subject)", "refs/perch/checkpoint", cwd=r).split("\n")[:-1]
+        points = lambda r: d.git("for-each-ref", "--format=%(contents:subject)", "refs/headrail/checkpoint", cwd=r).split("\n")[:-1]
         d.start(a, wait="Current repo: one")
         d.do("agent-checkpoints")
         d.see("Checkpoints for your agent")
@@ -652,7 +652,7 @@ def test_checkpoints_when_an_agent_starts():
         # Nothing changed: no new one. A huge prompt does no harm.
         hook(d, claude, a, "SECRET-PROMPT" * 100_000)
         assert len(points(a)) == 2
-        # The prompt is nowhere: not in git, not in Perch's own files.
+        # The prompt is nowhere: not in git, not in Headrail's own files.
         found = subprocess.run(["grep", "-rlaF", "SECRET-PROMPT", str(d.dir)], capture_output=True, text=True).stdout
         assert not found, found
         assert b"SECRET" not in subprocess.run(["git", "cat-file", "--batch-all-objects", "--batch"], cwd=a, env=d.env, capture_output=True, check=True).stdout
@@ -693,8 +693,114 @@ def test_checkpoints_when_an_agent_starts():
         d.press("Save", exact=True)
         d.gone("Checkpoints for your agent")
         assert codex.read_text() == mine and not claude.exists()
-        kept = sorted(f.name.split("-", 2)[2] for f in (home / ".local/state/perch/settings-backups").iterdir())
+        kept = sorted(f.name.split("-", 2)[2] for f in (home / ".local/state/headrail/settings-backups").iterdir())
         assert kept == ["gitignore", "hooks.json", "hooks.json", "settings.local.json"], kept
+
+
+def as_perch_left_it(d, repo):
+    """Until 0.1.0-alpha the app was called Perch. Gives everything the names from then."""
+    home = d.dir / "home"
+    for l in d.git("for-each-ref", "--format=%(refname)", "refs/headrail/", "refs/headrail-deleted/", cwd=repo).split():
+        id = d.git("rev-parse", l, cwd=repo).strip()
+        if l.startswith("refs/headrail/"):
+            old = d.git("cat-file", "commit", l, cwd=repo).replace("\nheadrail: {", "\nperch: {").replace("Headrail <headrail@localhost>", "Perch <perch@localhost>")
+            (d.dir / "commit").write_text(old)
+            id = d.git("hash-object", "-t", "commit", "-w", str(d.dir / "commit"), cwd=repo).strip()
+        d.git("update-ref", l.replace("refs/headrail", "refs/perch"), id, cwd=repo)
+        d.git("update-ref", "-d", l, cwd=repo)
+    (home / ".config/headrail").rename(home / ".config/perch")
+    (home / ".local/state/headrail").rename(home / ".local/state/perch")
+
+
+def test_everything_from_perch_is_still_there():
+    """Settings, checkpoints, deleted branches, copies for agents and the entries in their settings."""
+    import json
+    with Desk() as d:
+        sample.fake_agents(d)
+        r, other = demo.shop(d), demo.shop(d, "other", server=False)
+        home = d.dir / "home"
+        (home / ".codex").mkdir(exist_ok=True)
+        (home / ".claude").mkdir(exist_ok=True)
+        codex, claude = home / ".codex/hooks.json", r / ".claude/settings.local.json"
+        mine = '{\n    "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}\n}\n'
+        codex.write_text(mine)
+        # The copies of Perch were in this folder. Git writes down the real one.
+        share = home / ".local/share"
+        (share / "perch-git").mkdir(parents=True)
+        (share / "headrail").symlink_to(share / "perch-git")
+        d.start(other, wait="Current repo: other")
+        d.stop_app()
+        d.start(r, wait="Current repo: tea-shop")
+        d.do("agent-checkpoints")
+        d.see("Checkpoints for your agent")
+        d.click("Its settings for this folder")
+        d.click("Its settings for all projects")
+        d.see("everything else in it stays")
+        d.press("Save", exact=True)
+        d.see("One more step in Codex")
+        d.press("Close", exact=True) if d.find("Close", "button", exact=True) else d.key("esc")
+        demo.write(r, "notes.txt", "from the time of Perch\n")
+        assert len(hook(d, claude, r)) == 1
+        d.do("add-agent")
+        d.see("Each agent gets its own copy")
+        d.answer("Add")
+        d.see("No changes yet")
+        top = next((share / "perch-git/workspaces").iterdir())
+        d.wait(lambda: (top / "codex/README.md").exists() and (top / "claude/README.md").exists(), "the copies")
+        demo.write(top / "claude", "by-claude.txt", "1\n")
+        d.see("by-claude.txt")
+        d.stop_app()
+        (share / "headrail").unlink()
+        as_perch_left_it(d, r)
+        gone = str(home / ".local/bin/perch-git")
+        for f in (codex, claude):
+            text = f.read_text()
+            assert text.count(str(d.binary)) == 1
+            f.write_text(text.replace(str(d.binary), gone))
+        old = {f: f.read_bytes() for f in (home / ".config/perch").iterdir()}
+        kept = {str(f): f.read_bytes() for f in top.rglob("*") if f.is_file()}
+
+        # The first start of Headrail, without a word about the repo.
+        d.start(config=False)
+        d.see("Current repo: tea-shop")
+        now = json.loads((home / ".config/headrail/settings.json").read_text())
+        assert {pathlib.Path(p).name for p in now["repos"]} == {"tea-shop", "other"}
+        assert now["theme"] == d.scheme and now["agent_checkpoints"]
+        assert {f: f.read_bytes() for f in (home / ".config/perch").iterdir()} == old
+        # The copies with their work, and a new one does not take a name that is in use.
+        d.do("show-agents")
+        d.see("by-claude.txt")
+        assert {str(f): f.read_bytes() for f in top.rglob("*") if f.is_file()} == kept
+        d.shot("from-perch-agents")
+        # The checkpoint, and the entries that start a program that is gone.
+        d.do("show-review")
+        d.see("still starts Perch")
+        d.shot("from-perch-review")
+        hook(d, claude, r)
+        d.do("agent-checkpoints")
+        d.see("Checkpoints for your agent")
+        d.shot("from-perch-hooks")
+        d.press("Save", exact=True)
+        d.see("One more step in Codex")
+        d.press("Close", exact=True) if d.find("Close", "button", exact=True) else d.key("esc")
+        for f in (codex, claude):
+            assert gone not in f.read_text() and f.read_text().count("checkpoint --agent") == 1
+        d.gone("still starts Perch")
+        demo.write(r, "notes.txt", "later\n")
+        points = lambda name: d.git("for-each-ref", "--format=%(contents:subject)", f"refs/{name}/checkpoint", cwd=r).splitlines()
+        hook(d, claude, r)
+        assert (points("perch").count("Before Claude Code"), points("headrail").count("Before Claude Code")) == (1, 1)
+        # Off removes them, also an old one.
+        for f in (codex, claude):
+            f.write_text(f.read_text().replace(str(d.binary), gone))
+        d.do("agent-checkpoints")
+        d.see("Checkpoints for your agent")
+        d.click("Its settings for this folder")
+        d.click("Its settings for all projects")
+        d.see("goes away, because it holds nothing else")
+        d.press("Save", exact=True)
+        d.gone("Checkpoints for your agent")
+        assert codex.read_text() == mine and not claude.exists()
 
 
 def test_review_an_agent():
@@ -930,7 +1036,7 @@ def test_the_list_keeps_its_width_through_a_small_window():
         time.sleep(0.5)
         d.key("ctrl+q")
         d.app.wait(8)
-        size = json.loads((d.dir / "home/.config/perch/settings.json").read_text())["sidebar"]
+        size = json.loads((d.dir / "home/.config/headrail/settings.json").read_text())["sidebar"]
         assert size == mine, (size, mine)
 
 
@@ -1023,7 +1129,7 @@ def test_a_click_while_files_change_counts():
     before the diff of the clicked one was there."""
     with Desk() as d:
         r = demo.shop(d)
-        d.env["PERCH_TEST_SLOW_DIFF"] = "1500"
+        d.env["HEADRAIL_TEST_SLOW_DIFF"] = "1500"
         d.start(r, wait="No changes")
         d.do("checkpoint")
         d.see("Nothing has changed since the checkpoint")
@@ -1063,7 +1169,7 @@ def test_a_double_click_on_undo_undoes_once():
         time.sleep(1.5)
         assert files() == before, "the second click took it back"
         # Two more would cancel each other out, so count them.
-        points = d.git("for-each-ref", "--format=%(contents:subject)", "refs/perch/recovery", cwd=r)
+        points = d.git("for-each-ref", "--format=%(contents:subject)", "refs/headrail/recovery", cwd=r)
         assert points.count("Before going back") == 1, points
         # A moment later the button of the new message works.
         d.click("Undo", exact=True)
@@ -1309,7 +1415,7 @@ def test_clean_up_commits():
         undo()
         d.drag("Add delta", "Serve the cart", at=0.5)
         assert head() == start
-        # One that is on the server does not move, and Perch says why.
+        # One that is on the server does not move, and Headrail says why.
         d.drag("Explain how to run it", "Add gamma", at=0.05)
         d.see("This commit is on the server already")
         assert head() == start
@@ -1382,7 +1488,7 @@ def recover(d, item, button=None, shot=None):
     """Opens the screen and goes to one problem."""
     d.do("show-recover")
     d.spot("Everything else")
-    # What was found moves to the top as soon as Perch knows it.
+    # What was found moves to the top as soon as Headrail knows it.
     seen = [d.spot(item, exact=True)]
 
     def settled():
@@ -1415,8 +1521,8 @@ def ready(d, button):
 
 
 def repo_state(d, r):
-    """What git and the folder say, without Perch's own notes."""
-    refs = [l for l in d.git("for-each-ref", "--format=%(refname) %(objectname)", cwd=r).split("\n") if "refs/perch" not in l and "origin/HEAD" not in l]
+    """What git and the folder say, without Headrail's own notes."""
+    refs = [l for l in d.git("for-each-ref", "--format=%(refname) %(objectname)", cwd=r).split("\n") if "refs/headrail" not in l and "origin/HEAD" not in l]
     files = {str(p.relative_to(r)): p.read_bytes() for p in sorted(r.rglob("*")) if p.is_file() and ".git" not in p.relative_to(r).parts}
     return refs, (r / ".git/HEAD").read_text(), d.git("status", "--porcelain", cwd=r), d.git("ls-files", "-s", cwd=r), files
 
@@ -1685,9 +1791,11 @@ def test_recover_an_earlier_state():
         d.wait(lambda: repo_state(d, r) == before, "the files as they were")
 
 
-def test_recover_does_only_what_it_showed():
+def test_recover_does_only_what_it_showed(slow=None):
     """Somebody commits in a terminal between the look and the click."""
     with Desk() as d:
+        if slow:
+            d.env["HEADRAIL_TEST_SLOW_FIX"] = str(slow)
         r = demo.shop(d)
         demo.write(r, "one.txt", "1\n")
         d.git("add", "-A", cwd=r)
@@ -1697,12 +1805,27 @@ def test_recover_does_only_what_it_showed():
         d.type("other")
         d.wait(lambda: ready(d, "Move 1 commit"), "the button")
         button = d.find("Move 1 commit", "button", exact=True)
+        if slow:
+            button.do_action(0)
+            # GTK shows the button pressed for 250 ms before the click counts.
+            time.sleep(0.6)
         subprocess.run("echo 2 >two.txt; git add -A; git commit -qm Two", shell=True, cwd=r, env=d.env, check=True)
-        button.do_action(0)
+        if not slow:
+            button.do_action(0)
         d.wait(lambda: d.all("The repo changed in the meantime", None) or d.find("Move 2 commits", "button", exact=True) or [p for p in d.places() if "changed in the meantime" in p[6]], "a no")
+        if slow:
+            # The newer look is on the screen, and the fix comes only now.
+            d.see("Move 2 commits", exact=True)
+            d.wait(lambda: [p for p in d.places() if "changed in the meantime" in p[6]] or d.git("branch", "--list", "other", cwd=r), "the end of the fix")
         now = d.git("log", "--all", "--oneline", "--decorate", cwd=r) + d.git("reflog", cwd=r)
         assert d.git("log", "-1", "--format=%s", "main", cwd=r) == "Two\n", now
         assert d.git("branch", "--list", "other", cwd=r) == "", now
+
+
+def test_recover_checks_against_what_it_showed():
+    """The same, and the app looks at the repo again between the click and the fix. That
+    happened once on a slow computer: the check used the newer look, and one commit too many moved."""
+    test_recover_does_only_what_it_showed(slow=2500)
 
 
 def test_recover_with_a_server():
@@ -2013,7 +2136,7 @@ def test_side_by_side_and_pictures():
         d.app.wait()
         d.start(wait="style.css")
         import json
-        assert json.loads((d.dir / "home/.config/perch/settings.json").read_text())["side_by_side"]
+        assert json.loads((d.dir / "home/.config/headrail/settings.json").read_text())["side_by_side"]
 
 
 def test_editor_terminal_and_palette():
@@ -2065,7 +2188,7 @@ def test_editor_terminal_and_palette():
         d.shot("shortcuts")
         d.key("esc")
         d.do("about")
-        d.see("0.1.0-alpha")
+        d.see("0.1.1-alpha")
         d.shot("about")
         d.click("Details")
         d.see("Not made by or connected with GitHub")
@@ -2135,7 +2258,7 @@ def test_agents_open_a_file_at_its_change():
         d.see("Each agent gets its own copy")
         d.answer("Add")
         d.see("No changes yet")
-        top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
+        top = next((d.dir / "home/.local/share/headrail/workspaces").iterdir())
         change = lambda who, n, text: demo.write(top / who, "long.txt", "\n".join(text if i == n else l for i, l in enumerate(lines, 1)) + "\n")
         d.wait(lambda: (top / "codex/long.txt").exists() and (top / "claude/long.txt").exists(), "the copies")
         change("claude", 200, "from claude")
@@ -2144,7 +2267,7 @@ def test_agents_open_a_file_at_its_change():
         d.see("a.txt")
         d.click("long.txt", exact=True)
         # Each panel has its own hunk, and stands at the change with some lines above it.
-        rows = lambda text: [p for p in d.places() if p[0] == "PerchDiffRow" and p[6] == text]
+        rows = lambda text: [p for p in d.places() if p[0] == "HeadrailDiffRow" and p[6] == text]
         for change_at, above in (("from codex", "line 178"), ("from claude", "line 198")):
             d.wait(lambda: rows(change_at) and rows(change_at)[0][2] < 400, change_at)
             time.sleep(0.3)
@@ -2173,11 +2296,11 @@ def test_agents_later_change_joins_the_other():
         d.see("Each agent gets its own copy")
         d.answer("Add")
         d.see("No changes yet")
-        top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
+        top = next((d.dir / "home/.local/share/headrail/workspaces").iterdir())
         change = lambda who, n, text: demo.write(top / who, "long.txt", "\n".join(text if i == n else l for i, l in enumerate(lines, 1)) + "\n")
         d.wait(lambda: (top / "codex/long.txt").exists() and (top / "claude/long.txt").exists(), "the copies")
         change("codex", 180, "from codex")
-        rows = lambda text: [p for p in d.places() if p[0] == "PerchDiffRow" and p[6] == text]
+        rows = lambda text: [p for p in d.places() if p[0] == "HeadrailDiffRow" and p[6] == text]
         d.see("long.txt")
         d.wait(lambda: rows("from codex") and rows("from codex")[0][2] < 400, "from codex")
         time.sleep(0.6)
@@ -2224,7 +2347,7 @@ def test_agents_side_by_side():
         d.see("1 commit", exact=True)
         head = d.git("rev-parse", "HEAD", cwd=r)[:7]
         d.see(f"main@{head}")
-        top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
+        top = next((d.dir / "home/.local/share/headrail/workspaces").iterdir())
         assert sorted(p.name for p in top.iterdir()) == ["claude", "codex"]
         assert not (top / "claude/.env").exists()
         started = (d.dir / "home/started").read_text().splitlines()
@@ -2233,7 +2356,7 @@ def test_agents_side_by_side():
         assert not [p for p in top.glob("*/**/*") if p.is_file() and b"Try new colours" in p.read_bytes()]
         # The file that both changed is open, once for each of them.
         d.see("2 of 2 files differ")
-        shown = lambda: [p[6] for p in d.places() if p[0] == "PerchDiffRow"]
+        shown = lambda: [p[6] for p in d.places() if p[0] == "HeadrailDiffRow"]
         d.wait(lambda: {"/* claude */", "/* codex */"} <= set(shown()), "both diffs")
         d.see("Only in claude")
         d.shot("agents")
@@ -2332,12 +2455,12 @@ def test_agents_scroll_together():
         time.sleep(0.4)
         d.answer("Add")
         d.see("2 agents", exact=True)
-        top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
+        top = next((d.dir / "home/.local/share/headrail/workspaces").iterdir())
         for name, at in (("claude", 60), ("codex", 80)):
             text = "".join(f"{name if n % at == 0 else 'line'} {n}\n" for n in range(1, 400))
             (top / name / "long.txt").write_text(text)
         d.see("1 of 1 file differ")
-        rows = lambda: [p for p in d.places() if p[0] == "PerchDiffRow" and 150 < p[2] < 400]
+        rows = lambda: [p for p in d.places() if p[0] == "HeadrailDiffRow" and 150 < p[2] < 400]
         middle = 40 + (1180 - 40) * 0.63
 
         def tops():
@@ -2400,9 +2523,9 @@ def test_agent_that_crashes_and_worktrees_of_others():
         d.see("not running, changed")
         time.sleep(0.4)
         d.shot("agents-others")
-        # Seen while Perch is still making it, it does not look like ours yet.
+        # Seen while Headrail is still making it, it does not look like ours yet.
         # That must not stay so.
-        first = [l.split() for l in d.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/perch/checkpoint", cwd=r).splitlines()]
+        first = [l.split() for l in d.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/headrail/checkpoint", cwd=r).splitlines()]
         assert len(first) == 2, first
         d.see("2 agents", exact=True)
         for ref, _ in first:

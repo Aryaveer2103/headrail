@@ -1,5 +1,5 @@
 name: An idea
-description: Something that Perch should do or do better
+description: Something that Headrail should do or do better
 labels: [idea]
 body:
   - type: textarea
@@ -14,4 +14,4 @@ body:
       description: In another app, on the command line, or not at all.
   - type: markdown
     attributes:
-      value: Perch chooses simple over powerful. docs/scope.md lists what it leaves out on purpose.
+      value: Headrail chooses simple over powerful. docs/scope.md lists what it leaves out on purpose.

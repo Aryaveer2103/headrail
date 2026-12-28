@@ -36,7 +36,7 @@ def changes(d, root):
     d.see("@@ -5,6 +5,8 @@")
     left(d, "@@ -5,6 +5,8 @@", -14)
     for line in ("", "    const left = this.items.filter((i) => i.count > 0);", "    return left.length === 0;"):
-        rows = [p for p in d.places() if p[0] == "PerchDiffRow" and p[6] == line]
+        rows = [p for p in d.places() if p[0] == "HeadrailDiffRow" and p[6] == line]
         _, x, y, w, h, *_ = rows[-1]
         d.x.click((x + 90) * d.scale, (y + h // 2) * d.scale)
         time.sleep(0.2)
@@ -124,7 +124,7 @@ def agents(d, root):
     d.type("Add gift cards to the checkout")
     d.answer("Add")
     d.see("No changes yet")
-    top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
+    top = next((d.dir / "home/.local/share/headrail/workspaces").iterdir())
     d.wait(lambda: (top / "codex/src").exists(), "the copies")
     time.sleep(1)
     sample.codex(top / "codex")
@@ -210,7 +210,7 @@ def stashes(d, root):
 def first(d, root):
     """The first page with repos from before, and the page for one that is gone."""
     import json
-    f = d.dir / "home/.config/perch/settings.json"
+    f = d.dir / "home/.config/headrail/settings.json"
     f.parent.mkdir(parents=True, exist_ok=True)
     more = []
     for n in ("tea-shop", "notes", "website", "dotfiles"):
@@ -239,10 +239,10 @@ def menus(d, root):
 
 
 def big(d, root):
-    """Every screen with 10,000 files and 50,000 commits. PERCH_BIG is a repo from bench.py."""
+    """Every screen with 10,000 files and 50,000 commits. HEADRAIL_BIG is a repo from bench.py."""
     import os, shutil
     r = d.dir / "home/code/big"
-    shutil.copytree(os.environ["PERCH_BIG"], r)
+    shutil.copytree(os.environ["HEADRAIL_BIG"], r)
     # Copied files have new inodes, and git would read each one again and again.
     subprocess.run(["git", "status"], cwd=r, env=d.env, stdout=subprocess.DEVNULL)
     d.start(r, wait="7 changed files")

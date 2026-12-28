@@ -1,0 +1,50 @@
+# NOT BUILT YET. flatpak-builder was not available when this was written, so
+# treat it as a starting point. See docs/issues.md.
+#
+# Before building, make the list of crates with flatpak-cargo-generator:
+#   python3 flatpak-cargo-generator.py ../Cargo.lock -o cargo-sources.json
+#   flatpak-builder --user --install --force-clean build io.github.aryaveer2103.Headrail.yml
+id: io.github.aryaveer2103.Headrail
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: headrail
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=ssh-auth
+  # Repos can be anywhere in the home folder.
+  - --filesystem=home
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+modules:
+  # The runtime has no git. Hooks and editors from the system will not be found
+  # from inside the sandbox.
+  - name: git
+    make-args: [INSTALL_SYMLINKS=1, NO_TCLTK=1, NO_GETTEXT=1]
+    make-install-args: [INSTALL_SYMLINKS=1, NO_TCLTK=1, NO_GETTEXT=1]
+    sources:
+      - type: archive
+        url: https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz
+        sha256: f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
+  - name: headrail
+    buildsystem: simple
+    build-options:
+      env:
+        CARGO_HOME: /run/build/headrail/cargo
+    build-commands:
+      - cargo --offline build --release --locked -p headrail
+      - install -Dm755 target/release/headrail /app/bin/headrail
+      - install -Dm644 data/${FLATPAK_ID}.desktop -t /app/share/applications
+      - install -Dm644 data/${FLATPAK_ID}.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 data/icons/scalable/apps/headrail.svg /app/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+      - install -Dm644 data/icons/symbolic/apps/headrail-symbolic.svg /app/share/icons/hicolor/symbolic/apps/${FLATPAK_ID}-symbolic.svg
+    sources:
+      - type: dir
+        path: ..
+      - cargo-sources.json

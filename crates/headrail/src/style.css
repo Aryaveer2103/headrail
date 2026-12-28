@@ -1,0 +1,259 @@
+/* The look "Graphite". The colours come from theme.rs, which puts them in front of this file.
+   Sizes of letters are in points and not in pixels, so that "large text" of the desktop works. 9.375pt is 12.5 px. */
+:root {
+  --ui: Inter, "Adwaita Sans", sans-serif;
+  --mono: "JetBrains Mono", "JetBrainsMono Nerd Font", "Adwaita Mono", monospace;
+  --accent-bg-color: var(--fill);
+  --accent-fg-color: #fff;
+  --accent-color: var(--acc);
+  --window-bg-color: var(--bg);
+  --window-fg-color: var(--ink);
+  --view-bg-color: var(--bg);
+  --view-fg-color: var(--ink);
+  --headerbar-bg-color: var(--panel);
+  --headerbar-fg-color: var(--ink);
+  --headerbar-backdrop-color: var(--panel);
+  --headerbar-shade-color: transparent;
+  --card-bg-color: var(--panel);
+  --card-fg-color: var(--ink);
+  --dialog-bg-color: var(--panel);
+  --dialog-fg-color: var(--ink);
+  --popover-bg-color: var(--panel);
+  --popover-fg-color: var(--ink);
+  --destructive-color: var(--del);
+  --error-color: var(--del);
+  --warning-color: var(--warn);
+  --success-color: var(--add);
+}
+
+window, dialog, popover { font-family: var(--ui); font-size: 9.375pt; color: var(--ink); }
+window { background: var(--bg); }
+/* A window that a tiling desktop puts next to others has no round corners of its own. */
+.caption, .caption-heading { font-size: 8.625pt; }
+.heading, .caption-heading, .b { font-weight: 600; font-size: inherit; }
+.caption-heading { font-size: 8.625pt; }
+.dim-label, .dim { color: var(--dim); opacity: 1; }
+.faint { color: var(--faint); }
+.acc { color: var(--acc); }
+.warn, .warning { color: var(--warn); }
+.error { color: var(--del); }
+.m, .monospace { font-family: var(--mono); font-size: 9pt; font-feature-settings: "liga" 0, "calt" 0, "tnum"; }
+.small { font-size: 8.625pt; }
+selection { background: color-mix(in srgb, var(--acc) 35%, transparent); color: inherit; }
+separator { background: var(--line); min-width: 1px; min-height: 1px; }
+
+/* ------------------------------------------------------------- controls */
+button { min-height: 24px; min-width: 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: none; box-shadow: none; color: var(--ink); font-weight: 400; transition: none; }
+button:hover, button:active { background: var(--raise); }
+button:checked { background: var(--raise); }
+button:disabled { color: color-mix(in srgb, var(--ink) 40%, transparent); filter: none; opacity: 1; }
+button:focus-visible, .nav button:focus-visible, listview > row:focus-visible, list > row:focus-visible { outline: 1px solid var(--acc); outline-offset: -1px; }
+button.suggested-action { background: var(--fill); border-color: var(--fill); color: #fff; font-weight: 500; }
+button.suggested-action:hover, button.suggested-action:active { background: color-mix(in srgb, var(--fill) 88%, #fff); }
+button.suggested-action:disabled { background: var(--raise); border-color: var(--line); color: var(--faint); }
+button.suggested-action:focus-visible { outline: 1px solid var(--ink); outline-offset: 1px; }
+button.destructive-action { background: none; border-color: var(--line); color: var(--del); }
+button.destructive-action:hover { background: var(--raise); }
+button.flat, button.txt { border-color: transparent; color: var(--dim); padding: 0 7px; }
+button.flat:hover, button.txt:hover { color: var(--ink); }
+button.low { min-height: 20px; }
+button.sq, button.image-button { min-width: 26px; min-height: 26px; padding: 0; border-color: transparent; color: var(--dim); }
+button.sq:hover, button.image-button:hover { color: var(--ink); }
+button .caption { color: var(--faint); }
+button.suggested-action .m { font-size: 9pt; }
+menubutton { padding: 0; }
+menubutton > button { padding: 0 9px; }
+menubutton.sq > button { min-width: 26px; min-height: 26px; padding: 0; border-color: transparent; color: var(--dim); }
+menubutton.txt > button { border-color: transparent; color: var(--dim); padding: 0 7px; }
+menubutton.txt > button:hover { color: var(--ink); }
+windowcontrols { margin: 0; padding: 0; border-spacing: 0; }
+windowcontrols > button { min-width: 26px; min-height: 26px; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 4px; color: var(--dim); }
+windowcontrols > button > image { background: none; box-shadow: none; padding: 0; margin: 0; -gtk-icon-size: 14px; min-width: 14px; min-height: 14px; }
+windowcontrols > button:hover { background: var(--raise); color: var(--ink); }
+.seg { border: 1px solid var(--line); border-radius: 4px; }
+.seg > button { min-height: 22px; padding: 1px 9px; border: none; border-radius: 0; color: var(--dim); }
+.seg > button:first-child { border-radius: 3px 0 0 3px; }
+.seg > button:last-child { border-radius: 0 3px 3px 0; border-left: 1px solid var(--line); }
+.seg > button:checked { background: var(--raise); color: var(--ink); }
+
+check, radio { min-width: 11px; min-height: 11px; margin: 0; padding: 0; border: 1px solid var(--faint); border-radius: 2px; background: none; box-shadow: none; -gtk-icon-size: 11px; color: transparent; }
+radio { border-radius: 99px; }
+check:hover, radio:hover { background: var(--hover); }
+check:checked, check:indeterminate, radio:checked { background: var(--fill); border-color: var(--fill); color: #fff; }
+check:disabled, radio:disabled { opacity: 0.5; }
+checkbutton { padding: 0; border-spacing: 7px; min-height: 0; border-radius: 2px; }
+checkbutton:focus-visible { outline: 1px solid var(--acc); outline-offset: 2px; }
+checkbutton > label { padding: 0; }
+
+entry, .field { min-height: 25px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); box-shadow: none; outline: none; }
+entry:focus-within, .field:focus-within { border-color: var(--acc); outline: none; }
+entry > text > placeholder, .placeholder { color: var(--faint); opacity: 1; }
+entry.search { border-spacing: 0; }
+entry.search > image { min-width: 14px; margin: 0; -gtk-icon-size: 12px; color: var(--faint); }
+textview, textview > text { background: transparent; color: var(--ink); }
+.area { padding: 0; }
+textview.message { padding: 7px 9px; }
+progressbar, progressbar > trough, progressbar > trough > progress { min-height: 2px; min-width: 0; margin: 0; padding: 0; border: none; border-radius: 0; box-shadow: none; }
+progressbar > trough { background: var(--line); }
+progressbar > trough > progress { background: var(--acc); }
+switch { border-radius: 9px; }
+expander-widget label, expander-title { color: var(--dim); }
+
+popover.background { background: none; }
+popover > contents { padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: none; }
+popover.menu > contents { padding: 4px; min-width: 200px; }
+popover.menu modelbutton { min-height: 26px; padding: 0 8px; border-radius: 3px; }
+popover.menu modelbutton:hover, popover.menu modelbutton:selected { background: var(--sel); }
+popover.menu accelerator { color: var(--faint); font-family: var(--mono); font-size: 8.25pt; }
+popover.menu separator { margin: 4px 0; }
+tooltip.background { background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; box-shadow: none; padding: 0; }
+tooltip > box, tooltip > contents { padding: 4px 8px; }
+
+/* ------------------------------------------------------------- the frame */
+.headrail-bar { min-height: 39px; padding: 0 6px 0 4px; background: var(--side); border-bottom: 1px solid var(--line); }
+.headrail-bar menubutton.pick > button { min-height: 26px; padding: 0 9px; border-color: transparent; }
+.headrail-bar .key { font-size: 8.25pt; margin-left: 6px; }
+.nav { background: var(--side); border-right: 1px solid var(--line); padding: 6px 0; }
+.nav button { min-height: 27px; padding: 0 12px; border: none; border-radius: 0; color: var(--dim); background: none; }
+.nav button:hover { background: var(--hover); color: var(--ink); }
+.nav button:checked { background: var(--raise); color: var(--ink); box-shadow: inset 2px 0 0 0 var(--acc); }
+.nav .count { color: var(--faint); font-size: 8.625pt; }
+.nav .lab, .lab { padding: 14px 12px 4px 12px; font-size: 8.625pt; font-weight: 500; color: var(--faint); }
+.nav button.here { color: var(--ink); }
+.stat { min-height: 23px; padding: 0 12px; background: var(--side); border-top: 1px solid var(--line); color: var(--dim); font-size: 8.625pt; }
+.stat .m { font-size: 8.625pt; }
+.stat button { min-height: 0; padding: 0; border: none; border-radius: 0; background: none; color: inherit; }
+.stat button:hover { color: var(--ink); }
+.stat button.warn { color: var(--warn); }
+paned > separator { min-width: 1px; min-height: 1px; background: var(--line); }
+.panel { background: var(--panel); }
+.main { background: var(--bg); }
+.head { min-height: 35px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); }
+.filter { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.foot { padding: 10px; border-top: 1px solid var(--line); }
+.empty { padding: 10px 12px; color: var(--dim); }
+.busy { min-height: 27px; padding: 0 6px 0 12px; background: var(--side); border-bottom: 1px solid var(--line); }
+.drop-here { outline: 2px solid var(--acc); outline-offset: -2px; }
+
+/* ------------------------------------------------------------- file lists */
+listview, list { background: transparent; }
+listview > row, list.plain > row { padding: 0; margin: 0; border-radius: 0; min-height: 0; transition: none; }
+listview > row:selected, listview > row.activatable:selected:hover { background: var(--sel); color: inherit; }
+listview > row.activatable:hover, list.plain > row.activatable:hover { background: var(--hover); }
+listview.files > row { min-height: 26px; padding: 0 10px 0 12px; }
+.counts { font-size: 8.625pt; }
+.letter { min-width: 10px; font-weight: 600; }
+.letter-a { color: var(--add); }
+.letter-m { color: var(--warn); }
+.letter-d { color: var(--del); }
+.done .path { opacity: 0.72; }
+
+flowboxchild { padding: 0; min-width: 0; min-height: 0; }
+
+button.back { margin-left: -6px; }
+
+/* ------------------------------------------------------------- the review */
+.progress-line { min-height: 31px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+button.found { min-height: 26px; padding: 0 12px; border: none; border-radius: 0; }
+button.found:hover { background: var(--hover); }
+
+/* ------------------------------------------------------------- agents */
+.agent-columns { min-height: 27px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.agent-columns.tall { min-height: 55px; padding-bottom: 8px; }
+.agent-columns.tall > label { margin-top: 36px; }
+listview.agent-files > row { min-height: 42px; padding: 0 12px; }
+.agent-foot { padding: 10px 12px; border-top: 1px solid var(--line); }
+.agent { border-right: 1px solid var(--line); }
+.agent-head { min-height: 57px; padding: 6px 8px 0 12px; border-bottom: 1px solid var(--line); }
+button.agent-row { min-height: 41px; padding: 0 12px; border: none; border-bottom: 1px solid var(--line); border-radius: 0; }
+menubutton.tight > button { min-width: 18px; min-height: 20px; }
+
+/* ------------------------------------------------------------- the commit */
+.commit-box { padding: 10px; border-top: 1px solid var(--line); }
+.commit-box > entry { min-height: 31px; }
+.commit-box button.suggested-action { min-height: 26px; }
+.merge-bar { padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--warn-bg); }
+
+/* ------------------------------------------------------------- differences */
+listview.diff { font-family: var(--mono); font-size: 9.375pt; }
+listview.diff > row:selected { background: color-mix(in srgb, var(--acc) 16%, transparent); }
+listview.diff > row.activatable:hover { background: none; }
+diffrow { color: var(--ink); }
+.hunk { min-height: 26px; padding: 0 6px 0 12px; background: var(--panel); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-family: var(--ui); color: var(--faint); }
+.hunk.first { border-top: none; }
+.hunk button { min-height: 20px; margin-left: 9px; }
+.note { min-height: 23px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--warn-bg); }
+.note.calm { background: var(--panel); }
+.images { padding: 18px; }
+.checker { background: rgba(128, 128, 128, 0.1); }
+
+/* ------------------------------------------------------------- history */
+.ref { min-height: 15px; padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; color: var(--dim); font-family: var(--mono); font-size: 8.25pt; }
+.ref.me { border-color: var(--acc); color: var(--acc); }
+listview.commits > row { min-height: 26px; padding: 0 12px 0 0; }
+listview.commits > header { padding: 0; min-height: 0; background: none; }
+listview.commits > row.activatable:hover { background: var(--hover); }
+.group { min-height: 23px; padding: 0 12px 0 0; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 8.625pt; font-weight: 400; }
+.commit-head { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.commit-title { font-size: 10.125pt; font-weight: 600; }
+/* An outline is drawn on top of what is inside. */
+listview.commits .drop-above { box-shadow: inset 0 2px 0 0 var(--acc); }
+listview.commits .drop-below { box-shadow: inset 0 -2px 0 0 var(--acc); }
+listview.commits .drop-into { outline: 1px solid var(--acc); outline-offset: -1px; box-shadow: none; }
+.drag-chip { padding: 4px 8px; border: 1px solid var(--acc); border-radius: 4px; background: var(--panel); color: var(--ink); }
+
+/* ------------------------------------------------------------- recover */
+list.plain > row { border: none; }
+list.plain > row:selected, list.plain > row.activatable:selected:hover { background: var(--sel); color: inherit; }
+.problems > row:first-child .lab { padding-top: 10px; }
+button.txt.tight { min-height: 0; padding: 0; border: none; }
+.problems .problem { min-height: 26px; padding: 0 12px; }
+.problems .problem.two { min-height: 42px; }
+.last-fix { padding: 2px 12px; }
+.recover { padding: 20px 24px; }
+button.tall { min-height: 28px; padding: 0 14px; }
+entry.tall, spinbutton.tall, dropdown.tall > button { min-height: 30px; }
+spinbutton.tall { border: 1px solid var(--line); border-radius: 4px; background: var(--bg); box-shadow: none; padding: 0; }
+spinbutton.tall:focus-within { border-color: var(--acc); outline: none; }
+spinbutton.tall > text { padding: 0 9px; min-height: 30px; }
+spinbutton.tall > button { min-width: 28px; min-height: 0; padding: 0; margin: 0; border: none; border-left: 1px solid var(--line); border-radius: 0; color: var(--dim); -gtk-icon-size: 12px; }
+.plan { border: 1px solid var(--line); border-radius: 4px; }
+.plan-side { padding: 10px 14px 12px 14px; }
+.plan-side:first-child { border-right: 1px solid var(--line); }
+.plan.narrow > .plan-side:first-child { border-right: none; border-bottom: 1px solid var(--line); }
+.plan-line { min-height: 26px; }
+.commands { padding: 9px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); line-height: 1.32; }
+.picks { border: 1px solid var(--line); border-radius: 4px; padding: 4px 0; }
+.picks > checkbutton { min-height: 26px; padding: 0 12px; border-spacing: 9px; border-radius: 0; }
+.picks > checkbutton:hover { background: var(--hover); }
+.picks .line, button.line { min-height: 26px; padding: 0 12px; border: none; border-radius: 0; font-weight: inherit; }
+button.line:hover { background: var(--hover); }
+.trouble { padding: 10px 12px; }
+.picks > checkbutton:focus-visible { outline-offset: -1px; }
+
+/* ------------------------------------------------------------- lists to pick from */
+listview.picker > row { min-height: 26px; padding: 0 8px; border-radius: 3px; }
+listview.picker .first-action { min-height: 26px; border-top: 1px solid var(--line); margin-top: 3px; padding-top: 3px; }
+listview.picker > row:selected { background: var(--sel); }
+
+/* ------------------------------------------------------------- messages */
+.headrail-message { margin: 10px; padding: 0 4px 0 12px; min-height: 34px; border: 1px solid var(--line); border-radius: 4px; background: var(--raise); color: var(--ink); }
+
+/* ------------------------------------------------------------- dialogs */
+floating-sheet > sheet, dialog.alert sheet { border-radius: 6px; box-shadow: 0 0 0 1px var(--line), 0 8px 30px rgba(0, 0, 0, 0.3); }
+headerbar { min-height: 39px; padding: 0 8px; background: var(--panel); border-bottom: 1px solid var(--line); box-shadow: none; }
+headerbar .title { font-weight: 600; font-size: 9.375pt; }
+dialog .title-2, dialog .title-4 { font-size: 9.75pt; font-weight: 600; }
+.form { padding: 12px 14px 0 14px; }
+.git-output { padding: 8px; }
+list.boxed-list { border: 1px solid var(--line); border-radius: 4px; box-shadow: none; background: var(--bg); }
+list.boxed-list > row { min-height: 34px; border-radius: 0; border-bottom: 1px solid var(--line); background: none; }
+list.boxed-list > row:first-child { border-radius: 3px 3px 0 0; }
+list.boxed-list > row:last-child { border-radius: 0 0 3px 3px; border-bottom: none; }
+list.boxed-list > row:only-child { border-radius: 3px; }
+row.spin button { min-height: 24px; margin-top: 4px; margin-bottom: 4px; }
+row.entry { min-height: 42px; }
+row .subtitle { font-size: 8.625pt; color: var(--dim); opacity: 1; }
+row > box.header { min-height: 34px; }
+.details-card { border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+.split-names { padding: 10px 14px; border-bottom: 1px solid var(--line); }

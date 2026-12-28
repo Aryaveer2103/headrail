@@ -519,6 +519,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "headrail"
+version = "0.1.1-alpha"
+dependencies = [
+ "async-channel",
+ "gtk4",
+ "headrail-core",
+ "libadwaita",
+ "notify",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "headrail-core"
+version = "0.1.1-alpha"
+dependencies = [
+ "imara-diff",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -746,32 +772,6 @@ name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
-
-[[package]]
-name = "perch"
-version = "0.1.0-alpha"
-dependencies = [
- "async-channel",
- "gtk4",
- "libadwaita",
- "notify",
- "perch-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "perch-core"
-version = "0.1.0-alpha"
-dependencies = [
- "imara-diff",
- "libc",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "tempfile",
-]
 
 [[package]]
 name = "pin-project-lite"

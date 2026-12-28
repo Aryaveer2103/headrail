@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Headrail
+GenericName=Git Client
+Comment=See every change before you commit it
+Exec=headrail %U
+Icon=io.github.aryaveer2103.Headrail
+Terminal=false
+Categories=Development;RevisionControl;GTK;GNOME;
+Keywords=git;commit;branch;diff;review;github;repo;
+StartupNotify=true
+DBusActivatable=false

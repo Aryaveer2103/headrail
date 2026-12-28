@@ -1,5 +1,5 @@
 name: Something is broken
-description: Perch did the wrong thing, froze, or looked odd
+description: Headrail did the wrong thing, froze, or looked odd
 labels: [bug]
 body:
   - type: checkboxes
@@ -26,6 +26,6 @@ body:
   - type: input
     attributes:
       label: Versions
-      description: "Output of: perch-git --version && git --version, and your Linux distribution"
+      description: "Output of: headrail --version && git --version, and your Linux distribution"
     validations:
       required: true

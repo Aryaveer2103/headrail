@@ -2,8 +2,8 @@
 
 These numbers come from `scripts/bench.py`, which runs the release build on a private virtual display with made-up repos. Run it yourself:
 
-    cargo build --release -p perch
-    cargo build --release -p perch-core --example bench
+    cargo build --release -p headrail
+    cargo build --release -p headrail-core --example bench
     scripts/bench.py
 
 ## How to read them
@@ -11,7 +11,7 @@ These numbers come from `scripts/bench.py`, which runs the release build on a pr
 - **Start** is measured from the first line of the program until the changes of a small repo are on the screen, with everything in the disk cache.
 - **Memory** is PSS: the private memory plus a fair share of what is shared with other programs. Without a graphics card on the virtual display, the drawing library works in software, which needs more memory than most desktops would. On your computer the number can be higher or lower.
 - **Scrolling** turns the mouse wheel without a pause. The display runs at 60 frames per second, so a frame has 16 ms. The times are the work on the interface thread.
-- **Idle** counts Perch and every git program that it starts. There is no polling while file watching works.
+- **Idle** counts Headrail and every git program that it starts. There is no polling while file watching works.
 - The big repo has 10,000 files, 50,000 commits, and a file with 10,000 changed lines.
 - One computer, one run. Treat small differences as noise.
 
@@ -36,18 +36,18 @@ So the lists keep up with a 144 Hz screen.
 
 ## What got slower
 
-Opening the big repo inside a running Perch takes about 0.33 s. With the interface before this one it took 0.19 s. The data is there after 0.12 s in both. The rest is GTK making the first 200 rows of the 10,000-line diff, which is now open at once and was not before. While that diff opens on the virtual display, one frame takes about 0.2 s.
+Opening the big repo inside a running Headrail takes about 0.33 s. With the interface before this one it took 0.19 s. The data is there after 0.12 s in both. The rest is GTK making the first 200 rows of the 10,000-line diff, which is now open at once and was not before. While that diff opens on the virtual display, one frame takes about 0.2 s.
 
 ## How it stays small
 
 - Lists hold only the rows on the screen. History is read in pages of 300.
 - Syntax colours are worked out only for visible lines.
 - Git output is streamed, and work for a file that you have already left is cancelled.
-- File changes come from inotify in batches. If the system runs out of watches, Perch looks every 5 seconds while its window is active, and says nothing about it.
+- File changes come from inotify in batches. If the system runs out of watches, Headrail looks every 5 seconds while its window is active, and says nothing about it.
 - Caches have a size limit.
 
 ## Checkpoints when an agent starts
-`perch-git checkpoint` as the agent sees it, 15 times each, on 2026-12-23. The target is 300 ms on a normal repo.
+`headrail checkpoint` as the agent sees it, 15 times each, on 2026-12-23. The target is 300 ms on a normal repo.
 
 | Repo | Something changed | Nothing changed |
 |---|---|---|
@@ -57,7 +57,7 @@ Opening the big repo inside a running Perch takes about 0.33 s. With the interfa
 ## More than one window
 All windows live in one process, so they share almost everything. Measured on 2026-12-23 with small repos (PSS): one window 104 MB, and each further window about 6 MB more (six windows: 134 MB).
 
-Closing a window frees everything that Perch made for it; a test checks that. About 0.4 MB per window stays with GTK, seen by opening and closing one 32 times. Someone who opens 50 windows a day would keep about 20 MB until Perch is closed.
+Closing a window frees everything that Headrail made for it; a test checks that. About 0.4 MB per window stays with GTK, seen by opening and closing one 32 times. Someone who opens 50 windows a day would keep about 20 MB until Headrail is closed.
 
 <!-- numbers -->
 Measured on 2026-12-28 with 12th Gen Intel(R) Core(TM) i5-12450H, Linux 7.3.6-17-omarchy, git version 2.56.1, drawing with `gl` on a virtual display.

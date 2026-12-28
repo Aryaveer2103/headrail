@@ -1,13 +1,13 @@
 #!/bin/sh
-# Builds the perch-core tests once, then runs the groups side by side.
+# Builds the headrail-core tests once, then runs the groups side by side.
 set -eu
 cd "$(dirname "$0")/.."
-bins=$(cargo test -p perch-core --lib --tests --no-run --message-format=json 2>/dev/null |
+bins=$(cargo test -p headrail-core --lib --tests --no-run --message-format=json 2>/dev/null |
     sed -n 's/.*"executable":"\([^"]*\)".*/\1/p')
 [ -n "$bins" ] || { echo "no test programs were built"; exit 1; }
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-cd crates/perch-core
+cd crates/headrail-core
 n=0
 for b in $bins; do
     n=$((n + 1))

@@ -141,7 +141,7 @@ def two(f, task="Add gift cards to the checkout"):
     f.type(task)
     f.button("Add")
     d.see("No changes yet")
-    top = next((d.dir / "home/.local/share/perch-git/workspaces").iterdir())
+    top = next((d.dir / "home/.local/share/headrail/workspaces").iterdir())
     d.wait(lambda: (top / "codex/src").exists() and (top / "claude/src").exists(), "the copies")
     f.say("Each works in its own copy. You see both, live")
     sample.codex(top / "codex")
@@ -208,7 +208,7 @@ def film_changes():
             f.click("@@ -5,6 +5,8 @@", dx=-14)
             time.sleep(0.6)
             for line in ('    let sum = Money.zero("EUR");', "    let sum = Money.zero(this.currency);"):
-                row = [p for p in d.places() if p[0] == "PerchDiffRow" and p[6] == line][-1]
+                row = [p for p in d.places() if p[0] == "HeadrailDiffRow" and p[6] == line][-1]
                 f.glide((row[1] + 90) * 2, (row[2] + row[4] // 2) * 2, 0.35)
                 f.tap()
             time.sleep(0.6)
@@ -341,9 +341,9 @@ def finish(f, end):
         lines.append(f"Dialogue: {stamp(t)},{stamp(until)},Say,{text}")
     if simulated:
         lines.append(f"Dialogue: {stamp(0)},{stamp(end)},Note,Agents simulated by scripts")
-    lines.append(f"Dialogue: {stamp(end)},{stamp(end + last)},End," + r"{\pos(960,610)}Perch{\fs40\b0}\N\NA native git app for Linux\N{\fs28\c&H9A948F&}Alpha, GPL")
+    lines.append(f"Dialogue: {stamp(end)},{stamp(end + last)},End," + r"{\pos(960,610)}Headrail{\fs40\b0}\N\NA native git app for Linux\N{\fs28\c&H9A948F&}Alpha, GPL")
     (f.work / "says.ass").write_text("\n".join(lines) + "\n")
-    subprocess.run(["rsvg-convert", "-w", "220", str(ROOT / "data/icons/scalable/apps/perch.svg"), "-o", str(f.work / "icon.png")], check=True)
+    subprocess.run(["rsvg-convert", "-w", "220", str(ROOT / "data/icons/scalable/apps/headrail.svg"), "-o", str(f.work / "icon.png")], check=True)
     mp4 = OUT / f"{f.name}.mp4"
     # The recording has the time of day in it, so the texts can be put in the right place.
     first = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", str(f.raw)], capture_output=True, text=True, check=True)
@@ -374,7 +374,7 @@ if __name__ == "__main__":
         FILMS[want[1]]() if want[1] in FILMS else picture(want[1])
         sys.exit()
     # The clicking needs a hook that only debug builds have.
-    subprocess.run(["cargo", "build", "-q", "-p", "perch"], cwd=ROOT, check=True)
+    subprocess.run(["cargo", "build", "-q", "-p", "headrail"], cwd=ROOT, check=True)
     assert shutil.which("ffmpeg"), "ffmpeg is needed"
     OUT.mkdir(exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=True)

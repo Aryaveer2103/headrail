@@ -1,14 +1,14 @@
 #!/bin/sh
-# Installs Perch for you only, in ~/.local. Needs no root.
+# Installs Headrail for you only, in ~/.local. Needs no root.
 #   ./install.sh              install
 #   ./install.sh --uninstall  remove it again (your repos and settings stay)
+#   ./install.sh --remove-perch  remove Perch, as Headrail was called before
 # Set PREFIX to install somewhere else.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 prefix=${PREFIX:-$HOME/.local}
-id=io.github.aryaveer2103.Perch
-# Not "perch", because another app has a command with that name.
-bin=$prefix/bin/perch-git
+id=io.github.aryaveer2103.Headrail
+bin=$prefix/bin/headrail
 share=$prefix/share
 desktop=$share/applications/$id.desktop
 icons=$share/icons/hicolor
@@ -22,32 +22,45 @@ refresh() {
     fi
 }
 
-if [ "${1:-}" = --uninstall ]; then
-    rm -f "$bin" "$desktop" "$share/metainfo/$id.metainfo.xml" \
-        "$icons/scalable/apps/$id.svg" "$icons/symbolic/apps/$id-symbolic.svg"
+remove() { # program, id
+    rm -f "$1" "$share/applications/$2.desktop" "$share/metainfo/$2.metainfo.xml" \
+        "$icons/scalable/apps/$2.svg" "$icons/symbolic/apps/$2-symbolic.svg"
     refresh
-    echo "Perch is removed. Settings stay in ~/.config/perch."
+}
+
+if [ "${1:-}" = --remove-perch ]; then
+    # Only these files. Another app called Perch has other ones.
+    remove "$prefix/bin/perch-git" io.github.aryaveer2103.Perch
+    echo "Perch is removed. Its settings and your checkpoints stay."
     exit 0
 fi
-[ $# -eq 0 ] || { echo "usage: $0 [--uninstall]" >&2; exit 2; }
+if [ "${1:-}" = --uninstall ]; then
+    remove "$bin" "$id"
+    echo "Headrail is removed. Settings stay in ~/.config/headrail."
+    exit 0
+fi
+[ $# -eq 0 ] || { echo "usage: $0 [--uninstall | --remove-perch]" >&2; exit 2; }
 
-command -v git >/dev/null || { echo "Perch needs git. Install the package \"git\" first." >&2; exit 1; }
-if ! "$here/perch" --version >/dev/null 2>&1; then
-    echo "Perch cannot start here:" >&2
-    "$here/perch" --version >&2 || true
+command -v git >/dev/null || { echo "Headrail needs git. Install the package \"git\" first." >&2; exit 1; }
+if ! "$here/headrail" --version >/dev/null 2>&1; then
+    echo "Headrail cannot start here:" >&2
+    "$here/headrail" --version >&2 || true
     echo "It needs GTK 4.16 and libadwaita 1.6 or newer." >&2
     exit 1
 fi
-install -Dm755 "$here/perch" "$bin"
-install -Dm644 "$here/data/perch.svg" "$icons/scalable/apps/$id.svg"
-install -Dm644 "$here/data/perch-symbolic.svg" "$icons/symbolic/apps/$id-symbolic.svg"
+install -Dm755 "$here/headrail" "$bin"
+install -Dm644 "$here/data/headrail.svg" "$icons/scalable/apps/$id.svg"
+install -Dm644 "$here/data/headrail-symbolic.svg" "$icons/symbolic/apps/$id-symbolic.svg"
 install -Dm644 "$here/data/$id.metainfo.xml" "$share/metainfo/$id.metainfo.xml"
 mkdir -p "$share/applications"
 # The full path, so it starts even if ~/.local/bin is not in PATH.
-sed "s|^Exec=perch-git |Exec=\"$bin\" |" "$here/data/$id.desktop" >"$desktop"
+sed "s|^Exec=headrail |Exec=\"$bin\" |" "$here/data/$id.desktop" >"$desktop"
 refresh
-echo "Perch is installed. Look for it in your app menu, or run: $bin"
+echo "Headrail is installed. Look for it in your app menu, or run: $bin"
+if [ -e "$prefix/bin/perch-git" ]; then
+    echo "Perch, the old name of this app, is still installed. Remove it with: $0 --remove-perch"
+fi
 case ":$PATH:" in
     *":$prefix/bin:"*) ;;
-    *) echo "To start it by typing \"perch-git\", add $prefix/bin to your PATH." ;;
+    *) echo "To start it by typing \"headrail\", add $prefix/bin to your PATH." ;;
 esac

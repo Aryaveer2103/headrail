@@ -1,14 +1,14 @@
 # Scope
 
-Researched on 2026-12-23 from public READMEs, docs and source. Other people's features are described from what their own pages say. We did not install or benchmark these apps, so nothing here claims Perch is faster than any of them.
+Researched on 2026-12-23 from public READMEs, docs and source. Other people's features are described from what their own pages say. We did not install or benchmark these apps, so nothing here claims Headrail is faster than any of them.
 
 ## The short version
 
-GitHub Desktop never came to Linux. Issue [desktop/desktop#1525](https://github.com/desktop/desktop/issues/1525) has been open since May 2017 and has about 4,900 reactions. The well-known community build, [shiftkey/desktop](https://github.com/shiftkey/desktop), last released in February 2025.
+GitHub Desktop has no official Linux version. Issue [desktop/desktop#1525](https://github.com/desktop/desktop/issues/1525) has been open since May 2017 and has about 4,900 reactions. The well-known community fork, [shiftkey/desktop](https://github.com/shiftkey/desktop), last released in February 2025. A newer one, [Desktop Plus](https://github.com/desktop-plus/desktop-plus), is active and had a release for Linux on 2026-12-18.
 
-Perch aims to be **the simplest native git app on Linux for someone who already knows GitHub Desktop, with a review mode for AI-made changes built in.**
+Headrail aims to be **the simplest native git app on Linux for someone who already knows GitHub Desktop, with a review mode for AI-made changes built in.**
 
-**Native apps already do the everyday git part.** Gitust, Gitte, GitComet and GitFourchette are real, active projects. Perch is not the first native git app on Linux. Undo and AI review also exist elsewhere, and Perch did not invent either one.
+**Native apps already do the everyday git part.** Gitust, Gitte, GitComet and GitFourchette are real, active projects. Headrail is not the first native git app on Linux. Undo and AI review also exist elsewhere, and Headrail did not invent either one.
 
 ## What Linux users asked for in #1525
 
@@ -19,7 +19,7 @@ Perch aims to be **the simplest native git app on Linux for someone who already 
 
 ## What already exists
 
-| App | Built with | Good at | Different from Perch |
+| App | Built with | Good at | Different from Headrail |
 |---|---|---|---|
 | [Gitust](https://github.com/Layfate/Gitust) | Rust, GPUI | The closest match: GitHub Desktop's flow, line staging, plain errors, pull requests | Uses the staging area. We found no checkpoint or reviewed marks in its source |
 | [Gitte](https://codeberg.org/ckruse/Gitte) | Rust, GTK 4 | A full GNOME client inspired by Git Tower and Magit | Aimed at people who know git. No review mode found |
@@ -28,7 +28,7 @@ Perch aims to be **the simplest native git app on Linux for someone who already 
 | [Gitnuro](https://github.com/JetpackDuba/Gitnuro) | Kotlin, Compose | Broad feature list | Needs a Java runtime |
 | [lazygit](https://github.com/jesseduffield/lazygit) | Go, terminal | Fast for keyboard users | Terminal only |
 | [GitDesktop](https://github.com/theBGuy/GitDesktop) | TypeScript, Tauri | Runs agents in worktrees with a checkpoint per turn, AI review, pull requests | Web view. Checkpoints belong to agent sessions it starts |
-| [perch-code/perch](https://github.com/perch-code/perch) | Rust | The same name, a different app: GitHub, GitLab and Bitbucket reviews, a code browser, agents in worktrees | Built around reviewing pull requests. Found on 2026-12-28, after this app had its name |
+| [Desktop Plus](https://github.com/desktop-plus/desktop-plus) | TypeScript, Electron | GitHub Desktop itself with more: commit graph, several stashes on a branch, accounts on GitLab, Bitbucket, Codeberg and others. Packages for Linux | A full fork with a web view. No review mode for agents found in its README |
 | [GitButler](https://github.com/gitbutlerapp/gitbutler) | Rust, Svelte, Tauri | Undo timeline with snapshots, parallel and stacked branches | Web view. A new way of working with branches, not GitHub Desktop's |
 | [revu](https://github.com/eddmann/revu) | TypeScript, Tauri | Comment on a diff and export the notes for an agent | Reviewer first, not a full git client |
 | [Diffo](https://github.com/DiffoHQ/diffo) | TypeScript, browser | Talk to the agent on a line. Marks blocks that changed since you read them | Needs Node and an agent. Opens in a browser |
@@ -39,11 +39,11 @@ Perch aims to be **the simplest native git app on Linux for someone who already 
 
 ## Ideas we take, with thanks
 
-- **GitHub Desktop (MIT):** no staging area to learn, ticks beside files and lines, the shortcuts, and the rules for building a partial commit. Perch reimplements the behaviour in Rust. No code is copied.
+- **GitHub Desktop (MIT):** no staging area to learn, ticks beside files and lines, the shortcuts, and the rules for building a partial commit. Headrail reimplements the behaviour in Rust. No code is copied.
 - **GitButler:** save a snapshot before a risky action.
 - **Diffo:** a block you have read should say so when it changes again.
 
-## Where Perch should be better
+## Where Headrail should be better
 
 1. **Familiar in a minute.** Ticks instead of a staging area, as in GitHub Desktop, and the normal git words, on native GTK.
 2. **Fewer things to learn.** No staging area and no new branch model. The graph is there only if you switch it on.

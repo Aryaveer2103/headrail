@@ -1,11 +1,11 @@
 #!/usr/bin/python3
-"""Runs Perch on its own virtual display with its own HOME, and uses it like a
+"""Runs Headrail on its own virtual display with its own HOME, and uses it like a
 person would: through the screen, the keyboard and the accessibility tree."""
 
 import ctypes, fcntl, os, pathlib, shutil, signal, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-APP_ID = "io.github.aryaveer2103.Perch"
+APP_ID = "io.github.aryaveer2103.Headrail"
 
 
 class Desk:
@@ -14,10 +14,10 @@ class Desk:
     def __init__(self, size=(1180, 760), scheme="light", binary=None, home=None, scale=1):
         self.size, self.scale = size, scale
 
-        self.dir = pathlib.Path(home or tempfile.mkdtemp(prefix="perch-ui-")).resolve()
-        # Perch looks for a repo in the folders above too, so never work inside one.
+        self.dir = pathlib.Path(home or tempfile.mkdtemp(prefix="headrail-ui-")).resolve()
+        # Headrail looks for a repo in the folders above too, so never work inside one.
         assert not any((p / ".git").exists() for p in [self.dir, *self.dir.parents]), "the test folder is inside a repo"
-        self.binary = binary or ROOT / "target/debug/perch"
+        self.binary = binary or ROOT / "target/debug/headrail"
         self.display = self._xvfb()
         home = self.dir / "home"
         for d in ("home", "run", "home/.config", "home/code"):
@@ -30,8 +30,8 @@ class Desk:
         self.env = {k: os.environ[k] for k in keep if k in os.environ} | {
             "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_STATE_HOME": str(home / ".local/state"),
             "XDG_DATA_HOME": str(home / ".local/share"), "XDG_CACHE_HOME": str(home / ".cache"), "XDG_RUNTIME_DIR": str(self.dir / "run"),
-            "DISPLAY": self.display, "GDK_BACKEND": "x11", "GSK_RENDERER": os.environ.get("PERCH_UI_RENDERER", "cairo"), "GDK_SCALE": str(scale),
-            "GIT_CONFIG_NOSYSTEM": "1", "PERCH_TEST_PLACES": str(self.dir / "places"), "GTK_A11Y": "atspi", "NO_AT_BRIDGE": "0", "ADW_DISABLE_PORTAL": "1", "GDK_DEBUG": "no-portals",
+            "DISPLAY": self.display, "GDK_BACKEND": "x11", "GSK_RENDERER": os.environ.get("HEADRAIL_UI_RENDERER", "cairo"), "GDK_SCALE": str(scale),
+            "GIT_CONFIG_NOSYSTEM": "1", "HEADRAIL_TEST_PLACES": str(self.dir / "places"), "GTK_A11Y": "atspi", "NO_AT_BRIDGE": "0", "ADW_DISABLE_PORTAL": "1", "GDK_DEBUG": "no-portals",
             "GSETTINGS_BACKEND": "memory", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TZ": "UTC",
         }
         self.scheme = scheme
@@ -55,7 +55,7 @@ class Desk:
     def _xvfb(self):
         # Each run keeps its own display number for as long as it lives.
         for n in range(90, 190):
-            self.number = open(pathlib.Path(tempfile.gettempdir()) / f"perch-ui-{n}.lock", "w")
+            self.number = open(pathlib.Path(tempfile.gettempdir()) / f"headrail-ui-{n}.lock", "w")
             try:
                 fcntl.flock(self.number, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -79,14 +79,15 @@ class Desk:
 
     def config(self, **values):
         import json
-        f = self.dir / "home/.config/perch/settings.json"
+        f = self.dir / "home/.config/headrail/settings.json"
         f.parent.mkdir(parents=True, exist_ok=True)
         old = json.loads(f.read_text()) if f.exists() else {}
         w, h = self.size
         f.write_text(json.dumps({"width": w, "height": h, "theme": self.scheme} | old | values))
 
-    def start(self, *args, wait=None):
-        self.config()
+    def start(self, *args, wait=None, config=True):
+        if config:
+            self.config()
         self.log = open(self.dir / "log", "a")
         self.app = subprocess.Popen([str(self.binary), *map(str, args)], env=self.env, stdout=self.log, stderr=self.log)
         self.wait(lambda: self.find(role="frame"), "the window")
@@ -96,6 +97,11 @@ class Desk:
             self.wait(lambda: self.find(wait), wait)
         time.sleep(0.4)
         return self
+
+    def stop_app(self):
+        """Closes the app as a person would, so that it saves its settings."""
+        self.do("quit")
+        self.wait_end()
 
     def stop(self):
         if self.app and self.app.poll() is None:
@@ -125,7 +131,7 @@ class Desk:
             known.append("Trying to measure GtkLabel")
             # And GTK, sometimes, after a click on an entry of a menu. The entry works.
             known.append("Broken accounting of active state for widget")
-        bad = [l for l in text.splitlines() if not any(k in l for k in known) and any(w in l for w in ("CRITICAL", "WARNING", "panicked", "ERROR", "perch:"))]
+        bad = [l for l in text.splitlines() if not any(k in l for k in known) and any(w in l for w in ("CRITICAL", "WARNING", "panicked", "ERROR", "headrail:"))]
         if bad:
             print("app log:", *dict.fromkeys(bad), sep="\n  ")
 
@@ -144,7 +150,7 @@ class Desk:
         time.sleep(pause)
 
     def again(self, *args):
-        """Starts Perch once more while it runs, like a click in a file manager."""
+        """Starts Headrail once more while it runs, like a click in a file manager."""
         subprocess.run([str(self.binary), *map(str, args)], env=self.env, check=True, timeout=10, stdout=self.log, stderr=self.log)
 
     def wait_end(self):
