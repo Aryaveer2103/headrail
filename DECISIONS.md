@@ -112,3 +112,8 @@ Newest last. Each entry: what, and why.
 - 2026-12-28: Replacing or deleting a file swaps it out in one step and then looks at what came out (renameat2). If another program wrote to it a moment before, it goes back and Perch stops. Before, `git restore`, `git stash` and `git checkout-index` did this without a second look, and a stress test lost a write. Git now writes old versions into a folder inside .git first. Switching, merging and `reset --keep` are still git's own work, with git's own checks.
 - Discard keeps the permissions that a file has, unless git's "can be run" must change. `git restore` made a new file with the usual ones.
 - Review compares up to six files at the same time, and a comparison that is stopped keeps what it finished.
+- A dropped commit may also land on the headings of History: on "Not pushed" it becomes the newest, on the heading below it becomes the oldest that is not pushed.
+- Popovers have a line and no shadow. Desktops with blur, such as Hyprland, blur the whole area of a shadow, which looked like a dirty halo.
+- The list beside a diff is at least 300 px wide, so that "Commit 4 to main" fits. A small window makes it smaller for a while and does not change the width that the user chose.
+- Review keeps comparing with what the user chose, also when an agent's checkpoint is new. Changing it by itself would take away the place in a running review.
+- A diff is asked for again, up to three times, when git is ended by a signal. Git maps the files that it reads, and dies when another program makes one shorter in that moment.
